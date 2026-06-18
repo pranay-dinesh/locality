@@ -1,0 +1,16 @@
+experiment_name: idle_smoke
+output_db: runs/idle_smoke.sqlite
+provider: auto
+interval_sec: 1.0
+
+workload:
+  type: synthetic
+  mode: idle
+  duration_sec: 5
+  matrix_size: 1024
+  precision: fp16
+
+analysis:
+  debt_threshold_c: 75
+  slo_ms: null
+  out_dir: reports/idle_smoke

@@ -1,0 +1,23 @@
+jobs:
+  - label: attention-warm
+    warmup: true
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode attention --duration-sec 2.0 --batch-size 2 --seq-len 896 --hidden-size 1024 --num-heads 8 --precision fp16"
+  - label: mlp-block
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode mlp --duration-sec 2.0 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size 4096 --precision fp16"
+  - label: attention-long
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode attention --duration-sec 2.5 --batch-size 2 --seq-len 896 --hidden-size 1024 --num-heads 8 --precision fp16"
+  - label: norm-prime
+    workload_class: memory
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode norm --duration-sec 1.0 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision fp16"
+  - label: conv-vision
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode conv --duration-sec 1.5 --batch-size 12 --image-size 224 --channels 64 --precision fp16"
+  - label: norm-tail
+    workload_class: memory
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode norm --duration-sec 1.0 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision fp16"
+  - label: mlp-tail
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode mlp --duration-sec 2.0 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size 4096 --precision fp16"

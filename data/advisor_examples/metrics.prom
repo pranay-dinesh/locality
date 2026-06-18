@@ -1,0 +1,10 @@
+# TYPE vllm:e2e_request_latency_seconds histogram
+vllm:e2e_request_latency_seconds_bucket{le="0.5"} 20
+vllm:e2e_request_latency_seconds_bucket{le="1.0"} 70
+vllm:e2e_request_latency_seconds_bucket{le="2.0"} 96
+vllm:e2e_request_latency_seconds_bucket{le="4.0"} 100
+vllm:e2e_request_latency_seconds_bucket{le="+Inf"} 100
+vllm:e2e_request_latency_seconds_count 100
+vllm:request_throughput 11.8
+vllm:generation_tokens_throughput 1840
+vllm:request_success_total 97

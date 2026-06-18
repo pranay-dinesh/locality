@@ -1,0 +1,50 @@
+workload_name: external_llm_serving_hot_probe_nowarm
+workload_class: external-llm-serving
+scheduler: phase-aware
+requests:
+  - request_id: req0
+    arrival_sec: 0.0
+    prompt_tokens: 896
+    output_tokens: 16
+    prefill:
+      - label: req0-prefill-attention
+        workload_class: prefill
+        prompt_tokens: 896
+        command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024 --num-heads 8 --precision fp16"
+    decode:
+      - label: req0-decode-norm-0
+        workload_class: decode
+        output_tokens: 8
+        command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision fp16"
+      - label: req0-decode-attn-1
+        workload_class: decode
+        output_tokens: 8
+        command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024 --num-heads 8 --precision fp16"
+  - request_id: req1
+    arrival_sec: 0.0
+    prompt_tokens: 512
+    output_tokens: 8
+    prefill:
+      - label: req1-prefill-mlp
+        workload_class: prefill
+        prompt_tokens: 512
+        command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode mlp --duration-sec 1.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size 4096 --precision fp16"
+    decode:
+      - label: req1-decode-norm-0
+        workload_class: decode
+        output_tokens: 8
+        command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision fp16"
+  - request_id: req2
+    arrival_sec: 0.0
+    prompt_tokens: 896
+    output_tokens: 8
+    prefill:
+      - label: req2-prefill-attention
+        workload_class: prefill
+        prompt_tokens: 896
+        command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024 --num-heads 8 --precision fp16"
+    decode:
+      - label: req2-decode-attn-0
+        workload_class: decode
+        output_tokens: 8
+        command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_torch_model_job.py --mode attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024 --num-heads 8 --precision fp16"

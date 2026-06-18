@@ -1,0 +1,9 @@
+# Reserved for a later phase. vLLM measurement is intentionally not implemented in Phase 1.
+experiment_name: vllm_loadgen_baseline
+output_db: runs/vllm_baseline.sqlite
+provider: auto
+interval_sec: 1.0
+
+vllm:
+  endpoint: "http://localhost:8000/v1/completions"
+  model: "local-model-name"

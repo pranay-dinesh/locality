@@ -1,0 +1,142 @@
+experiment_name: llm_serving_marginal_decode_batch_value_ready_decode_exposure_matrix
+out_dir: reports/llm_serving_marginal_decode_batch_value_ready_decode_exposure_matrix
+scenario_mode: baseline_plus_sensitivities
+policies:
+  - fifo
+  - reactive-threshold
+  - power-cap-only
+  - thermal-credit-window
+  - thermal-headroom-mpc
+seeds:
+  - 13
+  - 17
+  - 23
+  - 29
+  - 31
+arrival_rates_rps:
+  - 1.2
+  - 1.6
+  - 2.0
+slo_ms_values:
+  - 20000.0
+safe_temp_limits_c:
+  - 62.5
+  - 62.0
+ambient_temp_values_c:
+  - 45.0
+  - 48.0
+prefill_chunk_tokens_values:
+  - 96
+decode_chunk_tokens_values:
+  - 8
+max_decode_batch_size_values:
+  - 4
+thermal_credit_max_delay_ms_values:
+  - 500
+token_mixes:
+  - name: decode_heavy
+    prompt_tokens_min: 128
+    prompt_tokens_max: 384
+    output_tokens_min: 96
+    output_tokens_max: 192
+base:
+  experiment_name: llm_serving_marginal_decode_batch_value_ready_decode_exposure_base
+  output_db: runs/llm_serving_marginal_decode_batch_value_ready_decode_exposure_unused.sqlite
+  out_dir: reports/llm_serving_marginal_decode_batch_value_ready_decode_exposure_unused
+  random_seed: 13
+  request:
+    arrival_rate_rps: 1.6
+    duration_sec: 20.0
+    max_requests: 30
+    prompt_tokens_min: 128
+    prompt_tokens_max: 384
+    output_tokens_min: 96
+    output_tokens_max: 192
+    slo_ms: 20000.0
+    drain_timeout_sec: 40.0
+  thermal:
+    ambient_temp_c: 45.0
+    initial_temp_c: 58.0
+    safe_temp_limit_c: 62.5
+    debt_threshold_c: 60.5
+    throttle_temp_c: 76.0
+    throttle_hysteresis_c: 0.0
+    throttle_risk_margin_c: 2.0
+    idle_power_w: 45.0
+    prefill_power_w: 245.0
+    decode_power_w: 135.0
+    prefill_tokens_per_sec: 850.0
+    decode_tokens_per_sec: 135.0
+    prefill_chunk_tokens: 96
+    decode_chunk_tokens: 8
+    max_decode_batch_size: 4
+    decode_batch_efficiency: 0.75
+    decode_batch_extra_power_w: 18.0
+    mixed_batch_overlap_fraction: 0.85
+    mixed_batch_extra_power_fraction: 0.20
+    prefill_base_ms: 18.0
+    decode_base_ms: 8.0
+    heat_gain_c_per_s_at_100w: 0.50
+    cooling_coeff_per_sec: 0.014
+    sample_interval_sec: 0.5
+    throttle_slowdown_factor: 1.35
+    facility_pue: 1.20
+    facility_wue_l_per_kwh: 1.0
+    facility_ambient_ref_c: 20.0
+    facility_pue_per_c_above_ref: 0.003
+    facility_pue_per_hotspot_c: 0.010
+    facility_wue_per_c_above_ref_l_per_kwh: 0.015
+    facility_wue_per_hotspot_c_l_per_kwh: 0.030
+  scheduler:
+    reactive_delay_ms: 250
+    temp_aware_delay_ms: 250
+    thermal_credit_min_delay_ms: 100
+    thermal_credit_max_delay_ms: 500
+    thermal_credit_prefill_cost_c: 1.10
+    thermal_credit_decode_cost_c: 0.15
+    thermal_credit_debt_penalty_coeff: 0.006
+    thermal_credit_window_max_mixed_prefill_items: 1
+    thermal_credit_window_nonfinal_prefill_decode_ratio: 1.25
+    thermal_credit_window_headroom_ratio_bonus_per_c: 2.50
+    thermal_credit_window_headroom_ratio_bonus_floor_c: 0.0
+    thermal_headroom_mpc_decode_value_c: 0.80
+    thermal_headroom_mpc_unlock_prefill_value_c: 0.80
+    thermal_headroom_mpc_nonfinal_prefill_value_c: 0.10
+    thermal_headroom_mpc_slo_urgency_value_c: 0.40
+    thermal_headroom_mpc_debt_soft_cap_c_s: 4.0
+    thermal_headroom_mpc_debt_recovery_threshold_c_s: 4.0
+    thermal_headroom_mpc_debt_recovery_max_pressure_c_s: 12.0
+    thermal_headroom_mpc_debt_recovery_headroom_c: 2.0
+    thermal_headroom_mpc_queue_pressure_value_c: 0.80
+    thermal_headroom_mpc_prefill_utility_credit_c: 0.10
+    thermal_headroom_mpc_prefill_utility_score_weight: 2.0
+    thermal_headroom_mpc_prefill_utility_debt_epsilon_c_s: 8.0
+    thermal_headroom_mpc_prefill_utility_deadline_weight: 4.0
+    thermal_headroom_mpc_prefill_utility_batch_join_weight: 1.0
+    thermal_headroom_mpc_power_capping: true
+    thermal_headroom_mpc_power_cap_min_fraction: 0.20
+    thermal_headroom_mpc_power_cap_speed_exponent: 0.25
+    thermal_headroom_mpc_fifo_power_cap_bypass: true
+    thermal_headroom_mpc_fifo_power_cap_min_deadline_pressure: 0.60
+    thermal_headroom_mpc_fifo_power_cap_min_utility_ratio: 0.0
+    thermal_headroom_mpc_fifo_power_cap_debt_epsilon_c_s: 0.25
+    thermal_headroom_mpc_fifo_power_cap_max_ready_decodes: 1
+    thermal_headroom_mpc_fifo_power_cap_max_decode_deadline_pressure: 0.80
+    thermal_headroom_mpc_fifo_power_cap_max_bypasses: 4
+    thermal_headroom_mpc_sparse_fifo_power_cap_mode: true
+    thermal_headroom_mpc_sparse_fifo_observation_sec: 5.0
+    thermal_headroom_mpc_sparse_fifo_max_arrival_rate_rps: 1.10
+    thermal_headroom_mpc_sparse_fifo_max_ready_items: 0
+    thermal_headroom_mpc_soft_debt_guard_debt_source: recent
+    thermal_headroom_mpc_sensor_lag_sec: 0.5
+    thermal_headroom_mpc_model_margin_c: 0.1
+    thermal_headroom_mpc_prefill_target_mode: marginal
+    thermal_headroom_mpc_prefill_target_max_ready_decodes: 1
+    thermal_headroom_mpc_prefill_target_max_debt_recovery_pressure: 1.0
+    thermal_headroom_mpc_prefill_marginal_decode_opportunity_cost_c_s_per_slot: 64.0
+    thermal_headroom_mpc_prefill_marginal_opportunity_cost_mode: decode_batch_value
+    prediction_horizon_sec: 4.0
+    uncertainty_margin_c: 0.10
+    recent_window_sec: 4.0
+    debt_window_sec: 20.0
+calibration_summary_paths: []

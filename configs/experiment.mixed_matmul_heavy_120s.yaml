@@ -1,0 +1,21 @@
+experiment_name: mixed_matmul_heavy_120s_baseline
+output_db: runs/mixed_matmul_heavy_120s_baseline.sqlite
+provider: auto
+interval_sec: 1.0
+
+workload:
+  type: synthetic
+  mode: mixed
+  duration_sec: 120
+  matrix_size: 8192
+  precision: fp16
+  hot_sec: 10
+  matmul_sec: 15
+  memory_sec: 5
+  cool_sec: 4
+  cycles: 5
+
+analysis:
+  debt_threshold_c: 60
+  slo_ms: null
+  out_dir: reports/mixed_matmul_heavy_120s_baseline

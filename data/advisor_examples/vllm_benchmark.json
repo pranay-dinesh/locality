@@ -1,0 +1,17 @@
+{
+  "backend": "vllm",
+  "model_id": "example-7b",
+  "dataset_name": "sharegpt-smoke",
+  "request_throughput": 11.8,
+  "output_throughput": 1840.0,
+  "p95_e2e_latency_ms": 860.0,
+  "p99_e2e_latency_ms": 1420.0,
+  "p95_ttft_ms": 95.0,
+  "p99_tpot_ms": 28.0,
+  "num_requests": 100,
+  "completed": 97,
+  "failed": 3,
+  "joules_per_output_token": 0.48,
+  "max_temp_c": 66.0,
+  "safe_temp_limit_c": 68.0
+}

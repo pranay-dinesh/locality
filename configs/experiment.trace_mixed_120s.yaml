@@ -1,0 +1,67 @@
+experiment_name: trace_mixed_120s_baseline
+output_db: runs/trace_mixed_120s_baseline.sqlite
+provider: auto
+interval_sec: 1.0
+
+workload:
+  type: synthetic
+  mode: trace
+  matrix_size: 8192
+  precision: fp16
+  trace_phases:
+    - label: warmup-matmul
+      mode: matmul
+      duration_sec: 12
+      matrix_size: 8192
+    - label: cool-memory-after-matmul
+      mode: memory
+      duration_sec: 8
+      matrix_size: 8192
+    - label: repeated-memory
+      mode: memory
+      duration_sec: 6
+      matrix_size: 6144
+    - label: recovery-idle
+      mode: idle
+      duration_sec: 4
+    - label: heavy-matmul
+      mode: matmul
+      duration_sec: 15
+      matrix_size: 8192
+    - label: short-memory-after-matmul
+      mode: memory
+      duration_sec: 5
+      matrix_size: 6144
+    - label: short-matmul
+      mode: matmul
+      duration_sec: 8
+      matrix_size: 7168
+    - label: memory-after-matmul
+      mode: memory
+      duration_sec: 8
+      matrix_size: 8192
+    - label: idle-gap
+      mode: idle
+      duration_sec: 4
+  # Repeat the 70s script manually with a shorter tail to stay near 120s.
+    - label: tail-matmul
+      mode: matmul
+      duration_sec: 18
+      matrix_size: 8192
+    - label: tail-memory-after-matmul
+      mode: memory
+      duration_sec: 10
+      matrix_size: 8192
+    - label: tail-repeated-memory
+      mode: memory
+      duration_sec: 6
+      matrix_size: 6144
+    - label: final-matmul
+      mode: matmul
+      duration_sec: 16
+      matrix_size: 8192
+
+analysis:
+  debt_threshold_c: 60
+  slo_ms: null
+  out_dir: reports/trace_mixed_120s_baseline

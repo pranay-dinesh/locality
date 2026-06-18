@@ -1,0 +1,17 @@
+experiment_name: matmul_smoke
+output_db: runs/matmul_smoke.sqlite
+provider: auto
+interval_sec: 1.0
+
+workload:
+  type: synthetic
+  mode: matmul
+  duration_sec: 30
+  matrix_size: 4096
+  precision: fp16
+  duty_cycle: 1.0
+
+analysis:
+  debt_threshold_c: 75
+  slo_ms: null
+  out_dir: reports/matmul_smoke

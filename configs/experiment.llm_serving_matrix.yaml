@@ -1,0 +1,98 @@
+experiment_name: llm_serving_matrix
+out_dir: reports/llm_serving_matrix
+scenario_mode: baseline_plus_sensitivities
+policies:
+  - fifo
+  - slo-fifo
+  - cheapest-phase-first
+  - sarathi-like
+  - temp-aware
+  - reactive-threshold
+  - thermal-credit
+  - thermal-credit-window
+seeds:
+  - 7
+  - 11
+arrival_rates_rps:
+  - 0.65
+  - 0.75
+  - 0.85
+slo_ms_values:
+  - 45000.0
+  - 30000.0
+safe_temp_limits_c:
+  - 64.0
+  - 62.0
+prefill_chunk_tokens_values:
+  - 192
+decode_chunk_tokens_values:
+  - 8
+  - 4
+max_decode_batch_size_values:
+  - 1
+  - 4
+thermal_credit_max_delay_ms_values:
+  - 1500
+  - 750
+token_mixes:
+  - name: balanced
+    prompt_tokens_min: 384
+    prompt_tokens_max: 1024
+    output_tokens_min: 64
+    output_tokens_max: 160
+  - name: decode_heavy
+    prompt_tokens_min: 256
+    prompt_tokens_max: 768
+    output_tokens_min: 128
+    output_tokens_max: 256
+base:
+  experiment_name: llm_serving_matrix_base
+  output_db: runs/llm_serving_matrix_unused.sqlite
+  out_dir: reports/llm_serving_matrix_unused
+  random_seed: 7
+  request:
+    arrival_rate_rps: 0.75
+    duration_sec: 60.0
+    max_requests: 70
+    prompt_tokens_min: 384
+    prompt_tokens_max: 1024
+    output_tokens_min: 64
+    output_tokens_max: 160
+    slo_ms: 45000.0
+    drain_timeout_sec: 80.0
+  thermal:
+    ambient_temp_c: 44.0
+    initial_temp_c: 56.0
+    safe_temp_limit_c: 64.0
+    debt_threshold_c: 62.0
+    throttle_temp_c: 76.0
+    throttle_risk_margin_c: 2.0
+    idle_power_w: 45.0
+    prefill_power_w: 235.0
+    decode_power_w: 135.0
+    prefill_tokens_per_sec: 850.0
+    decode_tokens_per_sec: 135.0
+    prefill_chunk_tokens: 192
+    decode_chunk_tokens: 8
+    max_decode_batch_size: 1
+    decode_batch_efficiency: 0.65
+    decode_batch_extra_power_w: 18.0
+    prefill_base_ms: 25.0
+    decode_base_ms: 8.0
+    heat_gain_c_per_s_at_100w: 0.45
+    cooling_coeff_per_sec: 0.018
+    sample_interval_sec: 0.5
+    throttle_slowdown_factor: 1.35
+  scheduler:
+    reactive_delay_ms: 500
+    temp_aware_delay_ms: 500
+    thermal_credit_min_delay_ms: 250
+    thermal_credit_max_delay_ms: 1500
+    thermal_credit_prefill_cost_c: 1.20
+    thermal_credit_decode_cost_c: 0.20
+    thermal_credit_debt_penalty_coeff: 0.005
+    prediction_horizon_sec: 8.0
+    uncertainty_margin_c: 0.20
+    recent_window_sec: 6.0
+    debt_window_sec: 30.0
+calibration_summary_paths: []

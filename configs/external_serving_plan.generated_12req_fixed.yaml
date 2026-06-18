@@ -1,0 +1,339 @@
+workload_name: external_llm_serving_hot_probe_nowarm_chunked_mlp
+workload_class: external-llm-serving
+scheduler: phase-aware
+requests:
+- prompt_tokens: 896
+  output_tokens: 16
+  request_id: load0000
+  arrival_sec: 0.0
+  template_source:
+    request_id: req0
+    request_index: 0
+  prefill:
+  - label: load0000-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0000-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+  - label: load0000-decode-attn-1
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+- prompt_tokens: 512
+  output_tokens: 8
+  request_id: load0001
+  arrival_sec: 0.35
+  template_source:
+    request_id: req1
+    request_index: 1
+  prefill:
+  - label: load0001-prefill-mlp-chunk0
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0001-prefill-mlp-chunk1
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0001-prefill-mlp-chunk2
+    workload_class: prefill
+    prompt_tokens: 170
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  decode:
+  - label: load0001-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+- prompt_tokens: 896
+  output_tokens: 8
+  request_id: load0002
+  arrival_sec: 0.7
+  template_source:
+    request_id: req2
+    request_index: 2
+  prefill:
+  - label: load0002-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0002-decode-attn-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+- prompt_tokens: 896
+  output_tokens: 16
+  request_id: load0003
+  arrival_sec: 1.05
+  template_source:
+    request_id: req0
+    request_index: 0
+  prefill:
+  - label: load0003-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0003-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+  - label: load0003-decode-attn-1
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+- prompt_tokens: 512
+  output_tokens: 8
+  request_id: load0004
+  arrival_sec: 1.4
+  template_source:
+    request_id: req1
+    request_index: 1
+  prefill:
+  - label: load0004-prefill-mlp-chunk0
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0004-prefill-mlp-chunk1
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0004-prefill-mlp-chunk2
+    workload_class: prefill
+    prompt_tokens: 170
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  decode:
+  - label: load0004-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+- prompt_tokens: 896
+  output_tokens: 8
+  request_id: load0005
+  arrival_sec: 1.75
+  template_source:
+    request_id: req2
+    request_index: 2
+  prefill:
+  - label: load0005-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0005-decode-attn-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+- prompt_tokens: 896
+  output_tokens: 16
+  request_id: load0006
+  arrival_sec: 2.1
+  template_source:
+    request_id: req0
+    request_index: 0
+  prefill:
+  - label: load0006-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0006-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+  - label: load0006-decode-attn-1
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+- prompt_tokens: 512
+  output_tokens: 8
+  request_id: load0007
+  arrival_sec: 2.45
+  template_source:
+    request_id: req1
+    request_index: 1
+  prefill:
+  - label: load0007-prefill-mlp-chunk0
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0007-prefill-mlp-chunk1
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0007-prefill-mlp-chunk2
+    workload_class: prefill
+    prompt_tokens: 170
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  decode:
+  - label: load0007-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+- prompt_tokens: 896
+  output_tokens: 8
+  request_id: load0008
+  arrival_sec: 2.8
+  template_source:
+    request_id: req2
+    request_index: 2
+  prefill:
+  - label: load0008-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0008-decode-attn-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+- prompt_tokens: 896
+  output_tokens: 16
+  request_id: load0009
+  arrival_sec: 3.15
+  template_source:
+    request_id: req0
+    request_index: 0
+  prefill:
+  - label: load0009-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0009-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+  - label: load0009-decode-attn-1
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+- prompt_tokens: 512
+  output_tokens: 8
+  request_id: load0010
+  arrival_sec: 3.5
+  template_source:
+    request_id: req1
+    request_index: 1
+  prefill:
+  - label: load0010-prefill-mlp-chunk0
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0010-prefill-mlp-chunk1
+    workload_class: prefill
+    prompt_tokens: 171
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  - label: load0010-prefill-mlp-chunk2
+    workload_class: prefill
+    prompt_tokens: 170
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      mlp --duration-sec 0.50 --batch-size 4 --seq-len 512 --hidden-size 1024 --intermediate-size
+      4096 --precision fp16
+  decode:
+  - label: load0010-decode-norm-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      norm --duration-sec 0.60 --batch-size 8 --seq-len 1024 --hidden-size 1024 --precision
+      fp16
+- prompt_tokens: 896
+  output_tokens: 8
+  request_id: load0011
+  arrival_sec: 3.85
+  template_source:
+    request_id: req2
+    request_index: 2
+  prefill:
+  - label: load0011-prefill-attention
+    workload_class: prefill
+    prompt_tokens: 896
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 1.50 --batch-size 2 --seq-len 896 --hidden-size 1024
+      --num-heads 8 --precision fp16
+  decode:
+  - label: load0011-decode-attn-0
+    workload_class: decode
+    output_tokens: 8
+    command: .\.venv\Scripts\python.exe .\scripts\external_torch_model_job.py --mode
+      attention --duration-sec 0.75 --batch-size 1 --seq-len 256 --hidden-size 1024
+      --num-heads 8 --precision fp16
+generated_from:
+  template_request_count: 3
+  request_count: 12
+  arrival_mode: fixed
+  interarrival_sec: 0.35
+  arrival_rate_rps: null
+  arrival_start_sec: 0.0
+  jitter_sec: 0.0
+  seed: 0
+  template_mode: round-robin
+  request_id_prefix: load

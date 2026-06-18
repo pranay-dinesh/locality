@@ -1,0 +1,63 @@
+experiment_name: llm_serving_advisor_smoke_matrix
+scenario_mode: full_product
+policies:
+  - fifo
+  - reactive-threshold
+  - thermal-credit
+seeds:
+  - 1
+arrival_rates_rps:
+  - 1.0
+slo_ms_values:
+  - 4000.0
+safe_temp_limits_c:
+  - 64.0
+decode_chunk_tokens_values:
+  - 4
+max_decode_batch_size_values:
+  - 1
+thermal_credit_max_delay_ms_values:
+  - 100
+token_mixes:
+  - name: tiny
+    prompt_tokens_min: 32
+    prompt_tokens_max: 48
+    output_tokens_min: 8
+    output_tokens_max: 12
+base:
+  experiment_name: llm_serving_advisor_smoke_base
+  output_db: runs/llm_serving_advisor_smoke_unused.sqlite
+  out_dir: reports/llm_serving_advisor_smoke_unused
+  random_seed: 1
+  policies:
+    - fifo
+    - reactive-threshold
+    - thermal-credit
+  request:
+    arrival_rate_rps: 1.0
+    duration_sec: 2.0
+    max_requests: 3
+    prompt_tokens_min: 32
+    prompt_tokens_max: 48
+    output_tokens_min: 8
+    output_tokens_max: 12
+    slo_ms: 4000.0
+    drain_timeout_sec: 4.0
+  thermal:
+    initial_temp_c: 50.0
+    safe_temp_limit_c: 64.0
+    debt_threshold_c: 62.0
+    throttle_temp_c: 76.0
+    prefill_tokens_per_sec: 500.0
+    decode_tokens_per_sec: 120.0
+    decode_chunk_tokens: 4
+    sample_interval_sec: 0.5
+  scheduler:
+    reactive_delay_ms: 100
+    temp_aware_delay_ms: 100
+    thermal_credit_min_delay_ms: 50
+    thermal_credit_max_delay_ms: 100
+    thermal_credit_prefill_cost_c: 1.0
+    thermal_credit_decode_cost_c: 0.1
+    prediction_horizon_sec: 2.0
+    uncertainty_margin_c: 0.0

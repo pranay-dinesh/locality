@@ -1,0 +1,65 @@
+policy: thermal-credit
+predictor: slope
+
+reactive_threshold:
+  temp_limit_c: 60
+  delay_ms: 250
+
+thermal_credit:
+  safe_temp_limit_c: 60
+  horizon_sec: 2
+  history_sec: 10
+  min_history_samples: 4
+  min_history_sec: 3
+  max_warming_slope_c_per_sec: 0.10
+  default_job_cost_c: 0.0
+  uncertainty_margin_c: 0.1
+  debt_threshold_c: 60
+  debt_window_sec: 4
+  response_guard_window_sec: 3
+  debt_penalty_coeff: 0.0005
+  min_delay_ms: 25
+  max_delay_ms: 100
+  current_temp_limit_c: 60
+  current_temp_delay_ms: 100
+  current_temp_guard_classes:
+    - matmul
+    - memory
+  response_guard_delay_ms: 150
+  response_guard_classes:
+    - matmul
+  response_guard_min_headroom_c: -2.0
+  response_guard_min_temp_change_c: 0.5
+  debt_guard_threshold_c_s: 5.0
+  debt_guard_delay_ms: 150
+  debt_guard_delay_per_c_s_ms: 30
+  debt_guard_max_delay_ms: 220
+  debt_guard_window_sec: 4
+  debt_guard_min_current_temp_c: 60
+  debt_guard_classes:
+    - matmul
+    - memory
+  phase_guard_delay_ms: 220
+  phase_guard_classes:
+    - matmul
+  phase_guard_after_classes:
+    - matmul
+  phase_guard_min_current_temp_c: 54
+  phase_guard_min_recent_debt_c_s: 3.5
+  phase_guard_min_temp_change_c: 8.0
+  always_admit_classes:
+    - memory
+  job_costs:
+    matmul: 0.08
+    memory: 0.00
+
+safety:
+  max_telemetry_age_sec: 5
+  min_power_limit_w: 100
+  max_actions_per_minute: 6
+  require_enable_actuation: true
+
+actuation:
+  enabled: false
+  restore_on_exit: true
+  allow_raise_above_initial: false

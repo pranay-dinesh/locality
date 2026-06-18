@@ -1,0 +1,133 @@
+{
+  "spans": [
+    {
+      "name": "ChatCompletion",
+      "context": {
+        "trace_id": "wf-openinference-1",
+        "span_id": "span-0001"
+      },
+      "start_time": "2026-06-17T00:00:00Z",
+      "end_time": "2026-06-17T00:00:02Z",
+      "attributes": {
+        "workflow": {
+          "family": "coding-agent"
+        },
+        "session": {
+          "id": "sess-openinference-a"
+        },
+        "openinference": {
+          "span": {
+            "kind": "LLM"
+          }
+        },
+        "gen_ai": {
+          "request": {
+            "model": "example-7b"
+          }
+        },
+        "engine": "vllm",
+        "gpu": {
+          "pool": "pool-a"
+        },
+        "llm": {
+          "token_count": {
+            "prompt": 1500,
+            "completion": 120
+          }
+        },
+        "prefix": {
+          "hash": "workspace-prefix-v1"
+        },
+        "kv_cache": {
+          "hits": 1
+        },
+        "prefill": {
+          "duration_ms": 700
+        },
+        "decode": {
+          "duration_ms": 1300
+        },
+        "gpu_energy_j": 21,
+        "thermal_debt_delta_c_s": 2
+      }
+    },
+    {
+      "name": "ShellTool",
+      "context": {
+        "trace_id": "wf-openinference-1",
+        "span_id": "span-0002"
+      },
+      "parent_id": "span-0001",
+      "start_time": "2026-06-17T00:00:02Z",
+      "end_time": "2026-06-17T00:00:05Z",
+      "attributes": {
+        "workflow": {
+          "family": "coding-agent"
+        },
+        "session": {
+          "id": "sess-openinference-a"
+        },
+        "openinference": {
+          "span": {
+            "kind": "TOOL"
+          }
+        },
+        "tool": {
+          "name": "shell"
+        }
+      }
+    },
+    {
+      "name": "ChatCompletion",
+      "context": {
+        "trace_id": "wf-openinference-1",
+        "span_id": "span-0003"
+      },
+      "parent_id": "span-0002",
+      "start_time": "2026-06-17T00:00:05Z",
+      "end_time": "2026-06-17T00:00:09Z",
+      "attributes": {
+        "workflow": {
+          "family": "coding-agent"
+        },
+        "session": {
+          "id": "sess-openinference-a"
+        },
+        "openinference": {
+          "span": {
+            "kind": "LLM"
+          }
+        },
+        "gen_ai": {
+          "request": {
+            "model": "example-7b"
+          }
+        },
+        "engine": "vllm",
+        "gpu": {
+          "pool": "pool-a"
+        },
+        "llm": {
+          "token_count": {
+            "prompt": 1100,
+            "completion": 200
+          }
+        },
+        "prefix": {
+          "hash": "workspace-prefix-v1"
+        },
+        "kv_cache": {
+          "hits": 1
+        },
+        "prefill": {
+          "duration_ms": 900
+        },
+        "decode": {
+          "duration_ms": 3100
+        },
+        "gpu_energy_j": 33,
+        "thermal_debt_delta_c_s": 4
+      }
+    }
+  ]
+}

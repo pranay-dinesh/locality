@@ -1,0 +1,62 @@
+{
+  "project": "gpualpha-design-partner-import",
+  "redaction_status": "sanitized-no-prompts-no-completions-no-secrets",
+  "source_directory_layout": {
+    "agent_trace": "agent_trace.jsonl",
+    "serving_requests": "serving_requests.jsonl",
+    "serving_summary": "vllm_benchmark.json or sglang_benchmark.json",
+    "telemetry": "telemetry.sqlite optional"
+  },
+  "labels": {
+    "workflow_family_examples": [
+      "coding-agent",
+      "research-agent",
+      "support-agent",
+      "tool-heavy-agent"
+    ],
+    "engine_examples": [
+      "vllm",
+      "sglang"
+    ],
+    "gpu_pool_examples": [
+      "pool-a",
+      "h100-east",
+      "l4-batch"
+    ]
+  },
+  "minimum_expected_fields": {
+    "agent_trace": [
+      "workflow_id",
+      "session_id",
+      "span_kind",
+      "start_time",
+      "end_time",
+      "model",
+      "engine",
+      "prompt_tokens",
+      "output_tokens"
+    ],
+    "serving_requests": [
+      "request_id",
+      "engine",
+      "model_id",
+      "start_time",
+      "end_time",
+      "ttft_ms",
+      "tpot_ms",
+      "output_tokens"
+    ]
+  },
+  "optional_but_high_value_fields": [
+    "workflow_family",
+    "gpu_pool",
+    "prefix_hash",
+    "cache_key",
+    "prefix_cache_hit",
+    "prefix_cache_hits",
+    "prefix_cache_misses",
+    "energy_j",
+    "thermal_debt_c_s",
+    "gpu temperature/power/throttle telemetry"
+  ]
+}

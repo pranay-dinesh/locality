@@ -1,0 +1,25 @@
+{
+  "generator": {
+    "arrival_mode": "fixed",
+    "arrival_rate_rps": null,
+    "arrival_start_sec": 0.0,
+    "interarrival_sec": 0.35,
+    "jitter_sec": 0.0,
+    "request_count": 12,
+    "request_id_prefix": "load",
+    "seed": 0,
+    "template_mode": "round-robin",
+    "template_request_count": 3
+  },
+  "plan": "configs\\external_serving_plan.generated_12req_fixed.yaml",
+  "summary": {
+    "arrival_max_sec": 3.85,
+    "arrival_min_sec": 0.0,
+    "decode_phase_count": 16,
+    "output_tokens": 128,
+    "prefill_phase_count": 20,
+    "prompt_tokens": 9216,
+    "request_count": 12
+  },
+  "template": "configs\\external_serving_plan.llm_prefill_decode_hot_probe_nowarm_chunked_mlp.yaml"
+}

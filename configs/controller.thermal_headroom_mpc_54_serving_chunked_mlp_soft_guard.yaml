@@ -1,0 +1,63 @@
+policy: thermal-headroom-mpc
+predictor: slope
+thermal_headroom_mpc:
+  safe_temp_limit_c: 60.0
+  horizon_sec: 3
+  history_sec: 8
+  min_history_samples: 2
+  min_history_sec: 1
+  max_warming_slope_c_per_sec: 0.12
+  uncertainty_margin_c: 0.2
+  debt_threshold_c: 54.0
+  debt_window_sec: 12
+  response_guard_window_sec: 4
+  default_action_temp_rise_c: 1.0
+  action_temp_rise_by_class_c:
+    decode: 4.5
+    prefill: 17.5
+  action_temp_rise_by_phase_key_c:
+    req0-decode-attn-1: 0.5
+    req0-decode-norm-0: 4.5
+    req0-prefill-attention: 10.5
+    req1-decode-norm-0: 4.5
+    req1-prefill-mlp-chunk0: 6.0
+    req1-prefill-mlp-chunk1: 6.0
+    req1-prefill-mlp-chunk2: 6.0
+    req2-decode-attn-0: 2.5
+    req2-prefill-attention: 9.5
+  default_job_cost_c: 0.15
+  job_costs:
+    prefill: 0.4
+    decode: 0.08
+  debt_penalty_coeff: 0.05
+  min_delay_ms: 150
+  max_delay_ms: 400
+  decode_value_c: 0.25
+  unlock_prefill_value_c: 0.9
+  nonfinal_prefill_value_c: 0.1
+  slo_urgency_value_c: 0.35
+  slo_urgency_wait_ms: 2000
+  slo_urgency_classes:
+    - decode
+  slo_urgency_max_recent_debt_c_s: 3.0
+  slo_urgency_recent_debt_taper_c_s: 2.0
+  slo_urgency_max_total_debt_c_s: 6.0
+  slo_urgency_total_debt_taper_c_s: 3.0
+  slo_urgency_min_predicted_headroom_c: 0.25
+  slo_urgency_headroom_taper_c: 0.75
+  debt_soft_cap_c_s: 3.0
+  soft_debt_guard_classes:
+    - prefill
+  soft_debt_guard_debt_source: recent
+  decode_classes:
+    - decode
+  unlock_prefill_phase_keys: []
+safety:
+  max_telemetry_age_sec: 5
+  min_power_limit_w: 100
+  max_actions_per_minute: 12
+  require_enable_actuation: true
+actuation:
+  enabled: false
+  restore_on_exit: true
+  allow_raise_above_initial: false

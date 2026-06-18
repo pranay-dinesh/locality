@@ -1,0 +1,25 @@
+jobs:
+  - label: matmul-a
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode matmul --duration-sec 2.0 --matrix-size 2048 --precision fp16"
+  - label: matmul-b
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode matmul --duration-sec 2.0 --matrix-size 2048 --precision fp16"
+  - label: memory-a
+    workload_class: memory
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode memory --duration-sec 1.0 --matrix-size 4096 --precision fp16"
+  - label: matmul-c
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode matmul --duration-sec 2.0 --matrix-size 2048 --precision fp16"
+  - label: memory-b
+    workload_class: memory
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode memory --duration-sec 1.0 --matrix-size 4096 --precision fp16"
+  - label: matmul-d
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode matmul --duration-sec 2.0 --matrix-size 2048 --precision fp16"
+  - label: memory-c
+    workload_class: memory
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode memory --duration-sec 1.0 --matrix-size 4096 --precision fp16"
+  - label: matmul-e
+    workload_class: matmul
+    command: ".\\.venv\\Scripts\\python.exe .\\scripts\\external_cuda_job.py --mode matmul --duration-sec 2.0 --matrix-size 2048 --precision fp16"

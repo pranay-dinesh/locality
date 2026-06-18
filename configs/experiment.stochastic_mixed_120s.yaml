@@ -1,0 +1,25 @@
+experiment_name: stochastic_mixed_120s_baseline
+output_db: runs/stochastic_mixed_120s_baseline.sqlite
+provider: auto
+interval_sec: 1.0
+
+workload:
+  type: synthetic
+  mode: stochastic
+  duration_sec: 120
+  matrix_size: 8192
+  precision: fp16
+  stochastic_seed: 20260612
+  stochastic_matmul_probability: 0.5
+  stochastic_idle_probability: 0.2
+  stochastic_min_hot_sec: 3.0
+  stochastic_max_hot_sec: 8.0
+  stochastic_min_idle_sec: 0.5
+  stochastic_max_idle_sec: 2.0
+  stochastic_min_matrix_size: 6144
+  stochastic_max_matrix_size: 8192
+
+analysis:
+  debt_threshold_c: 60
+  slo_ms: null
+  out_dir: reports/stochastic_mixed_120s_baseline

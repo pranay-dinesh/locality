@@ -1,0 +1,19 @@
+# Reserved for a later phase. Synthetic workloads are intentionally not implemented in Phase 1.
+experiment_name: synthetic_sawtooth_baseline
+output_db: runs/synthetic_sawtooth.sqlite
+provider: auto
+interval_sec: 1.0
+
+workload:
+  type: synthetic
+  mode: sawtooth
+  matrix_size: 8192
+  precision: fp16
+  hot_sec: 30
+  cool_sec: 30
+  cycles: 10
+
+analysis:
+  debt_threshold_c: 75
+  slo_ms: null
+  out_dir: reports/synthetic_sawtooth

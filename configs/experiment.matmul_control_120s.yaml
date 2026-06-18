@@ -1,0 +1,17 @@
+experiment_name: matmul_control_120s_baseline
+output_db: runs/matmul_control_120s_baseline.sqlite
+provider: auto
+interval_sec: 1.0
+
+workload:
+  type: synthetic
+  mode: matmul
+  duration_sec: 120
+  matrix_size: 8192
+  precision: fp16
+  duty_cycle: 1.0
+
+analysis:
+  debt_threshold_c: 60
+  slo_ms: null
+  out_dir: reports/matmul_control_120s_baseline
