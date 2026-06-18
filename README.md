@@ -96,6 +96,7 @@ source-directory/
   agent_trace.jsonl
   serving_requests.jsonl
   cache_events.jsonl
+  dcgm_telemetry.csv or dcgm_metrics.prom   # optional GPU telemetry artifact
 ```
 
 GPUalpha does not need prompts, completions, customer text, raw KV tensors, or
@@ -106,8 +107,12 @@ windows.
 Validate an import packet with:
 
 ```powershell
-gpualpha advisor import-check --source data/agent_trace_examples/joined_context --telemetry-db runs/agent_trace_joined_context_telemetry.sqlite
+gpualpha advisor import-check --source data/agent_trace_examples/joined_context
 ```
+
+`--telemetry-db` is still supported for GPUalpha SQLite telemetry runs. Design
+partners can also include small DCGM/NVML CSV or DCGM/OpenMetrics files in the
+source directory.
 
 On Windows, the wrapper is:
 
@@ -171,7 +176,7 @@ The immediate plan is:
 
 1. Add native adapters for real vLLM/SGLang request exports.
 2. Add native Langfuse/Phoenix/OpenTelemetry import paths.
-3. Add DCGM/NVML/Prometheus telemetry artifact imports.
+3. Broaden DCGM/NVML/Prometheus telemetry artifact coverage against real exports.
 4. Run a real agent workload through the advisor.
 5. Use that evidence to decide whether the product wedge is strong enough.
 

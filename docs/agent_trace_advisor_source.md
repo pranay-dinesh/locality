@@ -147,8 +147,9 @@ duration.
 
 Request-level serving traces are supported as read-only context artifacts when
 the source is named `serving_requests.jsonl`, `serving_requests.json`,
-`vllm_requests.jsonl`, `sglang_requests.jsonl`, or `request_trace.jsonl`. Each
-event can include:
+`vllm_requests.jsonl`, `sglang_requests.jsonl`, `vllm_request_dump.jsonl`,
+`sglang_request_dump.jsonl`, `request_trace.jsonl`, `request_dump.jsonl`, or
+`request_log.jsonl`. Each event can include:
 
 - `request_id`
 - `engine`, `backend`, or `gen_ai.system`
@@ -164,6 +165,10 @@ event can include:
 These request traces become `serving_request_trace` rows and are also preferred
 as serving context for matching agent rows when their engine/model/GPU-pool
 labels and time windows overlap.
+
+Common native-ish aliases such as `arrival_time`, `finished_at`,
+`num_prompt_tokens`, `generated_tokens`, `served_model`, `worker_id`, and
+`used_prefix_cache` are accepted.
 
 Cache/session event traces are supported when the source is named
 `cache_events.jsonl` or `cache_events.json`. JSON objects may also provide a
@@ -230,6 +235,31 @@ window metrics:
 - `telemetry_window_thermal_throttle_sample_count`
 - `telemetry_window_power_throttle_sample_count`
 
+The same window metrics are also attached when a source directory contains a
+timed DCGM/NVML telemetry artifact. Supported file sources include:
+
+- `dcgm_telemetry.csv`
+- `gpu_telemetry.csv`
+- `gpu_metrics.csv`
+- `nvml_telemetry.csv`
+- `nvidia_smi.csv`
+- `dcgm_metrics.prom`
+- `dcgm_metrics.openmetrics`
+- `dcgm_exporter.prom`
+
+CSV aliases include DCGM field names such as `DCGM_FI_DEV_GPU_TEMP`,
+`DCGM_FI_DEV_POWER_USAGE`, `DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION`,
+`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`, and
+`DCGM_FI_DEV_CLOCKS_THROTTLE_REASONS`. OpenMetrics/Prometheus DCGM snapshots are
+recognized by `DCGM_FI_DEV_*` metric names. Energy counters named like
+`DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION` are normalized from millijoules to
+joules.
+
+For examples, see:
+
+- `data/agent_trace_examples/joined_context/dcgm_telemetry.csv`
+- `data/advisor_examples/dcgm_metrics.prom`
+
 Cache event rows add these fields to `suitability_matrix.csv`:
 
 - `session_count`
@@ -269,8 +299,9 @@ missing energy/thermal evidence.
 
 1. Add a small `AgentTraceSpan` normalization model instead of loose dictionaries.
 2. Broaden request/cache-level parsing from the current normalized JSONL shape
-   to native vLLM, SGLang, Langfuse, Phoenix, and cache-manager exports.
-3. Join spans to DCGM/NVML telemetry by time window and GPU pool.
+   to more native vLLM, SGLang, Langfuse, Phoenix, and cache-manager exports.
+3. Validate DCGM/NVML telemetry artifacts against real operator exports and add
+   any missing field aliases.
 4. Split observed rows into current-vs-alternative candidates using explicit
    engine/GPU pool labels.
 5. Add recommendation text specific to agent traces:

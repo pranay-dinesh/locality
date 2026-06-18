@@ -106,9 +106,7 @@ def _bundle_payload(
         "current_policy": "fifo",
         "current_policy_source": "config",
         "telemetry_context": (
-            {"gpu_names": ["Unit GPU"], "sample_count": 2}
-            if telemetry
-            else None
+            {"gpu_names": ["Unit GPU"], "sample_count": 2} if telemetry else None
         ),
         "top_candidates": [],
         "warnings": [],
@@ -307,9 +305,7 @@ def _serving_comparison_payload(
                 "joules_per_job_estimate_mean": candidate_joules,
                 "joules_per_job_delta_vs_reference_pct": joules_request_delta_pct,
                 "joules_per_llm_request_estimate_mean": candidate_joules,
-                "joules_per_llm_request_delta_vs_reference_pct": (
-                    joules_request_delta_pct
-                ),
+                "joules_per_llm_request_delta_vs_reference_pct": (joules_request_delta_pct),
                 "thermal_debt_c_s_mean": candidate_debt,
                 "thermal_debt_delta_vs_reference_c_s": debt_delta_c_s,
                 "max_temp_c_mean": candidate_temp,
@@ -486,9 +482,7 @@ def test_advisor_score_prefers_lower_thermal_debt_when_goodput_ties(
         ),
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     assert summary["candidates"][0]["engine_label"] == "cool"
 
@@ -535,11 +529,7 @@ def test_advisor_handles_serving_and_analysis_summaries_with_missing_metrics(
     )
 
     assert summary["candidate_count"] == 2
-    warnings = {
-        warning
-        for candidate in summary["candidates"]
-        for warning in candidate["warnings"]
-    }
+    warnings = {warning for candidate in summary["candidates"] for warning in candidate["warnings"]}
     assert "missing joules/token metric" in warnings
 
 
@@ -575,9 +565,7 @@ def test_advisor_uses_external_llm_request_latency_for_analysis_summary(
         },
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = summary["candidates"][0]
     assert candidate["metrics"]["p95_latency_ms"] == 9000.0
@@ -651,14 +639,8 @@ def test_advisor_parses_external_serving_comparison_json(tmp_path: Path) -> None
     assert fifo["metrics"]["p95_latency_ms"] == 20000.0
     assert decode_window["config_metadata"]["scheduler"] == "decode-window"
     assert decode_window["config_metadata"]["work_conserving_admission"] is True
-    assert (
-        decode_window["config_metadata"]["work_conserving_admission_mode"]
-        == "soft-delay"
-    )
-    assert (
-        decode_window["config_metadata"]["scheduler_work_conserving_admit_count"]
-        == 1
-    )
+    assert decode_window["config_metadata"]["work_conserving_admission_mode"] == "soft-delay"
+    assert decode_window["config_metadata"]["scheduler_work_conserving_admit_count"] == 1
     assert summary["current_vs_recommended"]
 
 
@@ -826,9 +808,7 @@ def test_advisor_diagnoses_external_serving_tradeoffs(tmp_path: Path) -> None:
         and diagnostic["scheduler_reorder_count"] == 3.0
         for diagnostic in diagnostics
     )
-    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(
-        encoding="utf-8"
-    )
+    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(encoding="utf-8")
     assert "## Serving Diagnostics" in markdown
     assert "thermal_gain_near_flat_throughput" in markdown
 
@@ -855,9 +835,7 @@ def test_advisor_parses_live_engine_benchmark_json(tmp_path: Path) -> None:
         },
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = summary["candidates"][0]
     assert candidate["source_type"] == "live_engine_benchmark"
@@ -893,9 +871,7 @@ def test_advisor_parses_prometheus_snapshot_with_latency_histogram(
         encoding="utf-8",
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = summary["candidates"][0]
     assert candidate["source_type"] == "prometheus_snapshot"
@@ -985,9 +961,7 @@ def test_advisor_parses_agent_trace_jsonl_and_writes_workflow_fields(
         encoding="utf-8",
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = summary["candidates"][0]
     assert candidate["source_type"] == "agent_trace"
@@ -1002,17 +976,14 @@ def test_advisor_parses_agent_trace_jsonl_and_writes_workflow_fields(
     assert candidate["metrics"]["joules_per_task"] == 31.5
     assert candidate["metrics"]["thermal_debt_per_task"] == 3.0
     recommendation_types = {
-        recommendation["recommendation_type"]
-        for recommendation in summary["recommendations"]
+        recommendation["recommendation_type"] for recommendation in summary["recommendations"]
     }
     assert "agent_session_affinity" in recommendation_types
     assert "agent_cache_reuse" in recommendation_types
     assert "agent_tool_wait_window" in recommendation_types
     assert "agent_decode_heavy" in recommendation_types
 
-    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(
-        encoding="utf-8"
-    )
+    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(encoding="utf-8")
     assert "workflow_family" in csv_text
     assert "session_affinity_value" in csv_text
     assert "thermal_debt_per_task" in csv_text
@@ -1107,9 +1078,7 @@ def test_advisor_parses_openinference_nested_attributes(
         encoding="utf-8",
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = summary["candidates"][0]
     assert candidate["source_type"] == "agent_trace"
@@ -1125,15 +1094,9 @@ def test_advisor_parses_openinference_nested_attributes(
     assert candidate["metrics"]["joules_per_task"] == 54.0
     assert candidate["metrics"]["thermal_debt_per_task"] == 6.0
     import_diagnostic = summary["agent_trace_import_diagnostics"][0]
-    span_kind_aliases = " ".join(
-        import_diagnostic["field_coverage"]["span_kind"]["aliases"]
-    )
-    prompt_aliases = " ".join(
-        import_diagnostic["field_coverage"]["prompt_tokens"]["aliases"]
-    )
-    model_aliases = " ".join(
-        import_diagnostic["field_coverage"]["model_id"]["aliases"]
-    )
+    span_kind_aliases = " ".join(import_diagnostic["field_coverage"]["span_kind"]["aliases"])
+    prompt_aliases = " ".join(import_diagnostic["field_coverage"]["prompt_tokens"]["aliases"])
+    model_aliases = " ".join(import_diagnostic["field_coverage"]["model_id"]["aliases"])
     assert "attributes.openinference.span.kind" in span_kind_aliases
     assert "attributes.llm.token_count.prompt" in prompt_aliases
     assert "attributes.gen_ai.request.model" in model_aliases
@@ -1267,9 +1230,7 @@ def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
         encoding="utf-8",
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = next(
         item for item in summary["candidates"] if item["source_type"] == "cache_events"
@@ -1300,8 +1261,7 @@ def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     assert metrics["residency_ssd_count"] == 1.0
     assert metrics["residency_remote_count"] == 1.0
     recommendation_types = {
-        recommendation["recommendation_type"]
-        for recommendation in summary["recommendations"]
+        recommendation["recommendation_type"] for recommendation in summary["recommendations"]
     }
     assert "cache_session_affinity_loss" in recommendation_types
     assert "cache_eviction_pressure" in recommendation_types
@@ -1309,14 +1269,10 @@ def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     import_diagnostic = summary["cache_event_import_diagnostics"][0]
     assert import_diagnostic["parsed_event_count"] == 8
     assert "artifact_id" in import_diagnostic["recognized_fields"]
-    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(
-        encoding="utf-8"
-    )
+    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(encoding="utf-8")
     assert "session_worker_spread" in csv_text
     assert "restore_latency_p95_ms" in csv_text
-    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(
-        encoding="utf-8"
-    )
+    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(encoding="utf-8")
     assert "Cache / Session Diagnostics" in markdown
     assert "Cache Event Import Diagnostics" in markdown
 
@@ -1356,9 +1312,7 @@ def test_advisor_parses_cache_events_nested_attributes(
         encoding="utf-8",
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = summary["candidates"][0]
     assert candidate["source_type"] == "cache_events"
@@ -1367,15 +1321,9 @@ def test_advisor_parses_cache_events_nested_attributes(
     assert candidate["metrics"]["artifact_store_count"] == 1.0
     assert candidate["metrics"]["cache_hit_count"] == 1.0
     import_diagnostic = summary["cache_event_import_diagnostics"][0]
-    artifact_aliases = " ".join(
-        import_diagnostic["field_coverage"]["artifact_id"]["aliases"]
-    )
-    event_aliases = " ".join(
-        import_diagnostic["field_coverage"]["event_type"]["aliases"]
-    )
-    model_aliases = " ".join(
-        import_diagnostic["field_coverage"]["model_id"]["aliases"]
-    )
+    artifact_aliases = " ".join(import_diagnostic["field_coverage"]["artifact_id"]["aliases"])
+    event_aliases = " ".join(import_diagnostic["field_coverage"]["event_type"]["aliases"])
+    model_aliases = " ".join(import_diagnostic["field_coverage"]["model_id"]["aliases"])
     assert "attributes.cache.artifact_id" in artifact_aliases
     assert "attributes.event.name" in event_aliases
     assert "attributes.gen_ai.request.model" in model_aliases
@@ -1475,8 +1423,7 @@ def test_advisor_combines_agent_trace_and_cache_events_for_tool_wait_parking(
     )
 
     recommendation_types = {
-        recommendation["recommendation_type"]
-        for recommendation in summary["recommendations"]
+        recommendation["recommendation_type"] for recommendation in summary["recommendations"]
     }
     assert "cache_tool_wait_parking_candidate" in recommendation_types
 
@@ -1524,9 +1471,7 @@ def test_advisor_prefers_llm_gpu_pool_when_tool_spans_lack_pool(
         encoding="utf-8",
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
 
     candidate = summary["candidates"][0]
     assert candidate["engine_label"] == "sglang / unit-research / pool-b"
@@ -1583,9 +1528,7 @@ def test_advisor_joins_agent_trace_with_live_engine_context(
         },
     )
 
-    summary = run_advisor_report(
-        AdvisorConfig(sources=[tmp_path], out_dir=tmp_path / "advisor")
-    )
+    summary = run_advisor_report(AdvisorConfig(sources=[tmp_path], out_dir=tmp_path / "advisor"))
 
     agent = next(
         candidate
@@ -1602,13 +1545,10 @@ def test_advisor_joins_agent_trace_with_live_engine_context(
         "live_engine_benchmark"
     )
     recommendation_types = {
-        recommendation["recommendation_type"]
-        for recommendation in summary["recommendations"]
+        recommendation["recommendation_type"] for recommendation in summary["recommendations"]
     }
     assert "agent_serving_context" in recommendation_types
-    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(
-        encoding="utf-8"
-    )
+    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(encoding="utf-8")
     assert "## Agent Workflow Signals" in markdown
     assert "Serving context" in markdown
 
@@ -1800,9 +1740,7 @@ def test_advisor_attaches_agent_telemetry_windows(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     telemetry_db = tmp_path / "telemetry.sqlite"
-    base_ns = int(
-        datetime(2026, 6, 17, tzinfo=UTC).timestamp() * 1_000_000_000
-    )
+    base_ns = int(datetime(2026, 6, 17, tzinfo=UTC).timestamp() * 1_000_000_000)
     with connect(telemetry_db) as conn:
         initialize_schema(conn)
         run_id = create_run(conn, run_name="agent-window", run_id="telemetry-run")
@@ -1928,8 +1866,7 @@ def test_advisor_attaches_agent_telemetry_windows(tmp_path: Path) -> None:
     assert candidate["metrics"]["telemetry_window_thermal_throttle_sample_count"] == 1.0
     assert candidate["metrics"]["telemetry_window_power_throttle_sample_count"] == 1.0
     recommendation_types = {
-        recommendation["recommendation_type"]
-        for recommendation in summary["recommendations"]
+        recommendation["recommendation_type"] for recommendation in summary["recommendations"]
     }
     assert "agent_gpu_telemetry_window" in recommendation_types
     avoid_targets = {
@@ -1938,11 +1875,100 @@ def test_advisor_attaches_agent_telemetry_windows(tmp_path: Path) -> None:
         if recommendation["recommendation_type"] == "avoid_config"
     }
     assert candidate["candidate_id"] not in avoid_targets
-    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(
-        encoding="utf-8"
-    )
+    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(encoding="utf-8")
     assert "Telemetry samples" in markdown
     assert "90.000" in markdown
+
+
+def test_advisor_attaches_agent_telemetry_from_dcgm_csv_artifact(
+    tmp_path: Path,
+) -> None:
+    trace = tmp_path / "agent_trace.jsonl"
+    trace.write_text(
+        json.dumps(
+            {
+                "workflow_id": "wf-csv-telemetry",
+                "session_id": "sess-csv-telemetry",
+                "step_id": "answer",
+                "span_kind": "llm",
+                "workflow_family": "coding-agent",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": "2026-06-17T00:00:00Z",
+                "end_time": "2026-06-17T00:00:04Z",
+                "prompt_tokens": 512,
+                "output_tokens": 128,
+                "prefix_hash": "csv-telemetry-prefix",
+            }
+        ),
+        encoding="utf-8",
+    )
+    telemetry = tmp_path / "dcgm_telemetry.csv"
+    telemetry.write_text(
+        "\n".join(
+            [
+                "timestamp,gpu_uuid,gpu_name,gpu_pool,DCGM_FI_DEV_GPU_TEMP,DCGM_FI_DEV_POWER_USAGE,DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION,DCGM_FI_DEV_CLOCKS_THROTTLE_REASONS",
+                "2026-06-17T00:00:00Z,GPU-a,Unit GPU,pool-a,55,100,100000,0",
+                "2026-06-17T00:00:02Z,GPU-a,Unit GPU,pool-a,65,140,150000,1",
+                "2026-06-17T00:00:04Z,GPU-a,Unit GPU,pool-a,62,120,190000,0",
+                "2026-06-17T00:00:02Z,GPU-b,Other GPU,pool-b,90,300,999000,0",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(
+        AdvisorConfig(sources=[trace, telemetry], out_dir=tmp_path / "advisor")
+    )
+
+    agent = next(
+        candidate
+        for candidate in summary["candidates"]
+        if candidate["source_type"] == "agent_trace"
+    )
+    assert agent["metrics"]["telemetry_window_sample_count"] == 3.0
+    assert agent["metrics"]["telemetry_window_max_temp_c"] == 65.0
+    assert agent["metrics"]["telemetry_window_avg_power_w"] == 120.0
+    assert agent["metrics"]["telemetry_window_energy_delta_j"] == 90.0
+    assert agent["metrics"]["telemetry_window_joules_per_task"] == 90.0
+    assert agent["metrics"]["telemetry_window_throttle_sample_count"] == 1.0
+    assert agent["config_metadata"]["telemetry_artifact_context"]["sample_count"] == 3
+
+    telemetry_candidate = next(
+        candidate
+        for candidate in summary["candidates"]
+        if candidate["source_type"] == "telemetry_artifact"
+    )
+    assert telemetry_candidate["hardware_metadata"]["sample_count"] == 4
+    assert telemetry_candidate["hardware_metadata"]["gpu_pools"] == ["pool-a", "pool-b"]
+    assert "_telemetry_samples" not in telemetry_candidate["hardware_metadata"]
+
+
+def test_advisor_recognizes_dcgm_openmetrics_as_telemetry_artifact(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "dcgm_metrics.prom"
+    source.write_text(
+        "\n".join(
+            [
+                'DCGM_FI_DEV_GPU_TEMP{gpu="0",UUID="GPU-a",Hostname="node-a"} 61 1781654400000',
+                'DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-a",Hostname="node-a"} 180 1781654400000',
+                'DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{gpu="0",UUID="GPU-a",Hostname="node-a"} 250000 1781654400000',
+                'DCGM_FI_DEV_GPU_UTIL{gpu="0",UUID="GPU-a",Hostname="node-a"} 77 1781654400000',
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["source_type"] == "telemetry_artifact"
+    assert candidate["hardware_metadata"]["adapter"] == "dcgm-prometheus-openmetrics"
+    assert candidate["hardware_metadata"]["sample_count"] == 1
+    assert candidate["hardware_metadata"]["max_temp_c"] == 61.0
+    assert candidate["hardware_metadata"]["avg_power_w"] == 180.0
 
 
 def test_advisor_flags_latency_and_throttle_risk(tmp_path: Path) -> None:
@@ -2020,9 +2046,10 @@ def test_advisor_production_safe_mode_ranks_eligible_candidates_first(
     assert summary["candidates"][0]["eligible"] is True
     assert summary["candidates"][1]["engine_label"] == "fast-unsafe"
     assert summary["candidates"][1]["eligible"] is False
-    assert "thermal throttle or throttle-risk observed" in summary["candidates"][1][
-        "eligibility_reasons"
-    ]
+    assert (
+        "thermal throttle or throttle-risk observed"
+        in summary["candidates"][1]["eligibility_reasons"]
+    )
     best_energy = next(
         recommendation
         for recommendation in summary["recommendations"]
@@ -2418,6 +2445,17 @@ def test_advisor_import_check_cli_writes_design_partner_bundle(tmp_path: Path) -
         ),
         encoding="utf-8",
     )
+    (source_dir / "dcgm_telemetry.csv").write_text(
+        "\n".join(
+            [
+                "timestamp,gpu_pool,DCGM_FI_DEV_GPU_TEMP,DCGM_FI_DEV_POWER_USAGE,DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION",
+                "2026-06-17T00:00:00Z,pool-a,55,100,100000",
+                "2026-06-17T00:00:02Z,pool-a,61,130,150000",
+                "2026-06-17T00:00:04Z,pool-a,59,110,180000",
+            ]
+        ),
+        encoding="utf-8",
+    )
     out_dir = tmp_path / "import_bundle"
 
     result = CliRunner().invoke(
@@ -2438,14 +2476,18 @@ def test_advisor_import_check_cli_writes_design_partner_bundle(tmp_path: Path) -
     assert "Agent trace rows" in result.output
     assert "Cache event rows" in result.output
     assert "Serving context rows" in result.output
+    assert "Telemetry artifact rows" in result.output
+    assert "Telemetry evidence" in result.output
     assert "Import Readiness Checks" in result.output
     assert "agent_trace_rows_present" in result.output
     assert "serving_context_rows_present" in result.output
+    assert "gpu_telemetry_evidence_present" in result.output
     bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
     assert bundle["title"] == "GPUalpha Design-Partner Import Evidence"
     assert bundle["advisor"]["source_type_counts"]["agent_trace"] == 1
     assert bundle["advisor"]["source_type_counts"]["cache_events"] == 1
     assert bundle["advisor"]["source_type_counts"]["serving_request_trace"] == 1
+    assert bundle["advisor"]["source_type_counts"]["telemetry_artifact"] == 1
     import_diagnostic = bundle["advisor"]["agent_trace_import_diagnostics"][0]
     assert import_diagnostic["parsed_span_count"] == 1
     assert "workflow_id" in import_diagnostic["recognized_fields"]
@@ -2458,9 +2500,7 @@ def test_advisor_import_check_cli_writes_design_partner_bundle(tmp_path: Path) -
     assert "Cache Event Import Diagnostics" in (out_dir / "evidence_bundle.md").read_text(
         encoding="utf-8"
     )
-    validation_statuses = {
-        check["name"]: check["status"] for check in bundle["validation_checks"]
-    }
+    validation_statuses = {check["name"]: check["status"] for check in bundle["validation_checks"]}
     assert validation_statuses["agent_trace_rows_present"] == "pass"
     assert validation_statuses["agent_trace_import_diagnostics_present"] == "pass"
     assert validation_statuses["serving_context_rows_present"] == "pass"
@@ -2469,6 +2509,8 @@ def test_advisor_import_check_cli_writes_design_partner_bundle(tmp_path: Path) -
     assert validation_statuses["serving_cache_evidence_present"] == "pass"
     assert validation_statuses["cache_events_present"] == "pass"
     assert validation_statuses["cache_event_import_diagnostics_present"] == "pass"
+    assert validation_statuses["gpu_telemetry_evidence_present"] == "pass"
+    assert validation_statuses["agent_gpu_telemetry_window_present"] == "pass"
     assert (out_dir / "advisor_report" / "advisor_summary.md").exists()
     assert (out_dir / "advisor_report" / "suitability_matrix.csv").exists()
 
@@ -2532,9 +2574,7 @@ def test_advisor_import_check_strict_readiness_allows_missing_cache_events(
 
     assert result.exit_code == 0, result.output
     bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
-    validation_statuses = {
-        check["name"]: check["status"] for check in bundle["validation_checks"]
-    }
+    validation_statuses = {check["name"]: check["status"] for check in bundle["validation_checks"]}
     assert validation_statuses["cache_events_present"] == "warn"
     assert validation_statuses["cache_event_import_diagnostics_present"] == "warn"
 
@@ -2582,9 +2622,7 @@ def test_advisor_import_check_strict_readiness_fails_incomplete_packet(
     assert "Strict import readiness failed" in result.output
     assert "serving_context_rows_present" in result.output
     bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
-    validation_statuses = {
-        check["name"]: check["status"] for check in bundle["validation_checks"]
-    }
+    validation_statuses = {check["name"]: check["status"] for check in bundle["validation_checks"]}
     assert validation_statuses["agent_trace_rows_present"] == "pass"
     assert validation_statuses["agent_trace_import_diagnostics_present"] == "pass"
     assert validation_statuses["serving_context_rows_present"] == "warn"
@@ -2800,15 +2838,18 @@ def test_advisor_claim_report_synthesizes_supported_and_guardrail_claims(
     )
 
     claims = {claim["claim"]: claim for claim in report["claims"]}
-    assert claims[
-        "Evidence bundles are structurally complete and reproducible."
-    ]["status"] == "supported"
-    assert claims[
-        "A recommended configuration improves over the declared current policy."
-    ]["status"] == "supported"
-    assert claims[
-        "The evidence proves a broad breakthrough-level throughput result."
-    ]["status"] == "not_supported"
+    assert (
+        claims["Evidence bundles are structurally complete and reproducible."]["status"]
+        == "supported"
+    )
+    assert (
+        claims["A recommended configuration improves over the declared current policy."]["status"]
+        == "supported"
+    )
+    assert (
+        claims["The evidence proves a broad breakthrough-level throughput result."]["status"]
+        == "not_supported"
+    )
     assert (out_dir / "claim_report.json").exists()
     markdown = (out_dir / "claim_report.md").read_text(encoding="utf-8")
     assert "## Claim Summary" in markdown
@@ -2891,9 +2932,7 @@ def test_advisor_claim_report_surfaces_external_serving_evidence(
     )
 
     claims = {claim["claim"]: claim for claim in report["claims"]}
-    claim = claims[
-        "The evidence includes controlled external-serving prefill/decode runs."
-    ]
+    claim = claims["The evidence includes controlled external-serving prefill/decode runs."]
     assert claim["status"] == "supported"
     assert "2 candidate run(s)" in claim["evidence"]
 
@@ -3041,17 +3080,18 @@ def test_advisor_serving_study_builds_verified_packet(tmp_path: Path) -> None:
     assert (out_dir / "serving_bundle" / "evidence_bundle.json").exists()
     assert (out_dir / "claim_report" / "claim_report.json").exists()
     assert (out_dir / "dossier" / "dossier_summary.json").exists()
-    assert (
-        out_dir / "dossier_verification" / "verification_summary.json"
-    ).exists()
+    assert (out_dir / "dossier_verification" / "verification_summary.json").exists()
     assert (out_dir / "serving_study_summary.md").exists()
     claim_report = json.loads(
         (out_dir / "claim_report" / "claim_report.json").read_text(encoding="utf-8")
     )
     claims = {claim["claim"]: claim for claim in claim_report["claims"]}
-    assert claims[
-        "Repeated external-serving comparisons show a request-level thermal-scheduling signal."
-    ]["status"] == "supported"
+    assert (
+        claims[
+            "Repeated external-serving comparisons show a request-level thermal-scheduling signal."
+        ]["status"]
+        == "supported"
+    )
 
 
 def test_advisor_serving_study_prefers_supported_signal_over_most_repeated() -> None:
@@ -3152,9 +3192,7 @@ def test_advisor_serving_study_cli_writes_packet(tmp_path: Path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "GPUalpha Serving Study" in result.output
-    summary = json.loads(
-        (out_dir / "serving_study_summary.json").read_text(encoding="utf-8")
-    )
+    summary = json.loads((out_dir / "serving_study_summary.json").read_text(encoding="utf-8"))
     assert summary["title"] == "CLI Serving Study"
     assert summary["comparison_count"] == 2
     assert (out_dir / "dossier_verification" / "verification_summary.json").exists()
@@ -3402,9 +3440,7 @@ def test_advisor_dossier_writes_shareable_study_packet(tmp_path: Path) -> None:
     bundle["matrix_context"]["matrix_summary"] = str(matrix_summary)
     _write_json(bundle_dir / "evidence_bundle.json", bundle)
     claim_dir = tmp_path / "claims"
-    run_advisor_claim_report(
-        AdvisorClaimReportConfig(bundles=[bundle_dir], out_dir=claim_dir)
-    )
+    run_advisor_claim_report(AdvisorClaimReportConfig(bundles=[bundle_dir], out_dir=claim_dir))
     out_dir = tmp_path / "dossier"
 
     dossier = run_advisor_dossier(
@@ -3496,9 +3532,7 @@ def test_advisor_dossier_verification_hashes_artifacts(tmp_path: Path) -> None:
     bundle["matrix_context"]["matrix_summary"] = str(matrix_summary)
     _write_json(bundle_dir / "evidence_bundle.json", bundle)
     claim_dir = tmp_path / "claims"
-    run_advisor_claim_report(
-        AdvisorClaimReportConfig(bundles=[bundle_dir], out_dir=claim_dir)
-    )
+    run_advisor_claim_report(AdvisorClaimReportConfig(bundles=[bundle_dir], out_dir=claim_dir))
     dossier_dir = tmp_path / "dossier"
     run_advisor_dossier(
         AdvisorDossierConfig(
@@ -3540,13 +3574,9 @@ def test_advisor_verify_dossier_cli_reports_missing_artifact(
     bundle["matrix_context"]["matrix_summary"] = str(matrix_summary)
     _write_json(bundle_dir / "evidence_bundle.json", bundle)
     claim_dir = tmp_path / "claims"
-    run_advisor_claim_report(
-        AdvisorClaimReportConfig(bundles=[bundle_dir], out_dir=claim_dir)
-    )
+    run_advisor_claim_report(AdvisorClaimReportConfig(bundles=[bundle_dir], out_dir=claim_dir))
     dossier_dir = tmp_path / "dossier"
-    run_advisor_dossier(
-        AdvisorDossierConfig(claim_report=claim_dir, out_dir=dossier_dir)
-    )
+    run_advisor_dossier(AdvisorDossierConfig(claim_report=claim_dir, out_dir=dossier_dir))
     dossier_path = dossier_dir / "dossier_summary.json"
     dossier = json.loads(dossier_path.read_text(encoding="utf-8"))
     dossier["artifact_manifest"][0]["path"] = str(tmp_path / "missing.json")
@@ -3567,9 +3597,7 @@ def test_advisor_verify_dossier_cli_reports_missing_artifact(
 
     assert result.exit_code == 0, result.output
     assert "Overall status" in result.output
-    verification = json.loads(
-        (out_dir / "verification_summary.json").read_text(encoding="utf-8")
-    )
+    verification = json.loads((out_dir / "verification_summary.json").read_text(encoding="utf-8"))
     assert verification["overall_status"] == "fail"
     assert verification["status_counts"]["fail"] >= 1
 

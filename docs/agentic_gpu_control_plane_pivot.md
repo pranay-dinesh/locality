@@ -227,7 +227,8 @@ To become an agentic GPU control plane, the repo still lacks production-grade:
 - native request/cache exports from vLLM, SGLang, Langfuse, Phoenix, and cache
   managers beyond the current normalized request/cache-event shapes,
 - LMCache or engine KV event and metrics ingestion,
-- live vLLM/SGLang Prometheus scrape support beyond static artifact parsing,
+- broader live vLLM/SGLang Prometheus scrape support beyond static artifact
+  parsing,
 - multi-GPU/fleet inventory,
 - explicit placement and cache-mode alternatives,
 - confidence scoring from repeated real workloads,
@@ -697,16 +698,17 @@ Each event should include:
 
 ### Step 3: Extend Advisor Source Parsing
 
-Status: initial read-only support implemented for agent traces, normalized
-request-level serving traces, live-engine benchmark JSON, Prometheus/OpenMetrics
-snapshots, serving summaries, comparison reports, matrix summaries, and
-serving time-window overlap.
+Status: initial read-only support implemented for agent traces, normalized and
+native-ish request-level serving traces, live-engine benchmark JSON,
+Prometheus/OpenMetrics serving snapshots, DCGM/NVML telemetry artifacts,
+serving summaries, comparison reports, matrix summaries, and serving/GPU
+time-window overlap.
 
 Still extend it to accept native exports from:
 
 - Langfuse/Phoenix export JSON,
 - vLLM/SGLang request dumps,
-- DCGM/NVML CSV or Prometheus snapshots.
+- additional real-world DCGM/NVML CSV or Prometheus snapshots.
 
 ### Step 4: Add Workload Family Detection
 
@@ -1012,15 +1014,16 @@ Done:
 - Parse vLLM/SGLang-style benchmark artifacts and Prometheus/OpenMetrics
   snapshots.
 - Create a claim-safe design-partner import guide and validation wrapper.
+- Add first-class DCGM/NVML CSV and DCGM/OpenMetrics telemetry artifact import
+  as advisor source evidence, including timed overlap with agent trace windows.
 
 Still next:
 
-- Add native vLLM/SGLang request dump adapters beyond the normalized
-  `serving_requests.jsonl` shape.
+- Validate the native-ish vLLM/SGLang request dump aliases against real operator
+  exports beyond the normalized `serving_requests.jsonl` shape.
 - Add native Langfuse/Phoenix export adapters beyond the current normalized
   OpenTelemetry/OpenInference-style span shape.
-- Add DCGM/NVML CSV or Prometheus telemetry import as advisor source artifacts,
-  not only SQLite telemetry DB attachment.
+- Harden DCGM/NVML telemetry aliases against multiple real exporter versions.
 
 ## Current Verdict
 

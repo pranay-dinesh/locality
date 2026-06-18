@@ -15,6 +15,8 @@ partner_source/
   serving_requests.jsonl
   vllm_benchmark.json or sglang_benchmark.json
   telemetry.sqlite                  # optional
+  dcgm_telemetry.csv                # optional alternative to telemetry.sqlite
+  dcgm_metrics.prom                 # optional alternative to telemetry.sqlite
 ```
 
 The advisor is read-only. It parses files, writes reports, and makes
@@ -176,9 +178,25 @@ times.
 
 ## Optional: GPU Telemetry
 
-If you can provide GPU telemetry, prefer a GPUalpha SQLite telemetry DB and pass
-it with `--telemetry-db`. If that is not available yet, share DCGM/NVML exports
-as a separate artifact and keep these fields:
+If you can provide GPU telemetry, use either:
+
+- a GPUalpha SQLite telemetry DB passed with `--telemetry-db`, or
+- a file artifact in the source directory.
+
+Accepted file names include:
+
+```text
+dcgm_telemetry.csv
+gpu_telemetry.csv
+gpu_metrics.csv
+nvml_telemetry.csv
+nvidia_smi.csv
+dcgm_metrics.prom
+dcgm_metrics.openmetrics
+dcgm_exporter.prom
+```
+
+For CSV/NVML/`nvidia-smi --query-gpu` exports, keep these fields when available:
 
 - timestamp,
 - GPU UUID or coarse pool label,
@@ -188,6 +206,26 @@ as a separate artifact and keep these fields:
 - throttle flags or throttle reason,
 - utilization,
 - memory used/total.
+
+Minimal CSV example:
+
+```csv
+timestamp,gpu_uuid,gpu_name,gpu_pool,DCGM_FI_DEV_GPU_TEMP,DCGM_FI_DEV_POWER_USAGE,DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION,DCGM_FI_DEV_CLOCKS_THROTTLE_REASONS
+2026-06-17T00:00:00Z,GPU-pool-a-0,Example H100,pool-a,54,240,100000,0
+2026-06-17T00:00:08Z,GPU-pool-a-0,Example H100,pool-a,62,310,160000,0
+```
+
+Minimal DCGM/OpenMetrics example:
+
+```text
+DCGM_FI_DEV_GPU_TEMP{gpu="0",UUID="GPU-example-0",Hostname="node-a"} 61 1781654400000
+DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-example-0",Hostname="node-a"} 180 1781654400000
+DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{gpu="0",UUID="GPU-example-0",Hostname="node-a"} 250000 1781654400000
+```
+
+Timestamps are strongly preferred. Without timestamps, GPUalpha can say that
+hardware telemetry exists, but it cannot prove overlap with the agent workflow
+window.
 
 ## Run A Local Import Check
 
@@ -201,6 +239,13 @@ With telemetry:
 
 ```powershell
 tcs advisor import-check --source data/agent_trace_examples/joined_context --telemetry-db runs/agent_trace_joined_context_telemetry.sqlite
+```
+
+With telemetry as a file artifact, put it inside the source directory and omit
+`--telemetry-db`:
+
+```powershell
+tcs advisor import-check --source data/agent_trace_examples/joined_context
 ```
 
 Use strict readiness once you expect a complete packet. It still writes the
@@ -251,6 +296,10 @@ A useful first packet should produce:
 - `serving_context_time_overlap_sec` when timestamps exist,
 - `serving_cache_hit_ratio` when request cache fields exist.
 - optional `cache_events` rows when cache/session events are available.
+- `gpu_telemetry_evidence_present` when a SQLite DB or DCGM/NVML artifact is
+  attached.
+- `agent_gpu_telemetry_window_present` when timed GPU samples overlap agent
+  trace windows.
 
 GPU telemetry is optional for the first conversation, but it is needed before
 making thermal or throttle-risk recommendations with confidence.
@@ -268,6 +317,8 @@ The generated evidence bundle includes import-readiness checks:
 - `serving_cache_evidence_present`
 - `cache_events_present`
 - `cache_event_import_diagnostics_present`
+- `gpu_telemetry_evidence_present`
+- `agent_gpu_telemetry_window_present`
 
 It also includes an `Agent Trace Import Diagnostics` table. Use that table to
 confirm which trace fields GPUalpha recognized, which fields it inferred, and

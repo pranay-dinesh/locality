@@ -104,7 +104,9 @@ app = typer.Typer(
 )
 workload_app = typer.Typer(help="Run workloads and log workload events.", no_args_is_help=True)
 experiment_app = typer.Typer(help="Run end-to-end local experiments.", no_args_is_help=True)
-advisor_app = typer.Typer(help="Generate read-only LLM fleet advisor reports.", no_args_is_help=True)
+advisor_app = typer.Typer(
+    help="Generate read-only LLM fleet advisor reports.", no_args_is_help=True
+)
 app.add_typer(workload_app, name="workload")
 app.add_typer(experiment_app, name="experiment")
 app.add_typer(advisor_app, name="advisor")
@@ -124,7 +126,10 @@ def _sqlite_write_test() -> tuple[bool, str]:
             db_path = Path(tmpdir) / "doctor.sqlite"
             with connect(db_path) as conn:
                 initialize_schema(conn)
-                conn.execute("INSERT INTO runs(run_id, run_name, started_at_ns) VALUES (?, ?, ?)", ("doctor", "doctor", 0))
+                conn.execute(
+                    "INSERT INTO runs(run_id, run_name, started_at_ns) VALUES (?, ?, ?)",
+                    ("doctor", "doctor", 0),
+                )
                 conn.commit()
         return True, "pass"
     except sqlite3.Error as exc:
@@ -202,9 +207,7 @@ def _parse_work_conserving_admission_mode(
 ) -> ExternalServingWorkConservingMode:
     normalized = value.strip().lower().replace("_", "-")
     if normalized not in {"any-delay", "soft-delay"}:
-        raise ValueError(
-            "work-conserving admission mode must be any-delay or soft-delay"
-        )
+        raise ValueError("work-conserving admission mode must be any-delay or soft-delay")
     return cast(ExternalServingWorkConservingMode, normalized)
 
 
@@ -262,9 +265,7 @@ def _load_external_serving_plan(plan_path: Path) -> ExternalServingConfig:
             raise ValueError(f"external serving request {request_index} must be a mapping")
         request_id = raw_request.get("request_id")
         if not isinstance(request_id, str) or not request_id:
-            raise ValueError(
-                f"external serving request {request_index} must define request_id"
-            )
+            raise ValueError(f"external serving request {request_index} must define request_id")
         requests.append(
             ExternalServingRequestSpec(
                 request_id=request_id,
@@ -287,18 +288,16 @@ def _load_external_serving_plan(plan_path: Path) -> ExternalServingConfig:
     workload_name = data.get("workload_name", "external-llm-serving")
     workload_class = data.get("workload_class", "external-llm-serving")
     scheduler = _parse_external_serving_scheduler(str(data.get("scheduler", "fifo")))
-    decode_window_prefill_wait_sec = float(
-        data.get("decode_window_prefill_wait_sec", 1.0)
-    )
-    work_conserving_admission = _parse_bool(
-        data.get("work_conserving_admission", False)
-    )
+    decode_window_prefill_wait_sec = float(data.get("decode_window_prefill_wait_sec", 1.0))
+    work_conserving_admission = _parse_bool(data.get("work_conserving_admission", False))
     work_conserving_admission_mode = _parse_work_conserving_admission_mode(
         str(data.get("work_conserving_admission_mode", "any-delay"))
     )
     return ExternalServingConfig(
         workload_name=workload_name if isinstance(workload_name, str) else "external-llm-serving",
-        workload_class=workload_class if isinstance(workload_class, str) else "external-llm-serving",
+        workload_class=workload_class
+        if isinstance(workload_class, str)
+        else "external-llm-serving",
         scheduler=scheduler,
         decode_window_prefill_wait_sec=decode_window_prefill_wait_sec,
         work_conserving_admission=work_conserving_admission,
@@ -320,18 +319,12 @@ def _load_external_serving_phases(
     phases: list[ExternalServingPhaseSpec] = []
     for phase_index, raw_phase in enumerate(raw_phases):
         if not isinstance(raw_phase, dict):
-            raise ValueError(
-                f"{request_id} {phase_type} phase {phase_index} must be a mapping"
-            )
+            raise ValueError(f"{request_id} {phase_type} phase {phase_index} must be a mapping")
         phases.append(
             ExternalServingPhaseSpec(
                 command=_parse_external_command(raw_phase.get("command")),
                 workload_class=str(raw_phase.get("workload_class", phase_type)),
-                label=(
-                    str(raw_phase["label"])
-                    if raw_phase.get("label") is not None
-                    else None
-                ),
+                label=(str(raw_phase["label"]) if raw_phase.get("label") is not None else None),
                 prompt_tokens=_optional_int(raw_phase.get("prompt_tokens")),
                 output_tokens=_optional_int(raw_phase.get("output_tokens")),
             )
@@ -366,9 +359,7 @@ def _build_start_temperature_gate(
         tolerance_c=tolerance_c,
         warmup_command=shlex.split(warmup_command, posix=False) if warmup_command else [],
         fine_warmup_command=(
-            shlex.split(fine_warmup_command, posix=False)
-            if fine_warmup_command
-            else []
+            shlex.split(fine_warmup_command, posix=False) if fine_warmup_command else []
         ),
         fine_warmup_within_c=fine_warmup_within_c,
         poll_sec=poll_sec,
@@ -426,8 +417,12 @@ def collect_cmd(
     db: Optional[Path] = typer.Option(None, "--db", help="SQLite database path."),
     run_name: Optional[str] = typer.Option(None, "--run-name", help="Human-readable run name."),
     provider: Optional[str] = typer.Option(None, "--provider", help="Telemetry provider name."),
-    interval_sec: Optional[float] = typer.Option(None, "--interval-sec", help="Sampling interval in seconds."),
-    duration_sec: Optional[float] = typer.Option(None, "--duration-sec", help="Collection duration in seconds."),
+    interval_sec: Optional[float] = typer.Option(
+        None, "--interval-sec", help="Sampling interval in seconds."
+    ),
+    duration_sec: Optional[float] = typer.Option(
+        None, "--duration-sec", help="Collection duration in seconds."
+    ),
     notes: Optional[str] = typer.Option(None, "--notes", help="Optional run notes."),
 ) -> None:
     """Collect telemetry samples to SQLite."""
@@ -479,12 +474,16 @@ def analyze_cmd(
     db: Path = typer.Option(..., "--db", help="SQLite database path."),
     run_id: str = typer.Option("latest", "--run-id", help="Run id or 'latest'."),
     out: Path = typer.Option(..., "--out", help="Output report directory."),
-    debt_threshold_c: float = typer.Option(75.0, "--debt-threshold-c", help="Thermal debt threshold."),
+    debt_threshold_c: float = typer.Option(
+        75.0, "--debt-threshold-c", help="Thermal debt threshold."
+    ),
 ) -> None:
     """Analyze a collected run and create summary artifacts."""
 
     try:
-        result = analyze_run(db_path=db, run_id=run_id, out_dir=out, debt_threshold_c=debt_threshold_c)
+        result = analyze_run(
+            db_path=db, run_id=run_id, out_dir=out, debt_threshold_c=debt_threshold_c
+        )
     except Exception as exc:
         console.print(f"[red]Analysis failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
@@ -782,6 +781,9 @@ def advisor_import_check_cmd(
     source_counts = advisor.get("source_type_counts", {})
     agent_rows = source_counts.get("agent_trace", 0) if isinstance(source_counts, dict) else 0
     cache_rows = source_counts.get("cache_events", 0) if isinstance(source_counts, dict) else 0
+    telemetry_artifact_rows = (
+        source_counts.get("telemetry_artifact", 0) if isinstance(source_counts, dict) else 0
+    )
     serving_rows = (
         sum(
             int(source_counts.get(kind, 0))
@@ -790,12 +792,17 @@ def advisor_import_check_cmd(
                 "live_engine_benchmark",
                 "prometheus_snapshot",
                 "serving_summary",
+                "analysis_summary",
             )
         )
         if isinstance(source_counts, dict)
         else 0
     )
-    telemetry_attached = "yes" if advisor.get("telemetry_context") else "no"
+    telemetry_evidence = []
+    if advisor.get("telemetry_context"):
+        telemetry_evidence.append("sqlite")
+    if telemetry_artifact_rows:
+        telemetry_evidence.append("file")
 
     table = Table(title="GPUalpha Design-Partner Import Check")
     table.add_column("Metric")
@@ -804,7 +811,8 @@ def advisor_import_check_cmd(
     table.add_row("Agent trace rows", str(agent_rows))
     table.add_row("Cache event rows", str(cache_rows))
     table.add_row("Serving context rows", str(serving_rows))
-    table.add_row("Telemetry attached", telemetry_attached)
+    table.add_row("Telemetry artifact rows", str(telemetry_artifact_rows))
+    table.add_row("Telemetry evidence", ", ".join(telemetry_evidence) or "none")
     table.add_row("Risk mode", str(advisor["risk_mode"]))
     table.add_row("Sources", str(len(bundle["source_inventory"])))
     console.print(table)
@@ -818,6 +826,8 @@ def advisor_import_check_cmd(
         "serving_cache_evidence_present",
         "cache_events_present",
         "cache_event_import_diagnostics_present",
+        "gpu_telemetry_evidence_present",
+        "agent_gpu_telemetry_window_present",
     }
     readiness_checks = [
         check
@@ -848,6 +858,8 @@ def advisor_import_check_cmd(
     optional_cache_readiness = {
         "cache_events_present",
         "cache_event_import_diagnostics_present",
+        "gpu_telemetry_evidence_present",
+        "agent_gpu_telemetry_window_present",
     }
     strict_failures = [
         check
@@ -1006,10 +1018,7 @@ def advisor_matrix_bundle_cmd(
     policy: Optional[list[str]] = typer.Option(
         None,
         "--policy",
-        help=(
-            "Policy to run in the matrix. Repeat to sweep. Overrides policies "
-            "from --config."
-        ),
+        help=("Policy to run in the matrix. Repeat to sweep. Overrides policies from --config."),
     ),
     extra_source: Optional[list[Path]] = typer.Option(
         None,
@@ -1074,9 +1083,7 @@ def advisor_matrix_bundle_cmd(
         matrix_config = load_llm_serving_matrix_config(config)
         if policy:
             matrix_config = matrix_config.model_copy(update={"policies": policy})
-            matrix_config = LlmServingMatrixConfig.model_validate(
-                matrix_config.model_dump()
-            )
+            matrix_config = LlmServingMatrixConfig.model_validate(matrix_config.model_dump())
         bundle_config = AdvisorMatrixBundleConfig(
             matrix=matrix_config,
             extra_sources=extra_source or [],
@@ -1210,9 +1217,7 @@ def advisor_evidence_suite_cmd(
         matrix_config = load_llm_serving_matrix_config(config)
         if policy:
             matrix_config = matrix_config.model_copy(update={"policies": policy})
-            matrix_config = LlmServingMatrixConfig.model_validate(
-                matrix_config.model_dump()
-            )
+            matrix_config = LlmServingMatrixConfig.model_validate(matrix_config.model_dump())
         suite = run_advisor_evidence_suite(
             AdvisorEvidenceSuiteConfig(
                 matrix=matrix_config,
@@ -1442,10 +1447,7 @@ def advisor_claim_report_cmd(
     robustness_report: list[Path] = typer.Option(
         [],
         "--robustness-report",
-        help=(
-            "Optional comparison_robustness.json or robustness report directory. "
-            "Repeatable."
-        ),
+        help=("Optional comparison_robustness.json or robustness report directory. Repeatable."),
     ),
     out: Path = typer.Option(..., "--out", help="Output claim report directory."),
     title: str = typer.Option(
@@ -1539,9 +1541,7 @@ def advisor_dossier_cmd(
         "Evidence bundles",
         str(len(dossier["bundle_summaries"])),
     )
-    for status, count in sorted(
-        dossier["claim_report"]["claim_status_counts"].items()
-    ):
+    for status, count in sorted(dossier["claim_report"]["claim_status_counts"].items()):
         table.add_row(f"Claims {status}", str(count))
     table.add_row("Matrix summaries", str(len(dossier["matrix_evidence"])))
     table.add_row("Local telemetry bundles", str(len(dossier["local_telemetry"])))
@@ -1680,7 +1680,9 @@ def calibrate_mpc_cmd(
 def replay_control_cmd(
     db: Path = typer.Option(..., "--db", help="SQLite database path."),
     run_id: str = typer.Option("latest", "--run-id", help="Run id or 'latest'."),
-    policy: str = typer.Option("thermal-credit", "--policy", help="noop, reactive-threshold, or thermal-credit."),
+    policy: str = typer.Option(
+        "thermal-credit", "--policy", help="noop, reactive-threshold, or thermal-credit."
+    ),
     config: Optional[Path] = typer.Option(None, "--config", help="Optional policy YAML config."),
     out: Path = typer.Option(..., "--out", help="Output replay report directory."),
     temperature_offset_c: float = typer.Option(
@@ -1815,17 +1817,31 @@ def summarize_comparisons_cmd(
 def workload_synthetic_cmd(
     db: Path = typer.Option(..., "--db", help="SQLite database path."),
     run_name: str = typer.Option("synthetic", "--run-name", help="Human-readable run name."),
-    duration_sec: float = typer.Option(10.0, "--duration-sec", help="Workload duration in seconds."),
-    mode: str = typer.Option("idle", "--mode", help="matmul, memory, sawtooth, mixed, stochastic, trace, or idle."),
-    matrix_size: int = typer.Option(2048, "--matrix-size", help="Square matrix size for hot modes."),
+    duration_sec: float = typer.Option(
+        10.0, "--duration-sec", help="Workload duration in seconds."
+    ),
+    mode: str = typer.Option(
+        "idle", "--mode", help="matmul, memory, sawtooth, mixed, stochastic, trace, or idle."
+    ),
+    matrix_size: int = typer.Option(
+        2048, "--matrix-size", help="Square matrix size for hot modes."
+    ),
     precision: str = typer.Option("fp16", "--precision", help="fp32, fp16, or bf16."),
-    duty_cycle: float = typer.Option(1.0, "--duty-cycle", help="Active fraction for sustained hot modes."),
+    duty_cycle: float = typer.Option(
+        1.0, "--duty-cycle", help="Active fraction for sustained hot modes."
+    ),
     hot_sec: float = typer.Option(5.0, "--hot-sec", help="Sawtooth hot phase length."),
     cool_sec: float = typer.Option(5.0, "--cool-sec", help="Sawtooth cool phase length."),
     cycles: Optional[int] = typer.Option(None, "--cycles", help="Sawtooth cycle count."),
-    shuffle_phases: bool = typer.Option(False, "--shuffle-phases", help="Shuffle mixed hot phase order per cycle."),
-    phase_seed: Optional[int] = typer.Option(None, "--phase-seed", help="Seed for shuffled mixed phases."),
-    stochastic_seed: Optional[int] = typer.Option(None, "--stochastic-seed", help="Seed for stochastic mode."),
+    shuffle_phases: bool = typer.Option(
+        False, "--shuffle-phases", help="Shuffle mixed hot phase order per cycle."
+    ),
+    phase_seed: Optional[int] = typer.Option(
+        None, "--phase-seed", help="Seed for shuffled mixed phases."
+    ),
+    stochastic_seed: Optional[int] = typer.Option(
+        None, "--stochastic-seed", help="Seed for stochastic mode."
+    ),
     stochastic_matmul_probability: float = typer.Option(
         0.5,
         "--stochastic-matmul-probability",
@@ -1951,8 +1967,12 @@ def experiment_synthetic_cmd(
 @experiment_app.command("controlled-synthetic")
 def experiment_controlled_synthetic_cmd(
     config: Path = typer.Option(..., "--config", help="Synthetic experiment YAML config."),
-    policy: str = typer.Option("thermal-credit", "--policy", help="reactive-threshold or thermal-credit."),
-    policy_config: Optional[Path] = typer.Option(None, "--policy-config", help="Optional policy YAML config."),
+    policy: str = typer.Option(
+        "thermal-credit", "--policy", help="reactive-threshold or thermal-credit."
+    ),
+    policy_config: Optional[Path] = typer.Option(
+        None, "--policy-config", help="Optional policy YAML config."
+    ),
     db: Optional[Path] = typer.Option(None, "--db", help="Override SQLite database path."),
     run_name: Optional[str] = typer.Option(None, "--run-name", help="Override run name."),
     out: Optional[Path] = typer.Option(None, "--out", help="Override report directory."),
@@ -1992,17 +2012,29 @@ def experiment_controlled_synthetic_cmd(
 
 @experiment_app.command("external")
 def experiment_external_cmd(
-    command: str = typer.Option(..., "--command", help="External command to run as one workload job."),
+    command: str = typer.Option(
+        ..., "--command", help="External command to run as one workload job."
+    ),
     db: Path = typer.Option(Path("runs/external.sqlite"), "--db", help="SQLite database path."),
     run_name: str = typer.Option("external", "--run-name", help="Human-readable run name."),
-    workload_class: str = typer.Option("external", "--workload-class", help="Workload class tag for events."),
+    workload_class: str = typer.Option(
+        "external", "--workload-class", help="Workload class tag for events."
+    ),
     provider: str = typer.Option("auto", "--provider", help="Telemetry provider."),
-    interval_sec: float = typer.Option(1.0, "--interval-sec", help="Telemetry interval in seconds."),
-    timeout_sec: Optional[float] = typer.Option(None, "--timeout-sec", help="Optional command timeout."),
+    interval_sec: float = typer.Option(
+        1.0, "--interval-sec", help="Telemetry interval in seconds."
+    ),
+    timeout_sec: Optional[float] = typer.Option(
+        None, "--timeout-sec", help="Optional command timeout."
+    ),
     repeat_count: int = typer.Option(1, "--repeat-count", help="Number of external jobs to run."),
-    cooldown_sec: float = typer.Option(0.0, "--cooldown-sec", help="Cooldown seconds between jobs."),
+    cooldown_sec: float = typer.Option(
+        0.0, "--cooldown-sec", help="Cooldown seconds between jobs."
+    ),
     out: Path = typer.Option(Path("reports/external"), "--out", help="Output report directory."),
-    debt_threshold_c: float = typer.Option(75.0, "--debt-threshold-c", help="Thermal debt threshold."),
+    debt_threshold_c: float = typer.Option(
+        75.0, "--debt-threshold-c", help="Thermal debt threshold."
+    ),
 ) -> None:
     """Run telemetry collection around an external workload command."""
 
@@ -2040,19 +2072,41 @@ def experiment_external_cmd(
 
 @experiment_app.command("controlled-external")
 def experiment_controlled_external_cmd(
-    command: str = typer.Option(..., "--command", help="External command to run for each workload job."),
-    policy: str = typer.Option("thermal-credit", "--policy", help="reactive-threshold or thermal-credit."),
-    policy_config: Optional[Path] = typer.Option(None, "--policy-config", help="Optional policy YAML config."),
-    db: Path = typer.Option(Path("runs/controlled_external.sqlite"), "--db", help="SQLite database path."),
-    run_name: str = typer.Option("controlled_external", "--run-name", help="Human-readable run name."),
-    workload_class: str = typer.Option("external", "--workload-class", help="Workload class tag for events."),
+    command: str = typer.Option(
+        ..., "--command", help="External command to run for each workload job."
+    ),
+    policy: str = typer.Option(
+        "thermal-credit", "--policy", help="reactive-threshold or thermal-credit."
+    ),
+    policy_config: Optional[Path] = typer.Option(
+        None, "--policy-config", help="Optional policy YAML config."
+    ),
+    db: Path = typer.Option(
+        Path("runs/controlled_external.sqlite"), "--db", help="SQLite database path."
+    ),
+    run_name: str = typer.Option(
+        "controlled_external", "--run-name", help="Human-readable run name."
+    ),
+    workload_class: str = typer.Option(
+        "external", "--workload-class", help="Workload class tag for events."
+    ),
     provider: str = typer.Option("auto", "--provider", help="Telemetry provider."),
-    interval_sec: float = typer.Option(1.0, "--interval-sec", help="Telemetry interval in seconds."),
-    timeout_sec: Optional[float] = typer.Option(None, "--timeout-sec", help="Optional command timeout."),
+    interval_sec: float = typer.Option(
+        1.0, "--interval-sec", help="Telemetry interval in seconds."
+    ),
+    timeout_sec: Optional[float] = typer.Option(
+        None, "--timeout-sec", help="Optional command timeout."
+    ),
     repeat_count: int = typer.Option(1, "--repeat-count", help="Number of external jobs to run."),
-    cooldown_sec: float = typer.Option(0.0, "--cooldown-sec", help="Cooldown seconds between jobs."),
-    out: Path = typer.Option(Path("reports/controlled_external"), "--out", help="Output report directory."),
-    debt_threshold_c: float = typer.Option(75.0, "--debt-threshold-c", help="Thermal debt threshold."),
+    cooldown_sec: float = typer.Option(
+        0.0, "--cooldown-sec", help="Cooldown seconds between jobs."
+    ),
+    out: Path = typer.Option(
+        Path("reports/controlled_external"), "--out", help="Output report directory."
+    ),
+    debt_threshold_c: float = typer.Option(
+        75.0, "--debt-threshold-c", help="Thermal debt threshold."
+    ),
     max_temp_abort_c: Optional[float] = typer.Option(
         None,
         "--max-temp-abort-c",
@@ -2175,9 +2229,7 @@ def experiment_controlled_external_cmd(
                     hold_warmup_sec_per_c=start_temp_hold_warmup_sec_per_c,
                     hold_warmup_min_sec=start_temp_hold_warmup_min_sec,
                     hold_warmup_max_sec=start_temp_hold_warmup_max_sec,
-                    adaptive_warmup_sec_per_c=(
-                        start_temp_adaptive_warmup_sec_per_c
-                    ),
+                    adaptive_warmup_sec_per_c=(start_temp_adaptive_warmup_sec_per_c),
                     adaptive_warmup_min_sec=start_temp_adaptive_warmup_min_sec,
                     adaptive_warmup_max_sec=start_temp_adaptive_warmup_max_sec,
                     max_cycles=start_temp_max_cycles,
@@ -2207,18 +2259,40 @@ def experiment_controlled_external_cmd(
 @experiment_app.command("controlled-external-plan")
 def experiment_controlled_external_plan_cmd(
     plan: Path = typer.Option(..., "--plan", help="YAML plan with per-job external commands."),
-    policy: str = typer.Option("thermal-credit", "--policy", help="reactive-threshold or thermal-credit."),
-    policy_config: Optional[Path] = typer.Option(None, "--policy-config", help="Optional policy YAML config."),
-    db: Path = typer.Option(Path("runs/controlled_external_plan.sqlite"), "--db", help="SQLite database path."),
-    run_name: str = typer.Option("controlled_external_plan", "--run-name", help="Human-readable run name."),
-    workload_class: str = typer.Option("external-plan", "--workload-class", help="Run-level workload class tag."),
+    policy: str = typer.Option(
+        "thermal-credit", "--policy", help="reactive-threshold or thermal-credit."
+    ),
+    policy_config: Optional[Path] = typer.Option(
+        None, "--policy-config", help="Optional policy YAML config."
+    ),
+    db: Path = typer.Option(
+        Path("runs/controlled_external_plan.sqlite"), "--db", help="SQLite database path."
+    ),
+    run_name: str = typer.Option(
+        "controlled_external_plan", "--run-name", help="Human-readable run name."
+    ),
+    workload_class: str = typer.Option(
+        "external-plan", "--workload-class", help="Run-level workload class tag."
+    ),
     provider: str = typer.Option("auto", "--provider", help="Telemetry provider."),
-    interval_sec: float = typer.Option(1.0, "--interval-sec", help="Telemetry interval in seconds."),
-    timeout_sec: Optional[float] = typer.Option(None, "--timeout-sec", help="Optional per-job command timeout."),
-    repeat_count: int = typer.Option(1, "--repeat-count", help="Number of times to repeat the plan."),
-    cooldown_sec: float = typer.Option(0.0, "--cooldown-sec", help="Cooldown seconds between planned jobs."),
-    out: Path = typer.Option(Path("reports/controlled_external_plan"), "--out", help="Output report directory."),
-    debt_threshold_c: float = typer.Option(75.0, "--debt-threshold-c", help="Thermal debt threshold."),
+    interval_sec: float = typer.Option(
+        1.0, "--interval-sec", help="Telemetry interval in seconds."
+    ),
+    timeout_sec: Optional[float] = typer.Option(
+        None, "--timeout-sec", help="Optional per-job command timeout."
+    ),
+    repeat_count: int = typer.Option(
+        1, "--repeat-count", help="Number of times to repeat the plan."
+    ),
+    cooldown_sec: float = typer.Option(
+        0.0, "--cooldown-sec", help="Cooldown seconds between planned jobs."
+    ),
+    out: Path = typer.Option(
+        Path("reports/controlled_external_plan"), "--out", help="Output report directory."
+    ),
+    debt_threshold_c: float = typer.Option(
+        75.0, "--debt-threshold-c", help="Thermal debt threshold."
+    ),
     max_temp_abort_c: Optional[float] = typer.Option(
         None,
         "--max-temp-abort-c",
@@ -2342,9 +2416,7 @@ def experiment_controlled_external_plan_cmd(
                     hold_warmup_sec_per_c=start_temp_hold_warmup_sec_per_c,
                     hold_warmup_min_sec=start_temp_hold_warmup_min_sec,
                     hold_warmup_max_sec=start_temp_hold_warmup_max_sec,
-                    adaptive_warmup_sec_per_c=(
-                        start_temp_adaptive_warmup_sec_per_c
-                    ),
+                    adaptive_warmup_sec_per_c=(start_temp_adaptive_warmup_sec_per_c),
                     adaptive_warmup_min_sec=start_temp_adaptive_warmup_min_sec,
                     adaptive_warmup_max_sec=start_temp_adaptive_warmup_max_sec,
                     max_cycles=start_temp_max_cycles,
@@ -2480,8 +2552,14 @@ def experiment_generate_external_serving_plan_cmd(
 @experiment_app.command("controlled-external-serving")
 def experiment_controlled_external_serving_cmd(
     plan: Path = typer.Option(..., "--plan", help="YAML request/phase serving plan."),
-    policy: str = typer.Option("thermal-credit", "--policy", help="reactive-threshold, thermal-credit, or thermal-headroom-mpc."),
-    policy_config: Optional[Path] = typer.Option(None, "--policy-config", help="Optional policy YAML config."),
+    policy: str = typer.Option(
+        "thermal-credit",
+        "--policy",
+        help="reactive-threshold, thermal-credit, or thermal-headroom-mpc.",
+    ),
+    policy_config: Optional[Path] = typer.Option(
+        None, "--policy-config", help="Optional policy YAML config."
+    ),
     scheduler: str = typer.Option(
         "phase-aware",
         "--scheduler",
@@ -2505,14 +2583,28 @@ def experiment_controlled_external_serving_cmd(
         "--work-conserving-admission-mode",
         help="Fallback mode: any-delay or soft-delay.",
     ),
-    db: Path = typer.Option(Path("runs/controlled_external_serving.sqlite"), "--db", help="SQLite database path."),
-    run_name: str = typer.Option("controlled_external_serving", "--run-name", help="Human-readable run name."),
+    db: Path = typer.Option(
+        Path("runs/controlled_external_serving.sqlite"), "--db", help="SQLite database path."
+    ),
+    run_name: str = typer.Option(
+        "controlled_external_serving", "--run-name", help="Human-readable run name."
+    ),
     provider: str = typer.Option("auto", "--provider", help="Telemetry provider."),
-    interval_sec: float = typer.Option(1.0, "--interval-sec", help="Telemetry interval in seconds."),
-    timeout_sec: Optional[float] = typer.Option(None, "--timeout-sec", help="Optional per-phase command timeout."),
-    cooldown_sec: float = typer.Option(0.0, "--cooldown-sec", help="Cooldown seconds between selected phases."),
-    out: Path = typer.Option(Path("reports/controlled_external_serving"), "--out", help="Output report directory."),
-    debt_threshold_c: float = typer.Option(75.0, "--debt-threshold-c", help="Thermal debt threshold."),
+    interval_sec: float = typer.Option(
+        1.0, "--interval-sec", help="Telemetry interval in seconds."
+    ),
+    timeout_sec: Optional[float] = typer.Option(
+        None, "--timeout-sec", help="Optional per-phase command timeout."
+    ),
+    cooldown_sec: float = typer.Option(
+        0.0, "--cooldown-sec", help="Cooldown seconds between selected phases."
+    ),
+    out: Path = typer.Option(
+        Path("reports/controlled_external_serving"), "--out", help="Output report directory."
+    ),
+    debt_threshold_c: float = typer.Option(
+        75.0, "--debt-threshold-c", help="Thermal debt threshold."
+    ),
     max_temp_abort_c: Optional[float] = typer.Option(
         None,
         "--max-temp-abort-c",
@@ -2642,9 +2734,7 @@ def experiment_controlled_external_serving_cmd(
                     hold_warmup_sec_per_c=start_temp_hold_warmup_sec_per_c,
                     hold_warmup_min_sec=start_temp_hold_warmup_min_sec,
                     hold_warmup_max_sec=start_temp_hold_warmup_max_sec,
-                    adaptive_warmup_sec_per_c=(
-                        start_temp_adaptive_warmup_sec_per_c
-                    ),
+                    adaptive_warmup_sec_per_c=(start_temp_adaptive_warmup_sec_per_c),
                     adaptive_warmup_min_sec=start_temp_adaptive_warmup_min_sec,
                     adaptive_warmup_max_sec=start_temp_adaptive_warmup_max_sec,
                     max_cycles=start_temp_max_cycles,
@@ -2674,7 +2764,9 @@ def experiment_controlled_external_serving_cmd(
 
 
 def _stable44_runner_script() -> Path:
-    repo_candidate = Path(__file__).resolve().parents[2] / "scripts" / "run_stable44_chunked_matrix.py"
+    repo_candidate = (
+        Path(__file__).resolve().parents[2] / "scripts" / "run_stable44_chunked_matrix.py"
+    )
     if repo_candidate.exists():
         return repo_candidate
     cwd_candidate = Path.cwd() / "scripts" / "run_stable44_chunked_matrix.py"
@@ -3062,7 +3154,10 @@ def experiment_stable44_chunked_repeats_cmd(
         for command in commands:
             console.print(_format_command(command))
         console.print(_format_command(robustness_command))
-        console.print(f"Stable44 chunked repeats dry run complete: {out_dir}")
+        console.print(
+            f"Stable44 chunked repeats dry run complete: {out_dir}",
+            soft_wrap=True,
+        )
         return
 
     completed_comparisons: list[Path] = []
@@ -3224,9 +3319,7 @@ def experiment_llm_serving_matrix_cmd(
             updates["policies"] = policy
         if updates:
             matrix_config = matrix_config.model_copy(update=updates)
-            matrix_config = LlmServingMatrixConfig.model_validate(
-                matrix_config.model_dump()
-            )
+            matrix_config = LlmServingMatrixConfig.model_validate(matrix_config.model_dump())
         result = run_llm_serving_matrix(matrix_config)
     except Exception as exc:
         console.print(f"[red]LLM serving matrix failed:[/red] {exc}")
@@ -3248,10 +3341,7 @@ def experiment_llm_serving_matrix_cmd(
             f"{row['p95_latency_ms_mean'] or 0.0:.3f}",
         )
     console.print(table)
-    console.print(
-        f"Matrix verdict: [bold]{overall['verdict']}[/bold] "
-        f"({overall['reason']})"
-    )
+    console.print(f"Matrix verdict: [bold]{overall['verdict']}[/bold] ({overall['reason']})")
     console.print(
         f"Scenarios: {result.scenario_count}, policy runs: {result.run_count}. "
         f"Report: {result.out_dir}"
@@ -3267,10 +3357,16 @@ def experiment_webgl_cmd(
     cycles: int = typer.Option(1, "--cycles", help="Number of hot WebGL jobs to run."),
     cool_sec: float = typer.Option(0.0, "--cool-sec", help="Cool-down seconds between cycles."),
     provider: str = typer.Option("auto", "--provider", help="Telemetry provider."),
-    interval_sec: float = typer.Option(1.0, "--interval-sec", help="Telemetry interval in seconds."),
-    browser_path: Optional[Path] = typer.Option(None, "--browser-path", help="Optional Edge/Chrome path."),
+    interval_sec: float = typer.Option(
+        1.0, "--interval-sec", help="Telemetry interval in seconds."
+    ),
+    browser_path: Optional[Path] = typer.Option(
+        None, "--browser-path", help="Optional Edge/Chrome path."
+    ),
     out: Path = typer.Option(Path("reports/webgl"), "--out", help="Output report directory."),
-    debt_threshold_c: float = typer.Option(75.0, "--debt-threshold-c", help="Thermal debt threshold."),
+    debt_threshold_c: float = typer.Option(
+        75.0, "--debt-threshold-c", help="Thermal debt threshold."
+    ),
 ) -> None:
     """Run a browser WebGL stress experiment with synchronized telemetry."""
 

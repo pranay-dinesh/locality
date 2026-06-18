@@ -172,14 +172,31 @@ _DIRECTORY_SOURCE_FILENAMES = (
     "metrics.prom",
     "metrics.txt",
     "prometheus_metrics.txt",
+    "dcgm_metrics.prom",
+    "dcgm_metrics.txt",
+    "dcgm_metrics.openmetrics",
+    "dcgm_exporter.prom",
+    "dcgm_telemetry.csv",
+    "gpu_telemetry.csv",
+    "gpu_metrics.csv",
+    "nvml_telemetry.csv",
+    "nvidia_smi.csv",
     "serving_requests.jsonl",
     "serving_requests.json",
     "vllm_requests.jsonl",
     "vllm_requests.json",
+    "vllm_request_dump.jsonl",
+    "vllm_request_dump.json",
     "sglang_requests.jsonl",
     "sglang_requests.json",
+    "sglang_request_dump.jsonl",
+    "sglang_request_dump.json",
     "request_trace.jsonl",
     "request_trace.json",
+    "request_dump.jsonl",
+    "request_dump.json",
+    "request_log.jsonl",
+    "request_log.json",
     "cache_events.jsonl",
     "cache_events.json",
     "agent_trace.jsonl",
@@ -196,37 +213,93 @@ _ADVISOR_ARTIFACT_FILENAMES = (
 )
 
 _AGENT_TRACE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
-    "workflow_id": ("workflow_id", "task_id", "trace_id", "conversation_id", "run_id"),
-    "session_id": ("session_id", "thread_id", "conversation_id", "user_session_id"),
-    "step_id": ("step_id", "span_id", "id", "name"),
-    "parent_step_id": ("parent_step_id", "parent_span_id"),
+    "workflow_id": (
+        "workflow_id",
+        "task_id",
+        "trace_id",
+        "traceid",
+        "conversation_id",
+        "run_id",
+    ),
+    "session_id": (
+        "session_id",
+        "sessionid",
+        "thread_id",
+        "threadid",
+        "conversation_id",
+        "user_session_id",
+    ),
+    "step_id": ("step_id", "span_id", "spanid", "observation_id", "observationid", "id", "name"),
+    "parent_step_id": (
+        "parent_step_id",
+        "parent_span_id",
+        "parentspanid",
+        "parent_observation_id",
+        "parentobservationid",
+    ),
     "span_kind": (
         "span_kind",
         "kind",
         "type",
+        "observation_type",
+        "observationtype",
         "openinference_span_kind",
         "gen_ai_operation_name",
     ),
-    "workflow_family": ("workflow_family", "task_family"),
+    "workflow_family": ("workflow_family", "workflowfamily", "task_family"),
     "agent_name": ("agent_name", "agent", "graph_name"),
     "tool_name": ("tool_name", "tool", "name"),
-    "model_id": ("model_id", "model", "model_name", "llm_model_name", "gen_ai_request_model"),
-    "engine": ("engine", "backend", "framework", "server"),
-    "gpu_pool": ("gpu_pool", "gpu_pool_id", "instance_id", "node_id"),
-    "start_time": ("start_time", "start_time_unix_nano", "timestamp", "start"),
-    "end_time": ("end_time", "end_time_unix_nano", "end"),
-    "duration_ms": ("duration_ms", "latency_ms", "elapsed_ms"),
-    "duration_sec": ("duration_sec", "latency_sec", "elapsed_sec"),
+    "model_id": (
+        "model_id",
+        "modelid",
+        "model",
+        "model_name",
+        "modelname",
+        "llm_model_name",
+        "gen_ai_request_model",
+    ),
+    "engine": ("engine", "backend", "framework", "server", "provider", "system"),
+    "gpu_pool": (
+        "gpu_pool",
+        "gpupool",
+        "gpu_pool_id",
+        "instance_id",
+        "node_id",
+        "resource_attributes_gpu_pool",
+    ),
+    "start_time": (
+        "start_time",
+        "starttime",
+        "start_time_unix_nano",
+        "timestamp",
+        "start",
+        "created_at",
+        "createdat",
+    ),
+    "end_time": ("end_time", "endtime", "end_time_unix_nano", "end", "updated_at", "updatedat"),
+    "duration_ms": (
+        "duration_ms",
+        "durationms",
+        "latency_ms",
+        "latencyms",
+        "elapsed_ms",
+        "e2e_latency_ms",
+    ),
+    "duration_sec": ("duration_sec", "durationsec", "latency_sec", "latencysec", "elapsed_sec"),
     "prompt_tokens": (
         "prompt_tokens",
+        "prompttokens",
         "input_tokens",
+        "inputtokens",
         "llm_token_count_prompt",
         "llm_usage_prompt_tokens",
         "gen_ai_usage_input_tokens",
     ),
     "output_tokens": (
         "output_tokens",
+        "outputtokens",
         "completion_tokens",
+        "completiontokens",
         "llm_token_count_completion",
         "llm_usage_completion_tokens",
         "gen_ai_usage_output_tokens",
@@ -407,11 +480,122 @@ _CACHE_EVENT_TYPES = (
     "ArtifactUnpinned",
 )
 
+_TELEMETRY_SOURCE_NAME_TOKENS = (
+    "dcgm",
+    "nvml",
+    "nvidia_smi",
+    "nvidia-smi",
+    "gpu_telemetry",
+    "gpu_metrics",
+    "gpu_samples",
+)
+
+_TELEMETRY_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
+    "timestamp": (
+        "timestamp",
+        "time",
+        "ts",
+        "datetime",
+        "observed_at",
+        "collected_at",
+        "sample_time",
+        "timestamp_ms",
+        "timestamp_ns",
+    ),
+    "hostname": ("hostname", "host", "node", "node_id", "instance"),
+    "gpu_index": ("gpu_index", "index", "gpu", "device", "minor_number"),
+    "gpu_uuid": ("gpu_uuid", "uuid", "gpu_uuid_str", "device_uuid"),
+    "gpu_name": ("gpu_name", "name", "device_name", "model_name"),
+    "gpu_pool": ("gpu_pool", "pool", "gpu_pool_id", "instance_id", "node_id"),
+    "temperature_gpu_c": (
+        "temperature_gpu_c",
+        "gpu_temperature_c",
+        "temperature_c",
+        "temp_c",
+        "dcgm_fi_dev_gpu_temp",
+    ),
+    "power_draw_w": (
+        "power_draw_w",
+        "power_w",
+        "power_draw",
+        "power_usage_w",
+        "dcgm_fi_dev_power_usage",
+    ),
+    "power_limit_w": (
+        "power_limit_w",
+        "power_limit",
+        "enforced_power_limit_w",
+        "dcgm_fi_dev_power_mgmt_limit",
+    ),
+    "energy_j": (
+        "energy_j",
+        "total_energy_j",
+        "gpu_energy_j",
+        "energy_mj",
+        "total_energy_mj",
+        "dcgm_fi_dev_total_energy_consumption",
+    ),
+    "utilization_gpu_pct": (
+        "utilization_gpu_pct",
+        "gpu_utilization_pct",
+        "gpu_util_pct",
+        "utilization_gpu_percent",
+        "dcgm_fi_dev_gpu_util",
+    ),
+    "utilization_memory_pct": (
+        "utilization_memory_pct",
+        "memory_utilization_pct",
+        "memory_util_pct",
+        "utilization_memory_percent",
+        "dcgm_fi_dev_mem_copy_util",
+    ),
+    "memory_used_mb": (
+        "memory_used_mb",
+        "fb_memory_used_mb",
+        "memory_used_mib",
+        "dcgm_fi_dev_fb_used",
+    ),
+    "memory_total_mb": (
+        "memory_total_mb",
+        "fb_memory_total_mb",
+        "memory_total_mib",
+        "dcgm_fi_dev_fb_total",
+    ),
+    "sm_clock_mhz": ("sm_clock_mhz", "graphics_clock_mhz", "dcgm_fi_dev_sm_clock"),
+    "memory_clock_mhz": ("memory_clock_mhz", "mem_clock_mhz", "dcgm_fi_dev_mem_clock"),
+    "throttle_active": (
+        "throttle_active",
+        "throttled",
+        "clocks_throttle_reasons_active",
+        "dcgm_fi_dev_clocks_throttle_reasons",
+    ),
+    "throttle_reason_hw_thermal": (
+        "throttle_reason_hw_thermal",
+        "hw_thermal_slowdown",
+        "clocks_throttle_reasons_hw_thermal_slowdown",
+    ),
+    "throttle_reason_sw_thermal": (
+        "throttle_reason_sw_thermal",
+        "sw_thermal_slowdown",
+        "clocks_throttle_reasons_sw_thermal_slowdown",
+    ),
+    "throttle_reason_sw_power_cap": (
+        "throttle_reason_sw_power_cap",
+        "sw_power_cap",
+        "clocks_throttle_reasons_sw_power_cap",
+    ),
+    "throttle_reason_hw_power_brake": (
+        "throttle_reason_hw_power_brake",
+        "hw_power_brake",
+        "clocks_throttle_reasons_hw_power_brake_slowdown",
+    ),
+}
+
 
 _PROMETHEUS_SAMPLE_RE = re.compile(
     r"^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{([^}]*)\})?\s+"
     r"([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+|)|[-+]?Inf|NaN)"
-    r"(?:\s+\d+)?$"
+    r"(?:\s+([-+]?\d+(?:\.\d*)?|\.\d+))?$"
 )
 
 
@@ -445,13 +629,15 @@ def run_advisor_report(config: AdvisorConfig) -> dict[str, Any]:
         for candidate in candidates:
             candidate.hardware_metadata["telemetry_context"] = telemetry_context
 
+    _attach_agent_telemetry_artifacts(candidates)
     _attach_agent_serving_context(candidates)
+    _strip_runtime_telemetry_samples(candidates)
     _derive_cost_and_facility_metrics(candidates, config)
     _score_candidates(candidates, config)
     recommendations = _recommend(candidates)
     ordered_candidates = _ordered_candidates(candidates)
-    current_policy, current_policy_source, current_comparisons = (
-        _current_vs_recommended(candidates, config)
+    current_policy, current_policy_source, current_comparisons = _current_vs_recommended(
+        candidates, config
     )
     diagnostics = _advisor_diagnostics(ordered_candidates)
     agent_trace_import_diagnostics = _agent_trace_import_diagnostics_from_candidates(
@@ -474,9 +660,7 @@ def run_advisor_report(config: AdvisorConfig) -> dict[str, Any]:
         "adapter_scaffold": _ADAPTER_SCAFFOLD,
         "agent_trace_import_diagnostics": agent_trace_import_diagnostics,
         "cache_event_import_diagnostics": cache_event_import_diagnostics,
-        "candidates": [
-            candidate.model_dump(mode="json") for candidate in ordered_candidates
-        ],
+        "candidates": [candidate.model_dump(mode="json") for candidate in ordered_candidates],
         "recommendations": [
             recommendation.model_dump(mode="json") for recommendation in recommendations
         ],
@@ -899,6 +1083,10 @@ def _directory_source_paths(source: Path) -> list[Path]:
         if path not in seen:
             paths.append(path)
             seen.add(path)
+    for path in sorted(source.glob("*.csv")):
+        if path not in seen and _looks_like_gpu_telemetry_source(path):
+            paths.append(path)
+            seen.add(path)
     return paths
 
 
@@ -938,8 +1126,14 @@ def _load_source(source: Path) -> tuple[list[AdvisorCandidate], list[str]]:
             input_format="jsonl",
         ), []
 
+    if source.suffix.lower() == ".csv" and _looks_like_gpu_telemetry_source(source):
+        return _telemetry_artifact_candidates_from_csv(source), []
+
     if source.suffix.lower() in {".prom", ".txt", ".openmetrics"}:
-        return _prometheus_candidates(source), []
+        samples = _parse_prometheus_text(source.read_text(encoding="utf-8"))
+        if _looks_like_gpu_telemetry_prometheus_samples(source, samples):
+            return _telemetry_artifact_candidates_from_prometheus(source, samples), []
+        return _prometheus_candidates_from_samples(source, samples), []
 
     try:
         payload = json.loads(source.read_text(encoding="utf-8"))
@@ -1063,9 +1257,7 @@ def _external_serving_comparison_candidates(
         completed = _float_value(
             row.get("llm_completed_request_count") or row.get("completed_jobs")
         )
-        request_count = _float_value(
-            row.get("llm_request_count") or row.get("completed_jobs")
-        )
+        request_count = _float_value(row.get("llm_request_count") or row.get("completed_jobs"))
         metrics: dict[str, float | None] = {
             "goodput_requests_per_sec": _float_value(
                 row.get("llm_requests_per_sec") or row.get("jobs_per_sec")
@@ -1079,18 +1271,13 @@ def _external_serving_comparison_candidates(
             "thermal_debt_c_s": _float_value(row.get("thermal_debt_c_s")),
             "max_temp_c": _float_value(row.get("max_temp_c")),
             "throttle_sample_count": _float_value(row.get("throttle_sample_count")),
-            "throttle_thermal_sample_count": _float_value(
-                row.get("throttle_thermal_sample_count")
-            ),
-            "throttle_power_sample_count": _float_value(
-                row.get("throttle_power_sample_count")
-            ),
+            "throttle_thermal_sample_count": _float_value(row.get("throttle_thermal_sample_count")),
+            "throttle_power_sample_count": _float_value(row.get("throttle_power_sample_count")),
             "throttle_hw_slowdown_sample_count": _float_value(
                 row.get("throttle_hw_slowdown_sample_count")
             ),
             "joules_per_request": _float_value(
-                row.get("joules_per_llm_request_estimate")
-                or row.get("joules_per_job_estimate")
+                row.get("joules_per_llm_request_estimate") or row.get("joules_per_job_estimate")
             ),
             "request_count": request_count,
             "completed_request_count": completed,
@@ -1120,12 +1307,8 @@ def _external_serving_comparison_candidates(
                     ),
                     "occurrence": row.get("occurrence"),
                     "first_job_start_temp_c": row.get("first_job_start_temp_c"),
-                    "first_admission_decision_temp_c": row.get(
-                        "first_admission_decision_temp_c"
-                    ),
-                    "scheduler_reorder_count": row.get(
-                        "external_serving_scheduler_reorder_count"
-                    ),
+                    "first_admission_decision_temp_c": row.get("first_admission_decision_temp_c"),
+                    "scheduler_reorder_count": row.get("external_serving_scheduler_reorder_count"),
                     "scheduler_delay_bypass_count": row.get(
                         "external_serving_scheduler_delay_bypass_count"
                     ),
@@ -1223,34 +1406,24 @@ def _analysis_candidate(source: Path, payload: dict[str, Any]) -> AdvisorCandida
     external_llm_dict = external_llm if isinstance(external_llm, dict) else {}
     run_id = _required_string(payload.get("run_id"), fallback=source.stem)
     completed = _float_value(
-        external_llm_dict.get("completed_request_count")
-        or metrics_dict.get("completed_job_count")
+        external_llm_dict.get("completed_request_count") or metrics_dict.get("completed_job_count")
     )
     request_count = _float_value(
-        external_llm_dict.get("request_count")
-        or metrics_dict.get("workload_event_count")
+        external_llm_dict.get("request_count") or metrics_dict.get("workload_event_count")
     )
     duration_sec = _float_value(metrics_dict.get("duration_sec"))
     raw_external_llm_latency = external_llm_dict.get("latency_ms")
     external_llm_latency: dict[str, Any] = (
-        raw_external_llm_latency
-        if isinstance(raw_external_llm_latency, dict)
-        else {}
+        raw_external_llm_latency if isinstance(raw_external_llm_latency, dict) else {}
     )
     external_serving = payload.get("external_serving")
-    external_serving_dict = (
-        external_serving if isinstance(external_serving, dict) else {}
-    )
+    external_serving_dict = external_serving if isinstance(external_serving, dict) else {}
     scheduler = _string_value(external_serving_dict.get("scheduler"), fallback=None)
     run_name = _required_string(payload.get("run_name"), fallback=run_id)
     metrics: dict[str, float | None] = {
-        "goodput_requests_per_sec": _float_value(
-            external_llm_dict.get("requests_per_sec")
-        )
+        "goodput_requests_per_sec": _float_value(external_llm_dict.get("requests_per_sec"))
         or _safe_rate(completed, duration_sec),
-        "useful_tokens_per_sec": _float_value(
-            external_llm_dict.get("output_tokens_per_sec")
-        ),
+        "useful_tokens_per_sec": _float_value(external_llm_dict.get("output_tokens_per_sec")),
         "p95_latency_ms": _nested_float(external_llm_latency, "p95")
         or _nested_float(metrics_dict, "latency_ms", "p95"),
         "p99_latency_ms": _nested_float(external_llm_latency, "p99")
@@ -1286,15 +1459,11 @@ def _analysis_candidate(source: Path, payload: dict[str, Any]) -> AdvisorCandida
             "run_name": payload.get("run_name"),
             "hostname": payload.get("hostname"),
             "scheduler": scheduler,
-            "scheduler_reorder_count": external_serving_dict.get(
-                "scheduler_reorder_count"
-            ),
+            "scheduler_reorder_count": external_serving_dict.get("scheduler_reorder_count"),
             "scheduler_delay_bypass_count": external_serving_dict.get(
                 "scheduler_delay_bypass_count"
             ),
-            "scheduler_delay_ms_slept": external_serving_dict.get(
-                "scheduler_delay_ms_slept"
-            ),
+            "scheduler_delay_ms_slept": external_serving_dict.get("scheduler_delay_ms_slept"),
         },
         metrics=metrics,
     )
@@ -1448,7 +1617,8 @@ def _live_engine_benchmark_candidate(
         ),
         "request_count": request_count,
         "completed_request_count": completed_request_count,
-        "good_request_count": _first_flat_metric(flat, ["good_request_count"]) or completed_request_count,
+        "good_request_count": _first_flat_metric(flat, ["good_request_count"])
+        or completed_request_count,
         "success_rate": _ratio(completed_request_count, request_count),
         "duration_sec": _first_flat_metric(flat, ["duration_sec", "benchmark_duration_sec"]),
     }
@@ -1478,6 +1648,13 @@ def _live_engine_benchmark_candidate(
 
 def _prometheus_candidates(source: Path) -> list[AdvisorCandidate]:
     samples = _parse_prometheus_text(source.read_text(encoding="utf-8"))
+    return _prometheus_candidates_from_samples(source, samples)
+
+
+def _prometheus_candidates_from_samples(
+    source: Path,
+    samples: list[dict[str, Any]],
+) -> list[AdvisorCandidate]:
     if not samples:
         return []
     engine = _engine_label_from_metric_names(source, [sample["name"] for sample in samples])
@@ -1502,7 +1679,9 @@ def _prometheus_candidates(source: Path) -> list[AdvisorCandidate]:
 
 def _load_jsonl_events(source: Path) -> list[Any]:
     events: list[Any] = []
-    for line_number, raw_line in enumerate(source.read_text(encoding="utf-8").splitlines(), start=1):
+    for line_number, raw_line in enumerate(
+        source.read_text(encoding="utf-8").splitlines(), start=1
+    ):
         line = raw_line.strip()
         if not line:
             continue
@@ -1514,7 +1693,14 @@ def _load_jsonl_events(source: Path) -> list[Any]:
 
 
 def _agent_trace_events_from_payload(payload: dict[str, Any]) -> list[Any] | None:
-    for key in ["events", "spans", "agent_trace", "agent_spans", "traces"]:
+    for key in [
+        "events",
+        "spans",
+        "observations",
+        "agent_trace",
+        "agent_spans",
+        "traces",
+    ]:
         value = payload.get(key)
         if isinstance(value, list):
             return value
@@ -1531,7 +1717,12 @@ def _looks_like_serving_request_source(source: Path) -> bool:
             "request_metrics",
             "engine_requests",
             "vllm_requests",
+            "vllm_request_dump",
             "sglang_requests",
+            "sglang_request_dump",
+            "request_dump",
+            "request_log",
+            "benchmark_requests",
         )
     )
 
@@ -1550,6 +1741,30 @@ def _looks_like_cache_event_source(source: Path) -> bool:
     )
 
 
+def _looks_like_gpu_telemetry_source(source: Path) -> bool:
+    name = source.name.lower()
+    return any(token in name for token in _TELEMETRY_SOURCE_NAME_TOKENS)
+
+
+def _looks_like_gpu_telemetry_prometheus_samples(
+    source: Path,
+    samples: list[dict[str, Any]],
+) -> bool:
+    if _looks_like_gpu_telemetry_source(source):
+        return True
+    metric_names = " ".join(str(sample.get("name") or "") for sample in samples).lower()
+    return any(
+        token in metric_names
+        for token in (
+            "dcgm_fi_dev_",
+            "nvidia_gpu_",
+            "nvml_",
+            "gpu_temperature",
+            "gpu_power",
+        )
+    )
+
+
 def _serving_request_events_from_payload(payload: dict[str, Any]) -> list[Any] | None:
     for key in [
         "serving_requests",
@@ -1557,7 +1772,12 @@ def _serving_request_events_from_payload(payload: dict[str, Any]) -> list[Any] |
         "request_metrics",
         "engine_requests",
         "vllm_requests",
+        "vllm_request_dump",
         "sglang_requests",
+        "sglang_request_dump",
+        "request_dump",
+        "request_log",
+        "benchmark_requests",
     ]:
         value = payload.get(key)
         if isinstance(value, list):
@@ -1586,6 +1806,391 @@ def _cache_events_from_payload(
             if isinstance(value, list):
                 return value
     return None
+
+
+def _telemetry_artifact_candidates_from_csv(source: Path) -> list[AdvisorCandidate]:
+    try:
+        with source.open("r", encoding="utf-8-sig", newline="") as handle:
+            rows = list(csv.DictReader(handle))
+    except csv.Error as exc:
+        raise ValueError(f"GPU telemetry CSV is invalid: {source}") from exc
+    samples = [
+        sample
+        for index, row in enumerate(rows)
+        for sample in [_normalize_telemetry_csv_row(row, source=source, index=index)]
+        if sample is not None
+    ]
+    return _telemetry_artifact_candidates(
+        source,
+        samples,
+        input_format="csv",
+        adapter="dcgm-nvml-csv",
+    )
+
+
+def _telemetry_artifact_candidates_from_prometheus(
+    source: Path,
+    samples: list[dict[str, Any]],
+) -> list[AdvisorCandidate]:
+    normalized_samples = _normalize_telemetry_prometheus_samples(samples)
+    return _telemetry_artifact_candidates(
+        source,
+        normalized_samples,
+        input_format="prometheus-openmetrics",
+        adapter="dcgm-prometheus-openmetrics",
+    )
+
+
+def _telemetry_artifact_candidates(
+    source: Path,
+    samples: list[dict[str, Any]],
+    *,
+    input_format: str,
+    adapter: str,
+) -> list[AdvisorCandidate]:
+    if not samples:
+        raise ValueError(f"No GPU telemetry samples could be parsed from source: {source}")
+
+    summary = _telemetry_artifact_summary(samples)
+    hardware_metadata = {
+        "adapter": adapter,
+        "input_format": input_format,
+        "source_filename": source.name,
+        "sample_count": len(samples),
+        "timed_sample_count": sum(1 for sample in samples if sample.get("ts_ns") is not None),
+        "gpu_uuids": sorted(set(_non_empty_event_values(samples, "gpu_uuid"))),
+        "gpu_names": sorted(set(_non_empty_event_values(samples, "gpu_name"))),
+        "gpu_pools": sorted(set(_non_empty_event_values(samples, "gpu_pool"))),
+        "start_s": summary["observed_start_s"],
+        "end_s": summary["observed_end_s"],
+        "max_temp_c": summary["max_temp_c"],
+        "avg_power_w": summary["avg_power_w"],
+        "max_power_w": summary["max_power_w"],
+        "energy_delta_j": summary["energy_delta_j"],
+        "avg_gpu_utilization_pct": summary["avg_gpu_utilization_pct"],
+        "avg_memory_utilization_pct": summary["avg_memory_utilization_pct"],
+        "max_memory_used_mb": summary["max_memory_used_mb"],
+        "_telemetry_samples": samples,
+    }
+    metrics: dict[str, float | None] = {
+        "goodput_requests_per_sec": 0.0,
+        "duration_sec": summary["duration_sec"],
+        "max_temp_c": summary["max_temp_c"],
+        "throttle_sample_count": summary["throttle_sample_count"],
+        "throttle_thermal_sample_count": summary["throttle_thermal_sample_count"],
+        "throttle_power_sample_count": summary["throttle_power_sample_count"],
+    }
+    return [
+        AdvisorCandidate(
+            candidate_id=f"{source.stem}:telemetry-artifact",
+            source=str(source),
+            source_type="telemetry_artifact",
+            workload_label="gpu-telemetry",
+            engine_label="gpu-telemetry",
+            policy_name="read-only-telemetry",
+            config_metadata={
+                "adapter": adapter,
+                "input_format": input_format,
+                "source_filename": source.name,
+                "observed_start_s": summary["observed_start_s"],
+                "observed_end_s": summary["observed_end_s"],
+                "observed_duration_sec": summary["duration_sec"],
+            },
+            hardware_metadata=hardware_metadata,
+            metrics=metrics,
+        )
+    ]
+
+
+def _normalize_telemetry_csv_row(
+    row: dict[str, Any],
+    *,
+    source: Path,
+    index: int,
+) -> dict[str, Any] | None:
+    flat = _flatten_payload(row)
+    sample = _normalize_telemetry_flat_payload(flat)
+    if sample is None:
+        return None
+    sample["source_index"] = index
+    sample["source_filename"] = source.name
+    return sample
+
+
+def _normalize_telemetry_prometheus_samples(
+    samples: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    grouped: dict[tuple[int | None, str, str], dict[str, Any]] = {}
+    for sample in samples:
+        raw_name = str(sample.get("name") or "")
+        field = _telemetry_field_from_metric_name(raw_name)
+        if field is None:
+            continue
+        value = _float_value(sample.get("value"))
+        if value is None or math.isinf(value):
+            continue
+        labels = sample.get("labels")
+        labels = labels if isinstance(labels, dict) else {}
+        timestamp_ns = _prometheus_sample_timestamp_ns(sample)
+        gpu_uuid = _first_label_string(
+            labels,
+            ["UUID", "uuid", "gpu_uuid", "GPU_UUID", "device_uuid"],
+        )
+        gpu_pool = _first_label_string(
+            labels,
+            ["gpu_pool", "pool", "instance", "instance_id", "node", "Hostname", "hostname"],
+        )
+        key = (timestamp_ns, gpu_uuid or "", gpu_pool or "")
+        grouped.setdefault(
+            key,
+            {
+                "ts_ns": timestamp_ns,
+                "hostname": _first_label_string(labels, ["Hostname", "hostname", "host"]),
+                "gpu_index": _first_label_string(labels, ["gpu", "GPU", "device", "minor_number"]),
+                "gpu_uuid": gpu_uuid,
+                "gpu_name": _first_label_string(labels, ["modelName", "model_name", "gpu_name"]),
+                "gpu_pool": gpu_pool,
+            },
+        )
+        grouped[key][field] = (
+            _telemetry_energy_value_j(raw_name, value) if field == "energy_j" else value
+        )
+    normalized: list[dict[str, Any]] = []
+    for payload in grouped.values():
+        normalized_sample = _normalize_telemetry_flat_payload(payload)
+        if normalized_sample is not None:
+            normalized.append(normalized_sample)
+    return normalized
+
+
+def _normalize_telemetry_flat_payload(flat: dict[str, Any]) -> dict[str, Any] | None:
+    timestamp_alias = _matched_flat_alias(flat, "timestamp")
+    timestamp_value = _first_flat_value(flat, list(_TELEMETRY_FIELD_ALIASES["timestamp"]))
+    ts_ns = _telemetry_timestamp_ns(timestamp_value, field_hint=timestamp_alias)
+    power_draw_w = _first_flat_metric(flat, list(_TELEMETRY_FIELD_ALIASES["power_draw_w"]))
+    temperature_gpu_c = _first_flat_metric(
+        flat,
+        list(_TELEMETRY_FIELD_ALIASES["temperature_gpu_c"]),
+    )
+    energy_raw = _first_flat_metric(flat, list(_TELEMETRY_FIELD_ALIASES["energy_j"]))
+    energy_j = (
+        _telemetry_energy_value_j(_matched_flat_alias(flat, "energy_j") or "", energy_raw)
+        if energy_raw is not None
+        else None
+    )
+    throttle_active = _telemetry_bool(
+        _first_flat_value(flat, list(_TELEMETRY_FIELD_ALIASES["throttle_active"]))
+    )
+    throttle_reason_hw_thermal = _first_flat_bool(
+        flat,
+        list(_TELEMETRY_FIELD_ALIASES["throttle_reason_hw_thermal"]),
+    )
+    throttle_reason_sw_thermal = _first_flat_bool(
+        flat,
+        list(_TELEMETRY_FIELD_ALIASES["throttle_reason_sw_thermal"]),
+    )
+    throttle_reason_sw_power_cap = _first_flat_bool(
+        flat,
+        list(_TELEMETRY_FIELD_ALIASES["throttle_reason_sw_power_cap"]),
+    )
+    throttle_reason_hw_power_brake = _first_flat_bool(
+        flat,
+        list(_TELEMETRY_FIELD_ALIASES["throttle_reason_hw_power_brake"]),
+    )
+    if throttle_active is None:
+        throttle_active = any(
+            bool(value)
+            for value in (
+                throttle_reason_hw_thermal,
+                throttle_reason_sw_thermal,
+                throttle_reason_sw_power_cap,
+                throttle_reason_hw_power_brake,
+            )
+        )
+    if (
+        ts_ns is None
+        and power_draw_w is None
+        and temperature_gpu_c is None
+        and energy_j is None
+        and not throttle_active
+    ):
+        return None
+    return {
+        "ts_ns": ts_ns,
+        "hostname": _first_flat_string(flat, list(_TELEMETRY_FIELD_ALIASES["hostname"])),
+        "provider": "telemetry-artifact",
+        "gpu_index": _first_flat_string(flat, list(_TELEMETRY_FIELD_ALIASES["gpu_index"])),
+        "gpu_uuid": _first_flat_string(flat, list(_TELEMETRY_FIELD_ALIASES["gpu_uuid"])),
+        "gpu_name": _first_flat_string(flat, list(_TELEMETRY_FIELD_ALIASES["gpu_name"])),
+        "gpu_pool": _first_flat_string(flat, list(_TELEMETRY_FIELD_ALIASES["gpu_pool"])),
+        "temperature_gpu_c": temperature_gpu_c,
+        "power_draw_w": power_draw_w,
+        "power_limit_w": _first_flat_metric(flat, list(_TELEMETRY_FIELD_ALIASES["power_limit_w"])),
+        "energy_j": energy_j,
+        "utilization_gpu_pct": _first_flat_metric(
+            flat,
+            list(_TELEMETRY_FIELD_ALIASES["utilization_gpu_pct"]),
+        ),
+        "utilization_memory_pct": _first_flat_metric(
+            flat,
+            list(_TELEMETRY_FIELD_ALIASES["utilization_memory_pct"]),
+        ),
+        "memory_used_mb": _first_flat_metric(
+            flat,
+            list(_TELEMETRY_FIELD_ALIASES["memory_used_mb"]),
+        ),
+        "memory_total_mb": _first_flat_metric(
+            flat,
+            list(_TELEMETRY_FIELD_ALIASES["memory_total_mb"]),
+        ),
+        "sm_clock_mhz": _first_flat_metric(flat, list(_TELEMETRY_FIELD_ALIASES["sm_clock_mhz"])),
+        "memory_clock_mhz": _first_flat_metric(
+            flat,
+            list(_TELEMETRY_FIELD_ALIASES["memory_clock_mhz"]),
+        ),
+        "throttle_active": throttle_active,
+        "throttle_reason_hw_thermal": bool(throttle_reason_hw_thermal),
+        "throttle_reason_sw_thermal": bool(throttle_reason_sw_thermal),
+        "throttle_reason_sw_power_cap": bool(throttle_reason_sw_power_cap),
+        "throttle_reason_hw_power_brake": bool(throttle_reason_hw_power_brake),
+    }
+
+
+def _telemetry_field_from_metric_name(name: str) -> str | None:
+    key = _metric_key(name)
+    if "gpu_temp" in key or "temperature" in key:
+        return "temperature_gpu_c"
+    if "power_usage" in key or ("power" in key and "limit" not in key):
+        return "power_draw_w"
+    if "power_mgmt_limit" in key or ("power" in key and "limit" in key):
+        return "power_limit_w"
+    if "total_energy_consumption" in key or "energy" in key:
+        return "energy_j"
+    if "gpu_util" in key:
+        return "utilization_gpu_pct"
+    if "mem_copy_util" in key or "memory_util" in key:
+        return "utilization_memory_pct"
+    if "fb_used" in key or "memory_used" in key:
+        return "memory_used_mb"
+    if "fb_total" in key or "memory_total" in key:
+        return "memory_total_mb"
+    if "sm_clock" in key:
+        return "sm_clock_mhz"
+    if "mem_clock" in key:
+        return "memory_clock_mhz"
+    if "clocks_throttle_reasons" in key or "throttle" in key:
+        return "throttle_active"
+    return None
+
+
+def _telemetry_timestamp_ns(value: Any, *, field_hint: str | None = None) -> int | None:
+    if value is None:
+        return None
+    alias = _metric_key(field_hint or "")
+    number = _float_value(value)
+    if number is not None:
+        if "ns" in alias or abs(number) > 1_000_000_000_000_000:
+            return int(number)
+        if "ms" in alias or abs(number) > 1_000_000_000_000:
+            return int(number * 1_000_000)
+        return int(number * 1_000_000_000)
+    seconds = _timestamp_seconds(value)
+    return int(seconds * 1_000_000_000) if seconds is not None else None
+
+
+def _prometheus_sample_timestamp_ns(sample: dict[str, Any]) -> int | None:
+    timestamp_ms = _float_value(sample.get("timestamp_ms"))
+    if timestamp_ms is None:
+        return None
+    return int(timestamp_ms * 1_000_000)
+
+
+def _telemetry_energy_value_j(metric_name: str, value: float) -> float:
+    key = _metric_key(metric_name)
+    if "mj" in key or "total_energy_consumption" in key:
+        return value / 1000.0
+    return value
+
+
+def _telemetry_bool(value: Any) -> bool | None:
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    number = _float_value(value)
+    if number is not None:
+        return number != 0.0
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "yes", "on", "active", "throttled"}:
+            return True
+        if normalized in {"false", "no", "off", "inactive", "none"}:
+            return False
+    return bool(value)
+
+
+def _matched_flat_alias(flat: dict[str, Any], field: str) -> str | None:
+    normalized = {_metric_key(alias) for alias in _TELEMETRY_FIELD_ALIASES[field]}
+    for alias in _TELEMETRY_FIELD_ALIASES[field]:
+        key = _metric_key(alias)
+        if key in flat and flat[key] not in (None, ""):
+            return alias
+    for key, value in flat.items():
+        if _flat_key_matches(key, normalized) and value not in (None, ""):
+            return key
+    return None
+
+
+def _first_label_string(labels: dict[Any, Any], aliases: list[str]) -> str | None:
+    for alias in aliases:
+        value = labels.get(alias)
+        if value is not None and str(value):
+            return str(value)
+    return None
+
+
+def _telemetry_artifact_summary(samples: list[dict[str, Any]]) -> dict[str, float | None]:
+    start_s = _min_optional_float(
+        [_divide(_float_value(sample.get("ts_ns")), 1_000_000_000.0) for sample in samples]
+    )
+    end_s = _max_optional_float(
+        [_divide(_float_value(sample.get("ts_ns")), 1_000_000_000.0) for sample in samples]
+    )
+    energy_values = [
+        float(sample["energy_j"]) for sample in samples if sample.get("energy_j") is not None
+    ]
+    energy_delta_j = max(energy_values) - min(energy_values) if len(energy_values) >= 2 else None
+    return {
+        "observed_start_s": start_s,
+        "observed_end_s": end_s,
+        "duration_sec": end_s - start_s if start_s is not None and end_s is not None else None,
+        "max_temp_c": _max_sample(samples, "temperature_gpu_c"),
+        "avg_power_w": _avg_sample(samples, "power_draw_w"),
+        "max_power_w": _max_sample(samples, "power_draw_w"),
+        "energy_delta_j": energy_delta_j,
+        "avg_gpu_utilization_pct": _avg_sample(samples, "utilization_gpu_pct"),
+        "avg_memory_utilization_pct": _avg_sample(samples, "utilization_memory_pct"),
+        "max_memory_used_mb": _max_sample(samples, "memory_used_mb"),
+        "throttle_sample_count": float(
+            sum(1 for sample in samples if bool(sample.get("throttle_active")))
+        ),
+        "throttle_thermal_sample_count": float(
+            sum(
+                1
+                for sample in samples
+                if bool(sample.get("throttle_reason_hw_thermal"))
+                or bool(sample.get("throttle_reason_sw_thermal"))
+            )
+        ),
+        "throttle_power_sample_count": float(
+            sum(
+                1
+                for sample in samples
+                if bool(sample.get("throttle_reason_sw_power_cap"))
+                or bool(sample.get("throttle_reason_hw_power_brake"))
+            )
+        ),
+    }
 
 
 def _serving_request_candidates_from_events(
@@ -1724,9 +2329,7 @@ def _cache_event_candidates_from_events(
         groups.setdefault(key, []).append(event)
 
     candidates: list[AdvisorCandidate] = []
-    for index, ((workload_label, engine, model_id), group) in enumerate(
-        sorted(groups.items())
-    ):
+    for index, ((workload_label, engine, model_id), group) in enumerate(sorted(groups.items())):
         metrics = _cache_event_metrics(group)
         gpu_pools = sorted(set(_non_empty_event_values(group, "gpu_pool")))
         gpu_pool = (
@@ -1762,9 +2365,9 @@ def _cache_event_candidates_from_events(
                     "observed_start_s": start_s,
                     "observed_end_s": end_s,
                     "cache_event_import_diagnostic": import_diagnostic,
-                    "sample_event_types": sorted(
-                        set(_non_empty_event_values(group, "event_type"))
-                    )[:12],
+                    "sample_event_types": sorted(set(_non_empty_event_values(group, "event_type")))[
+                        :12
+                    ],
                 },
                 metrics=metrics,
             )
@@ -1969,9 +2572,7 @@ def _cache_event_metrics(events: list[dict[str, Any]]) -> dict[str, float | None
         "residency_remote_count": residency_counts["remote"],
         "repeated_prefix_ratio": repeated_artifact_ratio,
         "cache_reuse_score": cache_reuse_score,
-        "session_affinity_value": _bounded_average(
-            [cache_reuse_score, repeated_artifact_ratio]
-        ),
+        "session_affinity_value": _bounded_average([cache_reuse_score, repeated_artifact_ratio]),
         "success_rate": 1.0,
     }
 
@@ -2005,12 +2606,8 @@ def _cache_event_import_diagnostic(
                 parsed_count - int(coverage[field]["observed_count"]),
             )
 
-    observed_counts = {
-        field: int(item["observed_count"]) for field, item in coverage.items()
-    }
-    inferred_counts = {
-        field: int(item["inferred_count"]) for field, item in coverage.items()
-    }
+    observed_counts = {field: int(item["observed_count"]) for field, item in coverage.items()}
+    inferred_counts = {field: int(item["inferred_count"]) for field, item in coverage.items()}
     normalized_coverage = {
         field: {
             "observed_count": observed_counts[field],
@@ -2019,16 +2616,10 @@ def _cache_event_import_diagnostic(
         }
         for field, item in coverage.items()
     }
-    recognized_fields = sorted(
-        field for field, count in observed_counts.items() if count > 0
-    )
-    inferred_fields = sorted(
-        field for field, count in inferred_counts.items() if count > 0
-    )
+    recognized_fields = sorted(field for field, count in observed_counts.items() if count > 0)
+    inferred_fields = sorted(field for field, count in inferred_counts.items() if count > 0)
     missing_recommended_fields = sorted(
-        field
-        for field in _CACHE_EVENT_RECOMMENDED_FIELDS
-        if observed_counts.get(field, 0) == 0
+        field for field in _CACHE_EVENT_RECOMMENDED_FIELDS if observed_counts.get(field, 0) == 0
     )
     return {
         "source": str(source),
@@ -2105,9 +2696,7 @@ def _average_distinct_per_session(
         per_session.setdefault(session_text, set()).add(value_text)
     if not per_session:
         return None
-    return sum(float(len(values)) for values in per_session.values()) / float(
-        len(per_session)
-    )
+    return sum(float(len(values)) for values in per_session.values()) / float(len(per_session))
 
 
 def _cache_residency_counts(events: list[dict[str, Any]]) -> dict[str, float]:
@@ -2147,33 +2736,110 @@ def _normalize_serving_request_event(
 ) -> dict[str, Any] | None:
     flat = _flatten_payload(event)
     start_s = _timestamp_seconds(
-        _first_flat_value(flat, ["start_time", "start_time_unix_nano", "timestamp", "start"])
+        _first_flat_value(
+            flat,
+            [
+                "start_time",
+                "start_time_unix_nano",
+                "timestamp",
+                "start",
+                "arrival_time",
+                "arrived_at",
+                "created_at",
+                "queued_at",
+                "request_start_time",
+                "prefill_start_time",
+            ],
+        )
     )
-    end_s = _timestamp_seconds(_first_flat_value(flat, ["end_time", "end_time_unix_nano", "end"]))
+    end_s = _timestamp_seconds(
+        _first_flat_value(
+            flat,
+            [
+                "end_time",
+                "end_time_unix_nano",
+                "end",
+                "finished_at",
+                "finished_time",
+                "completed_at",
+                "request_end_time",
+                "decode_end_time",
+            ],
+        )
+    )
     duration_ms = _agent_duration_ms(flat, start_s=start_s, end_s=end_s)
+    if duration_ms is None:
+        duration_ms = _first_flat_metric(
+            flat,
+            [
+                "e2e_latency_ms",
+                "request_latency_ms",
+                "latency_ms",
+                "total_latency_ms",
+                "elapsed_time_ms",
+            ],
+        )
+    if duration_ms is None:
+        duration_ms = _seconds_to_ms(
+            _first_flat_metric(
+                flat,
+                [
+                    "e2e_latency_s",
+                    "request_latency_s",
+                    "latency_s",
+                    "total_latency_s",
+                    "elapsed_time_s",
+                ],
+            )
+        )
     ttft_ms = _first_flat_metric(
         flat,
-        ["ttft_ms", "time_to_first_token_ms", "first_token_latency_ms", "prefill_latency_ms"],
+        [
+            "ttft_ms",
+            "time_to_first_token_ms",
+            "first_token_latency_ms",
+            "first_token_time_ms",
+            "prefill_latency_ms",
+        ],
     )
     if ttft_ms is None:
-        ttft_ms = _seconds_to_ms(
-            _first_flat_metric(flat, ["ttft_s", "time_to_first_token_s"])
-        )
+        ttft_ms = _seconds_to_ms(_first_flat_metric(flat, ["ttft_s", "time_to_first_token_s"]))
     tpot_ms = _first_flat_metric(
         flat,
         ["tpot_ms", "time_per_output_token_ms", "inter_token_latency_ms"],
     )
     if tpot_ms is None:
         tpot_ms = _seconds_to_ms(_first_flat_metric(flat, ["tpot_s", "time_per_output_token_s"]))
-    engine = (
-        _first_flat_string(flat, ["engine", "backend", "framework", "server", "gen_ai_system"])
-        or _serving_engine_from_source(source)
-    )
-    model_id = _first_flat_string(
+    engine = _first_flat_string(
         flat,
-        ["model_id", "model", "model_name", "served_model_name", "gen_ai_request_model"],
-    ) or "unknown-model"
-    gpu_pool = _first_flat_string(flat, ["gpu_pool", "gpu_pool_id", "instance_id", "node_id"])
+        ["engine", "backend", "framework", "server", "gen_ai_system", "runtime"],
+    ) or _serving_engine_from_source(source)
+    model_id = (
+        _first_flat_string(
+            flat,
+            [
+                "model_id",
+                "model",
+                "model_name",
+                "served_model",
+                "served_model_name",
+                "gen_ai_request_model",
+            ],
+        )
+        or "unknown-model"
+    )
+    gpu_pool = _first_flat_string(
+        flat,
+        [
+            "gpu_pool",
+            "gpu_pool_id",
+            "instance_id",
+            "node_id",
+            "worker_id",
+            "replica",
+            "pod",
+        ],
+    )
     if gpu_pool is None:
         gpu_pool = "unknown-pool"
     cache_hits, cache_misses = _serving_request_cache_counts(flat)
@@ -2185,19 +2851,37 @@ def _normalize_serving_request_event(
         and tpot_ms is None
     ):
         return None
-    prompt_tokens = _first_flat_metric(
-        flat,
-        ["prompt_tokens", "input_tokens", "llm_token_count_prompt", "gen_ai_usage_input_tokens"],
-    ) or 0.0
-    output_tokens = _first_flat_metric(
-        flat,
-        [
-            "output_tokens",
-            "completion_tokens",
-            "llm_token_count_completion",
-            "gen_ai_usage_output_tokens",
-        ],
-    ) or 0.0
+    prompt_tokens = (
+        _first_flat_metric(
+            flat,
+            [
+                "prompt_tokens",
+                "input_tokens",
+                "num_prompt_tokens",
+                "prompt_len",
+                "input_len",
+                "llm_token_count_prompt",
+                "gen_ai_usage_input_tokens",
+            ],
+        )
+        or 0.0
+    )
+    output_tokens = (
+        _first_flat_metric(
+            flat,
+            [
+                "output_tokens",
+                "completion_tokens",
+                "generated_tokens",
+                "num_output_tokens",
+                "output_len",
+                "completion_len",
+                "llm_token_count_completion",
+                "gen_ai_usage_output_tokens",
+            ],
+        )
+        or 0.0
+    )
     return {
         "request_id": _first_flat_string(flat, ["request_id", "id", "span_id"])
         or f"{source.stem}-{index:04d}",
@@ -2240,15 +2924,27 @@ def _serving_engine_from_source(source: Path) -> str:
 def _serving_request_cache_counts(flat: dict[str, Any]) -> tuple[float, float]:
     hits = _first_flat_metric(
         flat,
-        ["prefix_cache_hits", "cache_hits", "kv_cache_hits"],
+        [
+            "prefix_cache_hits",
+            "prefix_cache_num_hits",
+            "cache_hits",
+            "kv_cache_hits",
+            "kv_cache_hit_count",
+        ],
     )
     misses = _first_flat_metric(
         flat,
-        ["prefix_cache_misses", "cache_misses", "kv_cache_misses"],
+        [
+            "prefix_cache_misses",
+            "prefix_cache_num_misses",
+            "cache_misses",
+            "kv_cache_misses",
+            "kv_cache_miss_count",
+        ],
     )
     cache_hit_value = _first_flat_value(
         flat,
-        ["prefix_cache_hit", "cache_hit", "kv_cache_hit"],
+        ["prefix_cache_hit", "cache_hit", "kv_cache_hit", "used_prefix_cache"],
     )
     if hits is None and misses is None and isinstance(cache_hit_value, bool):
         return (1.0, 0.0) if cache_hit_value else (0.0, 1.0)
@@ -2305,11 +3001,7 @@ def _agent_trace_candidates_from_events(
         llm_call_count = sum(float(item["llm_call_count"]) for item in group)
         tool_wait_ms = sum(float(item["tool_wait_ms"]) for item in group)
         workflow_duration_ms = sum(float(item["duration_ms"]) for item in group)
-        prefix_keys = [
-            str(prefix_key)
-            for item in group
-            for prefix_key in item["prefix_keys"]
-        ]
+        prefix_keys = [str(prefix_key) for item in group for prefix_key in item["prefix_keys"]]
         prefix_total = float(len(prefix_keys))
         repeated_prefix_total = float(_repeated_value_count(prefix_keys))
         prompt_tokens = sum(float(item["prompt_tokens"]) for item in group)
@@ -2329,7 +3021,9 @@ def _agent_trace_candidates_from_events(
         )
         repeated_prefix_ratio = _ratio(repeated_prefix_total, prefix_total)
         direct_cache_score = _ratio(cache_hits, cache_hits + cache_misses)
-        cache_reuse_score = direct_cache_score if direct_cache_score is not None else repeated_prefix_ratio
+        cache_reuse_score = (
+            direct_cache_score if direct_cache_score is not None else repeated_prefix_ratio
+        )
         multi_workflow_session_ratio = _agent_multi_workflow_session_ratio(group)
         session_affinity_value = _bounded_average(
             [
@@ -2462,12 +3156,8 @@ def _agent_trace_import_diagnostic(
         min(parsed_count, start_end_observed) - duration_observed,
     )
 
-    observed_counts = {
-        field: int(item["observed_count"]) for field, item in coverage.items()
-    }
-    inferred_counts = {
-        field: int(item["inferred_count"]) for field, item in coverage.items()
-    }
+    observed_counts = {field: int(item["observed_count"]) for field, item in coverage.items()}
+    inferred_counts = {field: int(item["inferred_count"]) for field, item in coverage.items()}
     normalized_coverage = {
         field: {
             "observed_count": observed_counts[field],
@@ -2476,16 +3166,10 @@ def _agent_trace_import_diagnostic(
         }
         for field, item in coverage.items()
     }
-    recognized_fields = sorted(
-        field for field, count in observed_counts.items() if count > 0
-    )
-    inferred_fields = sorted(
-        field for field, count in inferred_counts.items() if count > 0
-    )
+    recognized_fields = sorted(field for field, count in observed_counts.items() if count > 0)
+    inferred_fields = sorted(field for field, count in inferred_counts.items() if count > 0)
     missing_recommended_fields = sorted(
-        field
-        for field in _AGENT_TRACE_RECOMMENDED_FIELDS
-        if observed_counts.get(field, 0) == 0
+        field for field in _AGENT_TRACE_RECOMMENDED_FIELDS if observed_counts.get(field, 0) == 0
     )
     return {
         "source": str(source),
@@ -2507,18 +3191,27 @@ def _normalize_agent_trace_span(
 ) -> dict[str, Any] | None:
     flat = _flatten_payload(event)
     span_kind = _agent_span_kind(flat)
-    workflow_id = _first_flat_string(
-        flat,
-        list(_AGENT_TRACE_FIELD_ALIASES["workflow_id"]),
-    ) or source.stem
-    session_id = _first_flat_string(
-        flat,
-        list(_AGENT_TRACE_FIELD_ALIASES["session_id"]),
-    ) or workflow_id
-    step_id = _first_flat_string(
-        flat,
-        list(_AGENT_TRACE_FIELD_ALIASES["step_id"]),
-    ) or f"span-{index:04d}"
+    workflow_id = (
+        _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["workflow_id"]),
+        )
+        or source.stem
+    )
+    session_id = (
+        _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["session_id"]),
+        )
+        or workflow_id
+    )
+    step_id = (
+        _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["step_id"]),
+        )
+        or f"span-{index:04d}"
+    )
     start_s = _timestamp_seconds(
         _first_flat_value(flat, list(_AGENT_TRACE_FIELD_ALIASES["start_time"]))
     )
@@ -2529,14 +3222,20 @@ def _normalize_agent_trace_span(
     if duration_ms is None and start_s is None and end_s is None and span_kind == "unknown":
         return None
     success = _agent_success(flat)
-    prompt_tokens = _first_flat_metric(
-        flat,
-        list(_AGENT_TRACE_FIELD_ALIASES["prompt_tokens"]),
-    ) or 0.0
-    output_tokens = _first_flat_metric(
-        flat,
-        list(_AGENT_TRACE_FIELD_ALIASES["output_tokens"]),
-    ) or 0.0
+    prompt_tokens = (
+        _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["prompt_tokens"]),
+        )
+        or 0.0
+    )
+    output_tokens = (
+        _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["output_tokens"]),
+        )
+        or 0.0
+    )
     return {
         "workflow_id": workflow_id,
         "session_id": session_id,
@@ -2573,8 +3272,7 @@ def _normalize_agent_trace_span(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["total_tokens"]),
         )
-        or prompt_tokens
-        + output_tokens,
+        or prompt_tokens + output_tokens,
         "prefix_key": _first_flat_string(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["prefix_key"]),
@@ -2591,10 +3289,8 @@ def _normalize_agent_trace_span(
         or 0.0,
         "prefill_ms": _first_flat_metric(flat, list(_AGENT_TRACE_FIELD_ALIASES["prefill_ms"]))
         or 0.0,
-        "decode_ms": _first_flat_metric(flat, list(_AGENT_TRACE_FIELD_ALIASES["decode_ms"]))
-        or 0.0,
-        "joules": _first_flat_metric(flat, list(_AGENT_TRACE_FIELD_ALIASES["energy_j"]))
-        or 0.0,
+        "decode_ms": _first_flat_metric(flat, list(_AGENT_TRACE_FIELD_ALIASES["decode_ms"])) or 0.0,
+        "joules": _first_flat_metric(flat, list(_AGENT_TRACE_FIELD_ALIASES["energy_j"])) or 0.0,
         "thermal_debt_c_s": _first_flat_metric(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["thermal_debt_c_s"]),
@@ -2617,18 +3313,12 @@ def _summarize_agent_workflow(
     )
     llm_spans = [span for span in spans if span["span_kind"] == "llm"]
     tool_spans = [
-        span
-        for span in spans
-        if span["span_kind"] in {"tool", "retrieval", "embedding", "wait"}
+        span for span in spans if span["span_kind"] in {"tool", "retrieval", "embedding", "wait"}
     ]
     prefix_keys = [str(span["prefix_key"]) for span in llm_spans if span.get("prefix_key")]
     repeated_prefix_count = _repeated_value_count(prefix_keys)
     explicit_family = next(
-        (
-            str(span["workflow_family"])
-            for span in spans
-            if span.get("workflow_family")
-        ),
+        (str(span["workflow_family"]) for span in spans if span.get("workflow_family")),
         None,
     )
     prompt_tokens = sum(float(span["prompt_tokens"]) for span in llm_spans)
@@ -2643,11 +3333,17 @@ def _summarize_agent_workflow(
     )
     return {
         "workflow_id": workflow_id,
-        "session_id": _most_common_string([span["session_id"] for span in spans], "unknown-session"),
+        "session_id": _most_common_string(
+            [span["session_id"] for span in spans], "unknown-session"
+        ),
         "workflow_family": workflow_family,
-        "engine": _most_common_string([span["engine"] for span in llm_spans or spans], "agent-trace"),
+        "engine": _most_common_string(
+            [span["engine"] for span in llm_spans or spans], "agent-trace"
+        ),
         "model_id": _most_common_string([span["model_id"] for span in llm_spans], "unknown-model"),
-        "gpu_pool": _most_common_string([span["gpu_pool"] for span in llm_spans or spans], "unknown-pool"),
+        "gpu_pool": _most_common_string(
+            [span["gpu_pool"] for span in llm_spans or spans], "unknown-pool"
+        ),
         "span_count": len(spans),
         "llm_call_count": len(llm_spans),
         "tool_wait_ms": tool_wait_ms,
@@ -2819,9 +3515,7 @@ def _build_evidence_bundle_summary(
             "risk_mode": advisor_summary["risk_mode"],
             "current_policy": advisor_summary.get("current_policy"),
             "current_policy_source": advisor_summary.get("current_policy_source"),
-            "source_type_counts": _candidate_source_type_counts(
-                advisor_summary["candidates"]
-            ),
+            "source_type_counts": _candidate_source_type_counts(advisor_summary["candidates"]),
             "top_candidates": advisor_summary["candidates"][:10],
             "recommendations": advisor_summary["recommendations"],
             "current_vs_recommended": advisor_summary["current_vs_recommended"][:10],
@@ -2940,22 +3634,12 @@ def _matrix_context_from_summary(summary_path: Path) -> dict[str, Any] | None:
     policies = config.get("policies")
     if not isinstance(policies, list):
         policies = sorted(
-            {
-                str(row["policy_name"])
-                for row in rows
-                if row.get("policy_name") is not None
-            }
+            {str(row["policy_name"]) for row in rows if row.get("policy_name") is not None}
         )
     scenario_count = _float_value(overall.get("scenario_count"))
     if scenario_count is None:
         scenario_count = float(
-            len(
-                {
-                    str(row["scenario_id"])
-                    for row in rows
-                    if row.get("scenario_id") is not None
-                }
-            )
+            len({str(row["scenario_id"]) for row in rows if row.get("scenario_id") is not None})
         )
     return {
         "matrix_report_dir": str(summary_path.parent),
@@ -3029,15 +3713,11 @@ def _load_robustness_report(path: Path) -> dict[str, Any]:
 def _claim_bundle_summary(bundle: dict[str, Any]) -> dict[str, Any]:
     advisor = _advisor(bundle)
     raw_telemetry_context = advisor.get("telemetry_context")
-    telemetry_context = (
-        raw_telemetry_context if isinstance(raw_telemetry_context, dict) else None
-    )
+    telemetry_context = raw_telemetry_context if isinstance(raw_telemetry_context, dict) else None
     matrix_contexts = _bundle_matrix_contexts(bundle)
     matrix_context = matrix_contexts[0] if matrix_contexts else None
     local_context = (
-        bundle.get("local_context")
-        if isinstance(bundle.get("local_context"), dict)
-        else None
+        bundle.get("local_context") if isinstance(bundle.get("local_context"), dict) else None
     )
     return {
         "title": bundle.get("title"),
@@ -3049,9 +3729,7 @@ def _claim_bundle_summary(bundle: dict[str, Any]) -> dict[str, Any]:
         "has_local_context": local_context is not None,
         "has_telemetry_context": telemetry_context is not None,
         "gpu_names": (
-            telemetry_context.get("gpu_names", [])
-            if isinstance(telemetry_context, dict)
-            else []
+            telemetry_context.get("gpu_names", []) if isinstance(telemetry_context, dict) else []
         ),
         "validation_statuses": {
             check.get("name"): check.get("status")
@@ -3075,9 +3753,7 @@ def _claim_robustness_summary(report: dict[str, Any]) -> dict[str, Any]:
         "top_policy_p95_latency_delta_pct": top_row.get(
             "llm_request_p95_latency_delta_pct_weighted_mean"
         ),
-        "top_policy_thermal_debt_delta_c_s": top_row.get(
-            "thermal_debt_delta_c_s_weighted_mean"
-        ),
+        "top_policy_thermal_debt_delta_c_s": top_row.get("thermal_debt_delta_c_s_weighted_mean"),
         "top_policy_joules_per_request_delta_pct": top_row.get(
             "joules_per_llm_request_delta_pct_weighted_mean"
         ),
@@ -3139,9 +3815,7 @@ def _bundle_integrity_claim(bundles: list[dict[str, Any]]) -> dict[str, Any]:
 
 def _production_safe_candidate_claim(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     strict_bundles = [
-        bundle
-        for bundle in bundles
-        if _advisor(bundle).get("risk_mode") != "balanced"
+        bundle for bundle in bundles if _advisor(bundle).get("risk_mode") != "balanced"
     ]
     if not strict_bundles:
         return {
@@ -3155,7 +3829,13 @@ def _production_safe_candidate_claim(bundles: list[dict[str, Any]]) -> dict[str,
         for bundle in strict_bundles
         if _float_value(_advisor(bundle).get("eligible_count")) not in (None, 0.0)
     ]
-    status = "supported" if len(eligible) == len(strict_bundles) else "partial" if eligible else "not_supported"
+    status = (
+        "supported"
+        if len(eligible) == len(strict_bundles)
+        else "partial"
+        if eligible
+        else "not_supported"
+    )
     return {
         "claim": "Strict risk-mode recommendations have eligible candidates.",
         "status": status,
@@ -3183,9 +3863,7 @@ def _matrix_replication_claim(bundles: list[dict[str, Any]]) -> dict[str, Any]:
         scenario_count = int(_float_value(overall.get("scenario_count")) or 0)
         support_rate = _float_value(overall.get("support_rate"))
         support_low = _float_value(overall.get("support_rate_ci95_low"))
-        hard_count = int(
-            _float_value(overall.get("hard_baseline_comparison_count")) or 0
-        )
+        hard_count = int(_float_value(overall.get("hard_baseline_comparison_count")) or 0)
         predictive_count = int(
             _float_value(overall.get("predictive_headroom_comparison_count")) or 0
         )
@@ -3200,10 +3878,7 @@ def _matrix_replication_claim(bundles: list[dict[str, Any]]) -> dict[str, Any]:
             and (support_rate or 0.0) >= 0.60
             and (support_low or 0.0) >= 0.50
         )
-        weak_support = (
-            verdict == "supports"
-            or (support_rate is not None and support_rate >= 0.50)
-        )
+        weak_support = verdict == "supports" or (support_rate is not None and support_rate >= 0.50)
         if strong_support:
             supporting.append(item)
         elif weak_support:
@@ -3424,7 +4099,11 @@ def _energy_recommendation_claim(
         key=lambda item: _recommendation_delta_value(item) or math.inf,
     )
     selected_delta = _recommendation_delta_value(selected)
-    status = "supported" if confident and selected_delta is not None and selected_delta < 0 else "partial"
+    status = (
+        "supported"
+        if confident and selected_delta is not None and selected_delta < 0
+        else "partial"
+    )
     return {
         "claim": "The advisor identifies an energy-sensitive configuration.",
         "status": status,
@@ -3438,9 +4117,7 @@ def _energy_recommendation_claim(
 
 def _local_telemetry_claim(bundles: list[dict[str, Any]]) -> dict[str, Any]:
     telemetry_bundles = [
-        bundle
-        for bundle in bundles
-        if isinstance(_advisor(bundle).get("telemetry_context"), dict)
+        bundle for bundle in bundles if isinstance(_advisor(bundle).get("telemetry_context"), dict)
     ]
     if not telemetry_bundles:
         return {
@@ -3520,9 +4197,10 @@ def _external_serving_evidence_claim(bundles: list[dict[str, Any]]) -> dict[str,
 
 def _bundle_has_external_serving_evidence(bundle: dict[str, Any]) -> bool:
     source_counts = _advisor(bundle).get("source_type_counts")
-    if isinstance(source_counts, dict) and (
-        _float_value(source_counts.get("external_serving_comparison")) or 0.0
-    ) > 0:
+    if (
+        isinstance(source_counts, dict)
+        and (_float_value(source_counts.get("external_serving_comparison")) or 0.0) > 0
+    ):
         return True
     if any(
         candidate.get("source_type") == "external_serving_comparison"
@@ -3541,11 +4219,7 @@ def _bundle_has_external_serving_evidence(bundle: dict[str, Any]) -> bool:
 def _external_serving_robustness_claim(
     robustness_reports: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    rows = [
-        row
-        for report in robustness_reports
-        for row in _dict_list(report.get("summary"))
-    ]
+    rows = [row for report in robustness_reports for row in _dict_list(report.get("summary"))]
     if not rows:
         return {
             "claim": "Repeated external-serving comparisons show a request-level thermal-scheduling signal.",
@@ -3554,22 +4228,14 @@ def _external_serving_robustness_claim(
             "rationale": "Run tcs summarize-comparisons over two or more comparison reports.",
         }
 
-    repeated_rows = [
-        row
-        for row in rows
-        if (_float_value(row.get("report_count")) or 0.0) >= 2
-    ]
-    support_rows = [
-        row for row in repeated_rows if _serving_robustness_supports_signal(row)
-    ]
+    repeated_rows = [row for row in rows if (_float_value(row.get("report_count")) or 0.0) >= 2]
+    support_rows = [row for row in repeated_rows if _serving_robustness_supports_signal(row)]
     if support_rows:
         best = max(
             support_rows,
             key=_serving_robustness_rank_key,
         )
-        request_delta = _float_value(
-            best.get("llm_requests_per_sec_delta_pct_weighted_mean")
-        )
+        request_delta = _float_value(best.get("llm_requests_per_sec_delta_pct_weighted_mean"))
         debt_delta = _float_value(best.get("thermal_debt_delta_c_s_weighted_mean"))
         temp_delta = _float_value(best.get("max_temp_delta_c_mean"))
         assert request_delta is not None
@@ -3671,9 +4337,7 @@ def _breakthrough_guardrail_claim(bundles: list[dict[str, Any]]) -> dict[str, An
         evidence = (
             "Current bundles do not jointly prove a broad breakthrough-level throughput claim."
         )
-        rationale = (
-            "Use this report to make bounded claims about tested configs, not a general breakthrough claim."
-        )
+        rationale = "Use this report to make bounded claims about tested configs, not a general breakthrough claim."
     return {
         "claim": "The evidence proves a broad breakthrough-level throughput result.",
         "status": status,
@@ -3697,10 +4361,15 @@ def _claim_cautions(bundles: list[dict[str, Any]]) -> list[str]:
     ]
     if any(not isinstance(_advisor(bundle).get("telemetry_context"), dict) for bundle in bundles):
         cautions.append("Some bundles lack local hardware telemetry context.")
-    if any(_validation_statuses(bundle).get("candidate_metric_confidence") == "warn" for bundle in bundles):
+    if any(
+        _validation_statuses(bundle).get("candidate_metric_confidence") == "warn"
+        for bundle in bundles
+    ):
         cautions.append("Some candidates have missing metrics that reduce confidence.")
     if not any(_bundle_matrix_contexts(bundle) for bundle in bundles):
-        cautions.append("No matrix bundle was included; replication across simulator scenarios is not represented.")
+        cautions.append(
+            "No matrix bundle was included; replication across simulator scenarios is not represented."
+        )
     return cautions
 
 
@@ -3727,9 +4396,7 @@ def _write_claim_report_markdown(out_dir: Path, report: dict[str, Any]) -> None:
         "|---|---:|---|---|",
     ]
     for claim in report["claims"]:
-        lines.append(
-            "| {claim} | {status} | {evidence} | {rationale} |".format(**claim)
-        )
+        lines.append("| {claim} | {status} | {evidence} | {rationale} |".format(**claim))
 
     lines.extend(
         [
@@ -3741,15 +4408,18 @@ def _write_claim_report_markdown(out_dir: Path, report: dict[str, Any]) -> None:
         ]
     )
     for bundle in report["bundle_summaries"]:
-        context = ", ".join(
-            label
-            for label, present in [
-                ("matrix", bundle["has_matrix_context"]),
-                ("local", bundle["has_local_context"]),
-                ("telemetry", bundle["has_telemetry_context"]),
-            ]
-            if present
-        ) or "advisor"
+        context = (
+            ", ".join(
+                label
+                for label, present in [
+                    ("matrix", bundle["has_matrix_context"]),
+                    ("local", bundle["has_local_context"]),
+                    ("telemetry", bundle["has_telemetry_context"]),
+                ]
+                if present
+            )
+            or "advisor"
+        )
         gpu_names = ", ".join(bundle.get("gpu_names") or []) or "n/a"
         lines.append(
             "| {title} | {candidate_count} | {eligible_count} | {risk_mode} | "
@@ -3783,12 +4453,8 @@ def _write_claim_report_markdown(out_dir: Path, report: dict[str, Any]) -> None:
                     req_delta=_format_rate(
                         robustness.get("top_policy_llm_requests_per_sec_delta_pct")
                     ),
-                    p95_delta=_format_rate(
-                        robustness.get("top_policy_p95_latency_delta_pct")
-                    ),
-                    debt_delta=_format_rate(
-                        robustness.get("top_policy_thermal_debt_delta_c_s")
-                    ),
+                    p95_delta=_format_rate(robustness.get("top_policy_p95_latency_delta_pct")),
+                    debt_delta=_format_rate(robustness.get("top_policy_thermal_debt_delta_c_s")),
                     energy_delta=_format_rate(
                         robustness.get("top_policy_joules_per_request_delta_pct")
                     ),
@@ -3883,7 +4549,10 @@ def _claim_status_counts(claims: list[dict[str, Any]]) -> dict[str, int]:
 
 def _dossier_verdict(claims: list[dict[str, Any]]) -> str:
     by_claim = {str(claim.get("claim")): str(claim.get("status")) for claim in claims}
-    if by_claim.get("The evidence proves a broad breakthrough-level throughput result.") == "supported":
+    if (
+        by_claim.get("The evidence proves a broad breakthrough-level throughput result.")
+        == "supported"
+    ):
         return "breakthrough-claim-supported"
     replicated_status = by_claim.get(
         "Replicated matrix evidence supports a phase-aware thermal scheduling advantage."
@@ -3911,18 +4580,14 @@ def _dossier_matrix_evidence(bundles: list[dict[str, Any]]) -> list[dict[str, An
                 "policies": context.get("policies", []),
                 "run_count": context.get("run_count"),
                 "verdict": overall.get("verdict") or context.get("verdict"),
-                "scenario_count": overall.get("scenario_count")
-                or context.get("scenario_count"),
+                "scenario_count": overall.get("scenario_count") or context.get("scenario_count"),
                 "support_count": overall.get("support_count"),
                 "support_rate": overall.get("support_rate"),
                 "support_rate_ci95_low": overall.get("support_rate_ci95_low"),
                 "support_rate_ci95_high": overall.get("support_rate_ci95_high"),
                 "hard_baseline_win_rate": overall.get("hard_baseline_win_rate"),
-                "predictive_headroom_win_rate": overall.get(
-                    "predictive_headroom_win_rate"
-                ),
-                "reason": overall.get("reason")
-                or overall.get("evidence_strength_reason"),
+                "predictive_headroom_win_rate": overall.get("predictive_headroom_win_rate"),
+                "reason": overall.get("reason") or overall.get("evidence_strength_reason"),
             }
         )
     return rows
@@ -3943,14 +4608,10 @@ def _dossier_local_telemetry(bundles: list[dict[str, Any]]) -> list[dict[str, An
             {
                 "bundle": bundle.get("title"),
                 "gpu_names": (
-                    telemetry.get("gpu_names", [])
-                    if isinstance(telemetry, dict)
-                    else []
+                    telemetry.get("gpu_names", []) if isinstance(telemetry, dict) else []
                 ),
                 "telemetry_sample_count": (
-                    telemetry.get("sample_count")
-                    if isinstance(telemetry, dict)
-                    else None
+                    telemetry.get("sample_count") if isinstance(telemetry, dict) else None
                 ),
                 "provider_used": local_context.get("provider_used"),
                 "gpu_sample_count": local_context.get("gpu_sample_count"),
@@ -4069,9 +4730,7 @@ def _dossier_reproduction_commands(
     report_config = raw_report_config if isinstance(raw_report_config, dict) else {}
     claim_out = report_config.get("out_dir")
     claim_title = report_config.get("title") or claim_report.get("title")
-    bundle_args = " ".join(
-        f"--bundle {_quote_cmd_arg(str(path))}" for path in bundle_paths
-    )
+    bundle_args = " ".join(f"--bundle {_quote_cmd_arg(str(path))}" for path in bundle_paths)
     raw_robustness_reports = report_config.get("robustness_reports")
     robustness_paths = (
         [Path(str(path)) for path in raw_robustness_reports if path]
@@ -4079,8 +4738,7 @@ def _dossier_reproduction_commands(
         else []
     )
     robustness_args = " ".join(
-        f"--robustness-report {_quote_cmd_arg(str(path))}"
-        for path in robustness_paths
+        f"--robustness-report {_quote_cmd_arg(str(path))}" for path in robustness_paths
     )
     commands = []
     if bundle_args and claim_out:
@@ -4132,9 +4790,7 @@ def _write_dossier_markdown(out_dir: Path, dossier: dict[str, Any]) -> None:
         "|---|---:|---|",
     ]
     for claim in claim_report["claims"]:
-        lines.append(
-            "| {claim} | {status} | {evidence} |".format(**claim)
-        )
+        lines.append("| {claim} | {status} | {evidence} |".format(**claim))
 
     lines.extend(
         [
@@ -4154,9 +4810,7 @@ def _write_dossier_markdown(out_dir: Path, dossier: dict[str, Any]) -> None:
                     verdict=row.get("verdict"),
                     scenario_count=row.get("scenario_count"),
                     support_rate=_format_optional(row.get("support_rate")),
-                    support_rate_ci95_low=_format_optional(
-                        row.get("support_rate_ci95_low")
-                    ),
+                    support_rate_ci95_low=_format_optional(row.get("support_rate_ci95_low")),
                     policies=", ".join(str(policy) for policy in row.get("policies", [])),
                 )
             )
@@ -4182,9 +4836,7 @@ def _write_dossier_markdown(out_dir: Path, dossier: dict[str, Any]) -> None:
                 bundle=row.get("bundle"),
                 action=row.get("action"),
                 target=row.get("target"),
-                delta=_format_optional(delta)
-                if _float_value(delta) is not None
-                else delta,
+                delta=_format_optional(delta) if _float_value(delta) is not None else delta,
                 confidence=_format_optional(row.get("confidence")),
             )
         )
@@ -4247,9 +4899,7 @@ def _write_dossier_markdown(out_dir: Path, dossier: dict[str, Any]) -> None:
         ]
     )
     for artifact in dossier["artifact_manifest"]:
-        lines.append(
-            "| {kind} | {source} | `{path}` |".format(**artifact)
-        )
+        lines.append("| {kind} | {source} | `{path}` |".format(**artifact))
 
     lines.extend(["", "## Cautions", ""])
     for caution in claim_report.get("cautions", []):
@@ -4292,11 +4942,7 @@ def _build_dossier_verification_summary(
         status = str(check.get("status") or "unknown")
         status_counts[status] = status_counts.get(status, 0) + 1
     overall_status = (
-        "fail"
-        if status_counts.get("fail")
-        else "warn"
-        if status_counts.get("warn")
-        else "pass"
+        "fail" if status_counts.get("fail") else "warn" if status_counts.get("warn") else "pass"
     )
     return {
         "title": config.title,
@@ -4450,13 +5096,15 @@ def _verify_dossier_consistency(dossier: dict[str, Any]) -> list[dict[str, Any]]
     replicated = by_claim.get(
         "Replicated matrix evidence supports a phase-aware thermal scheduling advantage."
     )
-    current = by_claim.get(
-        "A recommended configuration improves over the declared current policy."
-    )
+    current = by_claim.get("A recommended configuration improves over the declared current policy.")
     broad = by_claim.get("The evidence proves a broad breakthrough-level throughput result.")
     verdict = str(dossier.get("dossier_verdict") or "")
     verdict_consistent = (
-        (verdict == "bounded-evidence-ready" and replicated == "supported" and current == "supported")
+        (
+            verdict == "bounded-evidence-ready"
+            and replicated == "supported"
+            and current == "supported"
+        )
         or (verdict == "breakthrough-claim-supported" and broad == "supported")
         or verdict in {"partial-evidence", "needs-evidence"}
     )
@@ -4590,16 +5238,12 @@ def _build_evidence_suite_summary(
         "matrix_evidence_bundle": str(
             config.out_dir / config.matrix_bundle_dir_name / "evidence_bundle.json"
         ),
-        "matrix_report": str(
-            config.out_dir / config.matrix_bundle_dir_name / "matrix_report"
-        ),
+        "matrix_report": str(config.out_dir / config.matrix_bundle_dir_name / "matrix_report"),
         "claim_report": str(config.out_dir / config.claim_report_dir_name),
         "claim_report_json": str(
             config.out_dir / config.claim_report_dir_name / "claim_report.json"
         ),
-        "claim_report_md": str(
-            config.out_dir / config.claim_report_dir_name / "claim_report.md"
-        ),
+        "claim_report_md": str(config.out_dir / config.claim_report_dir_name / "claim_report.md"),
     }
     if local_bundle is not None:
         artifact_paths.update(
@@ -4609,9 +5253,7 @@ def _build_evidence_suite_summary(
                     config.out_dir / config.local_bundle_dir_name / "evidence_bundle.json"
                 ),
                 "local_telemetry_db": str(
-                    config.out_dir
-                    / config.local_bundle_dir_name
-                    / "local_telemetry.sqlite"
+                    config.out_dir / config.local_bundle_dir_name / "local_telemetry.sqlite"
                 ),
             }
         )
@@ -4699,9 +5341,7 @@ def _write_suite_markdown(out_dir: Path, suite: dict[str, Any]) -> None:
         ]
     )
     for claim in suite["claim_report"]["claims"]:
-        lines.append(
-            "| {claim} | {status} | {evidence} |".format(**claim)
-        )
+        lines.append("| {claim} | {status} | {evidence} |".format(**claim))
 
     lines.extend(["", "## Cautions", ""])
     for caution in suite["claim_report"]["cautions"]:
@@ -4723,9 +5363,7 @@ def _build_serving_study_summary(
     most_repeated_robustness = robustness_rows[0] if robustness_rows else {}
     supported_robustness = _select_supported_serving_robustness(robustness_rows)
     available_robustness = _select_available_serving_robustness(robustness_rows)
-    selected_robustness = (
-        supported_robustness or available_robustness or most_repeated_robustness
-    )
+    selected_robustness = supported_robustness or available_robustness or most_repeated_robustness
     if supported_robustness:
         robustness_selection = "supported_repeated_signal"
     elif available_robustness:
@@ -4749,14 +5387,10 @@ def _build_serving_study_summary(
             config.out_dir / config.claim_report_dir_name / "claim_report.json"
         ),
         "dossier": str(config.out_dir / config.dossier_dir_name),
-        "dossier_json": str(
-            config.out_dir / config.dossier_dir_name / "dossier_summary.json"
-        ),
+        "dossier_json": str(config.out_dir / config.dossier_dir_name / "dossier_summary.json"),
         "dossier_verification": str(config.out_dir / config.verification_dir_name),
         "dossier_verification_json": str(
-            config.out_dir
-            / config.verification_dir_name
-            / "verification_summary.json"
+            config.out_dir / config.verification_dir_name / "verification_summary.json"
         ),
     }
     return {
@@ -4771,9 +5405,7 @@ def _build_serving_study_summary(
         "top_robustness": _serving_study_robustness_view(selected_robustness),
         "top_robustness_selection": robustness_selection,
         "most_repeated_robustness_policy": most_repeated_robustness.get("label"),
-        "most_repeated_robustness": _serving_study_robustness_view(
-            most_repeated_robustness
-        ),
+        "most_repeated_robustness": _serving_study_robustness_view(most_repeated_robustness),
         "available_robustness_policy": available_robustness.get("label")
         if available_robustness
         else None,
@@ -4797,31 +5429,19 @@ def _serving_study_robustness_view(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "report_count": row.get("report_count"),
         "paired_n": row.get("paired_n"),
-        "llm_requests_per_sec_delta_pct": row.get(
-            "llm_requests_per_sec_delta_pct_weighted_mean"
-        ),
+        "llm_requests_per_sec_delta_pct": row.get("llm_requests_per_sec_delta_pct_weighted_mean"),
         "llm_requests_per_sec_delta_pct_ci95_low": row.get(
             "llm_requests_per_sec_delta_pct_ci95_low"
         ),
         "llm_requests_per_sec_delta_pct_ci95_high": row.get(
             "llm_requests_per_sec_delta_pct_ci95_high"
         ),
-        "llm_requests_per_sec_report_count": row.get(
-            "llm_requests_per_sec_report_count"
-        ),
-        "llm_throughput_positive_report_count": row.get(
-            "llm_throughput_positive_report_count"
-        ),
-        "llm_throughput_positive_report_rate": row.get(
-            "llm_throughput_positive_report_rate"
-        ),
-        "p95_latency_delta_pct": row.get(
-            "llm_request_p95_latency_delta_pct_weighted_mean"
-        ),
+        "llm_requests_per_sec_report_count": row.get("llm_requests_per_sec_report_count"),
+        "llm_throughput_positive_report_count": row.get("llm_throughput_positive_report_count"),
+        "llm_throughput_positive_report_rate": row.get("llm_throughput_positive_report_rate"),
+        "p95_latency_delta_pct": row.get("llm_request_p95_latency_delta_pct_weighted_mean"),
         "thermal_debt_delta_c_s": row.get("thermal_debt_delta_c_s_weighted_mean"),
-        "joules_per_request_delta_pct": row.get(
-            "joules_per_llm_request_delta_pct_weighted_mean"
-        ),
+        "joules_per_request_delta_pct": row.get("joules_per_llm_request_delta_pct_weighted_mean"),
         "max_temp_delta_c": row.get("max_temp_delta_c_mean"),
         "debt_clean_report_count": row.get("debt_clean_report_count"),
         "debt_clean_report_rate": row.get("debt_clean_report_rate"),
@@ -4845,9 +5465,7 @@ def _select_available_serving_robustness(
     available: list[dict[str, Any]] = []
     for row in rows:
         report_count = _float_value(row.get("report_count")) or 0.0
-        request_delta = _float_value(
-            row.get("llm_requests_per_sec_delta_pct_weighted_mean")
-        )
+        request_delta = _float_value(row.get("llm_requests_per_sec_delta_pct_weighted_mean"))
         debt_delta = _float_value(row.get("thermal_debt_delta_c_s_weighted_mean"))
         temp_delta = _float_value(row.get("max_temp_delta_c_mean"))
         if (
@@ -4905,13 +5523,9 @@ def _has_strict_report_majority(
 
 
 def _serving_robustness_rank_key(row: dict[str, Any]) -> tuple[float, ...]:
-    request_delta = _float_value(
-        row.get("llm_requests_per_sec_delta_pct_weighted_mean")
-    )
+    request_delta = _float_value(row.get("llm_requests_per_sec_delta_pct_weighted_mean"))
     p95_delta = _float_value(row.get("llm_request_p95_latency_delta_pct_weighted_mean"))
-    energy_delta = _float_value(
-        row.get("joules_per_llm_request_delta_pct_weighted_mean")
-    )
+    energy_delta = _float_value(row.get("joules_per_llm_request_delta_pct_weighted_mean"))
     max_temp_delta = _float_value(row.get("max_temp_delta_c_mean"))
     return (
         _float_value(row.get("report_count")) or 0.0,
@@ -5052,12 +5666,8 @@ def _build_study_brief(
     top = study.get("top_robustness")
     top = top if isinstance(top, dict) else {}
     claims = _dict_list(claim_report.get("claims"))
-    supported_claims = [
-        claim for claim in claims if str(claim.get("status")) == "supported"
-    ]
-    partial_claims = [
-        claim for claim in claims if str(claim.get("status")) == "partial"
-    ]
+    supported_claims = [claim for claim in claims if str(claim.get("status")) == "supported"]
+    partial_claims = [claim for claim in claims if str(claim.get("status")) == "partial"]
     headline = _study_brief_headline(study, top)
     limitations = _study_brief_limitations(
         claim_report=claim_report,
@@ -5079,8 +5689,7 @@ def _build_study_brief(
         "evidence_status": {
             "dossier_verdict": study.get("dossier_verdict"),
             "verification_overall_status": (
-                verification.get("overall_status")
-                or study.get("verification_overall_status")
+                verification.get("overall_status") or study.get("verification_overall_status")
             ),
             "claim_status_counts": study.get("claim_status_counts", {}),
             "comparison_count": study.get("comparison_count"),
@@ -5092,24 +5701,16 @@ def _build_study_brief(
             "selection": study.get("top_robustness_selection"),
             "report_count": top.get("report_count"),
             "paired_n": top.get("paired_n"),
-            "llm_requests_per_sec_delta_pct": top.get(
-                "llm_requests_per_sec_delta_pct"
-            ),
+            "llm_requests_per_sec_delta_pct": top.get("llm_requests_per_sec_delta_pct"),
             "llm_requests_per_sec_delta_pct_ci95_low": top.get(
                 "llm_requests_per_sec_delta_pct_ci95_low"
             ),
             "llm_requests_per_sec_delta_pct_ci95_high": top.get(
                 "llm_requests_per_sec_delta_pct_ci95_high"
             ),
-            "llm_requests_per_sec_report_count": top.get(
-                "llm_requests_per_sec_report_count"
-            ),
-            "llm_throughput_positive_report_count": top.get(
-                "llm_throughput_positive_report_count"
-            ),
-            "llm_throughput_positive_report_rate": top.get(
-                "llm_throughput_positive_report_rate"
-            ),
+            "llm_requests_per_sec_report_count": top.get("llm_requests_per_sec_report_count"),
+            "llm_throughput_positive_report_count": top.get("llm_throughput_positive_report_count"),
+            "llm_throughput_positive_report_rate": top.get("llm_throughput_positive_report_rate"),
             "p95_latency_delta_pct": top.get("p95_latency_delta_pct"),
             "thermal_debt_delta_c_s": top.get("thermal_debt_delta_c_s"),
             "joules_per_request_delta_pct": top.get("joules_per_request_delta_pct"),
@@ -5226,15 +5827,11 @@ def _study_brief_limitations(
     top: dict[str, Any],
 ) -> list[str]:
     limitations = [
-        str(caution)
-        for caution in claim_report.get("cautions", [])
-        if isinstance(caution, str)
+        str(caution) for caution in claim_report.get("cautions", []) if isinstance(caution, str)
     ]
     p95_delta = _float_value(top.get("p95_latency_delta_pct"))
     if p95_delta is not None and p95_delta > 0:
-        limitations.append(
-            f"Top repeated policy worsened p95 request latency by {p95_delta:.3f}%."
-        )
+        limitations.append(f"Top repeated policy worsened p95 request latency by {p95_delta:.3f}%.")
     positive_count = _float_value(top.get("llm_throughput_positive_report_count"))
     positive_total = _float_value(top.get("llm_requests_per_sec_report_count"))
     if (
@@ -5249,9 +5846,7 @@ def _study_brief_limitations(
         )
     report_count = _float_value(top.get("report_count"))
     if report_count is None or report_count < 3:
-        limitations.append(
-            "Top repeated policy appears in fewer than three comparison reports."
-        )
+        limitations.append("Top repeated policy appears in fewer than three comparison reports.")
     for claim in partial_claims:
         claim_text = str(claim.get("claim") or "")
         evidence = str(claim.get("evidence") or "")
@@ -5312,10 +5907,7 @@ def _study_brief_next_actions(
 
 
 def _study_brief_guard_flags(robustness: dict[str, Any]) -> str:
-    labels = {
-        str(row.get("label") or "")
-        for row in _dict_list(robustness.get("summary"))
-    }
+    labels = {str(row.get("label") or "") for row in _dict_list(robustness.get("summary"))}
     flags: list[str] = []
     if "chunked_decodewindow_mpc_latency_guard" in labels:
         flags.append("--include-latency-guard")
@@ -5443,6 +6035,8 @@ def _dict_list(value: Any) -> list[dict[str, Any]]:
 
 def _source_kind(source: Path) -> str:
     name = source.name.lower()
+    if _looks_like_gpu_telemetry_source(source):
+        return "telemetry_artifact"
     if _looks_like_cache_event_source(source):
         return "cache_events"
     if _looks_like_serving_request_source(source):
@@ -5580,12 +6174,15 @@ def _agent_import_validation_checks(bundle: dict[str, Any]) -> list[dict[str, An
         if _metric_from_candidate(candidate, "serving_cache_hit_ratio") is not None
         or _metric_from_candidate(candidate, "cache_hit_ratio") is not None
     )
-    diagnostic_count = len(
-        _dict_list(advisor.get("agent_trace_import_diagnostics"))
-    )
+    diagnostic_count = len(_dict_list(advisor.get("agent_trace_import_diagnostics")))
     cache_event_rows = int(_float_value(counts.get("cache_events")) or 0)
-    cache_diagnostic_count = len(
-        _dict_list(advisor.get("cache_event_import_diagnostics"))
+    cache_diagnostic_count = len(_dict_list(advisor.get("cache_event_import_diagnostics")))
+    telemetry_artifact_rows = int(_float_value(counts.get("telemetry_artifact")) or 0)
+    telemetry_context_attached = isinstance(advisor.get("telemetry_context"), dict)
+    telemetry_window_count = sum(
+        1
+        for candidate in agent_candidates
+        if (_metric_from_candidate(candidate, "telemetry_window_sample_count") or 0.0) > 0.0
     )
     return [
         {
@@ -5635,6 +6232,20 @@ def _agent_import_validation_checks(bundle: dict[str, Any]) -> list[dict[str, An
             "status": "pass" if cache_diagnostic_count > 0 else "warn",
             "value": cache_diagnostic_count,
             "rationale": "Cache-event diagnostics explain which session, artifact, residency, and hit/miss fields were recognized.",
+        },
+        {
+            "name": "gpu_telemetry_evidence_present",
+            "status": "pass"
+            if telemetry_context_attached or telemetry_artifact_rows > 0
+            else "warn",
+            "value": telemetry_artifact_rows + (1 if telemetry_context_attached else 0),
+            "rationale": "GPU telemetry can come from --telemetry-db or DCGM/NVML/Prometheus-style file artifacts.",
+        },
+        {
+            "name": "agent_gpu_telemetry_window_present",
+            "status": "pass" if telemetry_window_count > 0 else "warn",
+            "value": telemetry_window_count,
+            "rationale": "Timed GPU telemetry overlapping agent spans is needed for hardware-specific thermal and power confidence.",
         },
     ]
 
@@ -5773,9 +6384,7 @@ def _write_bundle_markdown(out_dir: Path, bundle: dict[str, Any]) -> None:
         for comparison in _ordered_comparison_dicts(current_comparisons)[:8]:
             lines.append(
                 "| {workload_label} | `{current_policy}` | `{recommended_policy}` | "
-                "{score_delta:+.1f} | {confidence:.3f} | {rationale} |".format(
-                    **comparison
-                )
+                "{score_delta:+.1f} | {confidence:.3f} | {rationale} |".format(**comparison)
             )
 
     import_diagnostics = advisor.get("agent_trace_import_diagnostics", [])
@@ -5867,9 +6476,7 @@ def _write_bundle_markdown(out_dir: Path, bundle: dict[str, Any]) -> None:
         ]
     )
     for check in bundle["validation_checks"]:
-        lines.append(
-            "| {name} | {status} | {value} | {rationale} |".format(**check)
-        )
+        lines.append("| {name} | {status} | {value} | {rationale} |".format(**check))
 
     lines.extend(["", "## Limitations", ""])
     for limitation in bundle["limitations"]:
@@ -6012,9 +6619,7 @@ def _first_flat_value(flat: dict[str, Any], keys: list[str]) -> Any:
 
 def _matched_flat_aliases(flat: dict[str, Any], aliases: tuple[str, ...]) -> list[str]:
     normalized = {_metric_key(alias) for alias in aliases}
-    return sorted(
-        key for key in flat if _flat_key_matches(key, normalized)
-    )
+    return sorted(key for key in flat if _flat_key_matches(key, normalized))
 
 
 def _flat_key_matches(flat_key: str, normalized_aliases: set[str]) -> bool:
@@ -6023,8 +6628,7 @@ def _flat_key_matches(flat_key: str, normalized_aliases: set[str]) -> bool:
         return True
     normalized_key = _metric_key(flat_key)
     return any(
-        "_" in alias
-        and (normalized_key == alias or normalized_key.endswith(f"_{alias}"))
+        "_" in alias and (normalized_key == alias or normalized_key.endswith(f"_{alias}"))
         for alias in normalized_aliases
     )
 
@@ -6101,6 +6705,9 @@ def _parse_prometheus_text(text: str) -> list[dict[str, Any]]:
                 "name": match.group(1),
                 "labels": _parse_prometheus_labels(match.group(2) or ""),
                 "value": number,
+                "timestamp_ms": _prometheus_float(match.group(4))
+                if match.group(4) is not None
+                else None,
             }
         )
     return samples
@@ -6345,9 +6952,7 @@ def _attach_agent_serving_context(candidates: list[AdvisorCandidate]) -> None:
             }
             for match in matches
         ]
-        agent.hardware_metadata["serving_context_sources"] = [
-            match.source for match in matches
-        ]
+        agent.hardware_metadata["serving_context_sources"] = [match.source for match in matches]
         overlap_sec = _agent_serving_time_overlap_sec(agent, best)
         overlap_ratio = _agent_serving_time_overlap_ratio(agent, best)
         if overlap_sec is not None:
@@ -6362,19 +6967,23 @@ def _agent_serving_match_score(
     serving: AdvisorCandidate,
 ) -> int:
     agent_engine = _metric_key(str(agent.config_metadata.get("engine") or agent.engine_label))
-    serving_engine = _metric_key(
-        str(serving.config_metadata.get("engine") or serving.engine_label)
-    )
+    serving_engine = _metric_key(str(serving.config_metadata.get("engine") or serving.engine_label))
     if not agent_engine or not serving_engine:
         return 0
     score = 0
-    if agent_engine == serving_engine or agent_engine in serving_engine or serving_engine in agent_engine:
+    if (
+        agent_engine == serving_engine
+        or agent_engine in serving_engine
+        or serving_engine in agent_engine
+    ):
         score += 3
     else:
         return 0
 
     agent_model = _metric_key(str(agent.model_id or agent.config_metadata.get("model_id") or ""))
-    serving_model = _metric_key(str(serving.model_id or serving.config_metadata.get("model_id") or ""))
+    serving_model = _metric_key(
+        str(serving.model_id or serving.config_metadata.get("model_id") or "")
+    )
     if agent_model and serving_model:
         if agent_model == serving_model:
             score += 3
@@ -6492,20 +7101,14 @@ def _derive_cost_and_facility_metrics(
             candidate,
             ["useful_tokens_per_sec", "goodput_output_tokens_per_sec"],
         )
-        if (
-            config.cost_per_gpu_hour_usd > 0
-            and tokens_per_sec is not None
-            and tokens_per_sec > 0
-        ):
+        if config.cost_per_gpu_hour_usd > 0 and tokens_per_sec is not None and tokens_per_sec > 0:
             candidate.metrics["cost_per_1m_output_tokens_usd"] = (
                 config.cost_per_gpu_hour_usd / (tokens_per_sec * 3600.0) * 1_000_000.0
             )
         if candidate.metrics.get("facility_joules_per_output_token") is None:
             joules = candidate.metrics.get("joules_per_output_token")
             if joules is not None:
-                candidate.metrics["facility_joules_per_output_token"] = (
-                    joules * config.facility_pue
-                )
+                candidate.metrics["facility_joules_per_output_token"] = joules * config.facility_pue
         if candidate.metrics.get("water_ml_per_output_token") is None:
             facility_joules = candidate.metrics.get("facility_joules_per_output_token")
             if facility_joules is not None:
@@ -6543,7 +7146,9 @@ def _score_candidates(candidates: list[AdvisorCandidate], config: AdvisorConfig)
                             candidate.metrics.get("thermal_debt_c_s"),
                             group_metrics["thermal_debt"],
                         ),
-                        _normalize_low(candidate.metrics.get("max_temp_c"), group_metrics["max_temp"]),
+                        _normalize_low(
+                            candidate.metrics.get("max_temp_c"), group_metrics["max_temp"]
+                        ),
                         _normalize_low(
                             _thermal_throttle_metric(candidate),
                             group_metrics["throttle"],
@@ -6571,12 +7176,17 @@ def _ordered_candidates(candidates: list[AdvisorCandidate]) -> list[AdvisorCandi
     return sorted(
         candidates,
         key=lambda item: (
+            int(_is_recommendable_candidate(item)),
             int(item.eligible),
             item.score,
             item.score_components.get("thermal", 0.0),
         ),
         reverse=True,
     )
+
+
+def _is_recommendable_candidate(candidate: AdvisorCandidate) -> bool:
+    return candidate.source_type != "telemetry_artifact"
 
 
 def _weighted_score(components: dict[str, float], config: AdvisorConfig) -> float:
@@ -6604,12 +7214,21 @@ def _weighted_score(components: dict[str, float], config: AdvisorConfig) -> floa
 
 def _recommend(candidates: list[AdvisorCandidate]) -> list[AdvisorRecommendation]:
     ordered = _ordered_candidates(candidates)
-    eligible_candidates = [candidate for candidate in candidates if candidate.eligible]
-    recommendation_pool = eligible_candidates or candidates
+    recommendable_candidates = [
+        candidate for candidate in candidates if _is_recommendable_candidate(candidate)
+    ]
+    recommendation_candidates = recommendable_candidates or candidates
+    eligible_candidates = [
+        candidate for candidate in recommendation_candidates if candidate.eligible
+    ]
+    recommendation_pool = eligible_candidates or recommendation_candidates
     recommendations: list[AdvisorRecommendation] = []
     protected_candidate_ids: set[str] = set()
-    score_median = median([candidate.score for candidate in candidates])
-    best = ordered[0]
+    score_median = median([candidate.score for candidate in recommendation_candidates])
+    best = next(
+        (candidate for candidate in ordered if candidate in recommendation_candidates),
+        ordered[0],
+    )
     protected_candidate_ids.add(best.candidate_id)
     best_label = "best_overall" if best.eligible else "best_available_with_risk"
     recommendations.append(
@@ -6743,12 +7362,10 @@ def _agent_trace_recommendations(
                     recommendation_type="agent_serving_context",
                     target=candidate.candidate_id,
                     suggested_action=(
-                        f"Review joined trace and serving evidence for "
-                        f"{candidate.workload_label}"
+                        f"Review joined trace and serving evidence for {candidate.workload_label}"
                     ),
                     expected_delta=(
-                        f"joined {serving_context_count:.0f} serving context "
-                        "artifact(s)"
+                        f"joined {serving_context_count:.0f} serving context artifact(s)"
                     ),
                     confidence=min(candidate.confidence, 0.84),
                     rationale=(
@@ -6759,17 +7376,14 @@ def _agent_trace_recommendations(
                 )
             )
 
-        if (
-            (session_affinity_value is not None and session_affinity_value >= 0.55)
-            or (repeated_prefix_ratio is not None and repeated_prefix_ratio >= 0.40)
+        if (session_affinity_value is not None and session_affinity_value >= 0.55) or (
+            repeated_prefix_ratio is not None and repeated_prefix_ratio >= 0.40
         ):
             recommendations.append(
                 AdvisorRecommendation(
                     recommendation_type="agent_session_affinity",
                     target=candidate.candidate_id,
-                    suggested_action=(
-                        f"Preserve session affinity for {candidate.workload_label}"
-                    ),
+                    suggested_action=(f"Preserve session affinity for {candidate.workload_label}"),
                     expected_delta=(
                         "observed session-affinity value "
                         f"{_format_optional(session_affinity_value)}, repeated-prefix "
@@ -6842,9 +7456,7 @@ def _agent_trace_recommendations(
                 AdvisorRecommendation(
                     recommendation_type="agent_decode_heavy",
                     target=candidate.candidate_id,
-                    suggested_action=(
-                        f"Preserve decode capacity for {candidate.workload_label}"
-                    ),
+                    suggested_action=(f"Preserve decode capacity for {candidate.workload_label}"),
                     expected_delta=f"observed prefill/decode ratio {prefill_decode_ratio:.2f}",
                     confidence=min(candidate.confidence, 0.76),
                     rationale=(
@@ -6923,8 +7535,7 @@ def _cache_event_recommendations(
                     recommendation_type="cache_eviction_pressure",
                     target=candidate.candidate_id,
                     suggested_action=(
-                        f"Investigate KV/cache residency pressure for "
-                        f"{candidate.workload_label}"
+                        f"Investigate KV/cache residency pressure for {candidate.workload_label}"
                     ),
                     expected_delta=(
                         f"{eviction_count:.0f} eviction(s), {restore_count:.0f} "
@@ -6942,12 +7553,8 @@ def _cache_event_recommendations(
 
         restore_latency_p95_ms = metrics.get("restore_latency_p95_ms")
         transfer_latency_p95_ms = metrics.get("transfer_latency_p95_ms")
-        high_restore = (
-            restore_latency_p95_ms is not None and restore_latency_p95_ms >= 250.0
-        )
-        high_transfer = (
-            transfer_latency_p95_ms is not None and transfer_latency_p95_ms >= 250.0
-        )
+        high_restore = restore_latency_p95_ms is not None and restore_latency_p95_ms >= 250.0
+        high_transfer = transfer_latency_p95_ms is not None and transfer_latency_p95_ms >= 250.0
         if high_restore or high_transfer:
             recommendations.append(
                 AdvisorRecommendation(
@@ -6981,9 +7588,7 @@ def _cache_event_recommendations(
         if tool_wait_ratio is None or tool_wait_ratio < 0.25:
             continue
         matching_cache = [
-            cache
-            for cache in cache_candidates
-            if _cache_agent_match_score(agent, cache) > 0
+            cache for cache in cache_candidates if _cache_agent_match_score(agent, cache) > 0
         ]
         if not matching_cache:
             continue
@@ -7044,7 +7649,11 @@ def _cache_agent_match_score(
     agent_engine = _metric_key(str(agent.config_metadata.get("engine") or agent.engine_label))
     cache_engine = _metric_key(str(cache.config_metadata.get("engine") or cache.engine_label))
     if agent_engine and cache_engine:
-        if agent_engine == cache_engine or agent_engine in cache_engine or cache_engine in agent_engine:
+        if (
+            agent_engine == cache_engine
+            or agent_engine in cache_engine
+            or cache_engine in agent_engine
+        ):
             score += 2
         else:
             return score
@@ -7069,7 +7678,10 @@ def _current_vs_recommended(
     normalized_current_policy = _policy_key(current_policy)
     current_by_workload: dict[str, AdvisorCandidate] = {}
     for candidate in _ordered_candidates(candidates):
-        if _policy_key(candidate.policy_name or candidate.engine_label) != normalized_current_policy:
+        if (
+            _policy_key(candidate.policy_name or candidate.engine_label)
+            != normalized_current_policy
+        ):
             continue
         current_by_workload.setdefault(candidate.workload_label, candidate)
 
@@ -7079,9 +7691,7 @@ def _current_vs_recommended(
     comparisons: list[AdvisorCurrentComparison] = []
     for workload_label in sorted(current_by_workload):
         workload_candidates = [
-            candidate
-            for candidate in candidates
-            if candidate.workload_label == workload_label
+            candidate for candidate in candidates if candidate.workload_label == workload_label
         ]
         if not workload_candidates:
             continue
@@ -7214,12 +7824,8 @@ def _candidate_diagnostics(
     work_conserving_admits = _float_value(
         candidate.config_metadata.get("scheduler_work_conserving_admit_count")
     )
-    reorder_count = _float_value(
-        candidate.config_metadata.get("scheduler_reorder_count")
-    )
-    bypass_count = _float_value(
-        candidate.config_metadata.get("scheduler_delay_bypass_count")
-    )
+    reorder_count = _float_value(candidate.config_metadata.get("scheduler_reorder_count"))
+    bypass_count = _float_value(candidate.config_metadata.get("scheduler_delay_bypass_count"))
     delay_ms = delay_ms or 0.0
     work_conserving_admits = work_conserving_admits or 0.0
     reorder_count = reorder_count or 0.0
@@ -7449,7 +8055,9 @@ def _comparison_rationale(
     if recommended.eligible:
         return "Best ranked eligible candidate for this workload under the active risk mode."
     risks = ", ".join(recommended.risk_flags) or "advisor risk flags"
-    return f"No eligible alternative led this workload; recommended candidate carries risk: {risks}."
+    return (
+        f"No eligible alternative led this workload; recommended candidate carries risk: {risks}."
+    )
 
 
 def _avoid_candidates(
@@ -7545,7 +8153,10 @@ def _candidate_warnings(candidate: AdvisorCandidate) -> list[str]:
         warnings.append("missing p95/p99 latency metric")
     if _energy_metric(candidate) is None:
         warnings.append("missing joules/token metric")
-    if candidate.metrics.get("thermal_debt_c_s") is None and candidate.metrics.get("max_temp_c") is None:
+    if (
+        candidate.metrics.get("thermal_debt_c_s") is None
+        and candidate.metrics.get("max_temp_c") is None
+    ):
         warnings.append("missing thermal debt/max temperature metric")
     if (
         candidate.metrics.get("water_ml_per_output_token") is None
@@ -7570,26 +8181,16 @@ def _load_telemetry_context(db_path: Path, run_id: str) -> dict[str, Any]:
         samples = fetch_gpu_samples(conn, run_id)
 
     gpu_names = sorted(
-        {
-            str(sample["gpu_name"])
-            for sample in samples
-            if sample.get("gpu_name") is not None
-        }
+        {str(sample["gpu_name"]) for sample in samples if sample.get("gpu_name") is not None}
     )
     max_temp_c = _max_sample(samples, "temperature_gpu_c")
     avg_power_w = _avg_sample(samples, "power_draw_w")
     max_power_w = _max_sample(samples, "power_draw_w")
-    throttle_samples = sum(
-        1 for sample in samples if bool(sample.get("throttle_active"))
-    )
+    throttle_samples = sum(1 for sample in samples if bool(sample.get("throttle_active")))
     energy_values = [
-        float(sample["energy_j"])
-        for sample in samples
-        if sample.get("energy_j") is not None
+        float(sample["energy_j"]) for sample in samples if sample.get("energy_j") is not None
     ]
-    energy_delta_j = (
-        max(energy_values) - min(energy_values) if len(energy_values) >= 2 else None
-    )
+    energy_delta_j = max(energy_values) - min(energy_values) if len(energy_values) >= 2 else None
     return {
         "run_id": run["run_id"],
         "run_name": run["run_name"],
@@ -7606,6 +8207,99 @@ def _load_telemetry_context(db_path: Path, run_id: str) -> dict[str, Any]:
 def _load_telemetry_samples(db_path: Path, run_id: str) -> list[dict[str, Any]]:
     with connect(db_path) as conn:
         return fetch_gpu_samples(conn, run_id)
+
+
+def _attach_agent_telemetry_artifacts(candidates: list[AdvisorCandidate]) -> None:
+    telemetry_sources: list[tuple[AdvisorCandidate, list[dict[str, Any]]]] = []
+    for candidate in candidates:
+        if candidate.source_type != "telemetry_artifact":
+            continue
+        raw_samples = candidate.hardware_metadata.get("_telemetry_samples")
+        if not isinstance(raw_samples, list):
+            continue
+        samples = [sample for sample in raw_samples if isinstance(sample, dict)]
+        if samples:
+            telemetry_sources.append((candidate, samples))
+    if not telemetry_sources:
+        return
+
+    for agent in candidates:
+        if agent.source_type != "agent_trace":
+            continue
+        if (agent.metrics.get("telemetry_window_sample_count") or 0.0) > 0.0:
+            continue
+        start_s = _float_value(agent.config_metadata.get("trace_start_s"))
+        end_s = _float_value(agent.config_metadata.get("trace_end_s"))
+        if start_s is None or end_s is None or end_s < start_s:
+            continue
+        start_ns = int(start_s * 1_000_000_000)
+        end_ns = int(end_s * 1_000_000_000)
+        matched_samples: list[dict[str, Any]] = []
+        matched_sources: list[dict[str, Any]] = []
+        for telemetry_candidate, samples in telemetry_sources:
+            window_samples = [
+                sample
+                for sample in samples
+                if _sample_in_window(sample, start_ns=start_ns, end_ns=end_ns)
+                and _telemetry_sample_matches_agent(agent, sample)
+            ]
+            if not window_samples:
+                continue
+            matched_samples.extend(window_samples)
+            matched_sources.append(
+                {
+                    "source": telemetry_candidate.source,
+                    "sample_count": len(window_samples),
+                    "adapter": telemetry_candidate.config_metadata.get("adapter"),
+                }
+            )
+        if not matched_samples:
+            continue
+        summary = _telemetry_window_summary(
+            matched_samples,
+            workflow_count=agent.metrics.get("workflow_count"),
+        )
+        agent.config_metadata["telemetry_artifact_context"] = {
+            "sources": matched_sources,
+            "sample_count": int(summary["telemetry_window_sample_count"] or 0),
+            "start_s": start_s,
+            "end_s": end_s,
+        }
+        agent.hardware_metadata["telemetry_artifact_window"] = summary
+        agent.metrics.update(summary)
+        if agent.metrics.get("max_temp_c") is None:
+            agent.metrics["max_temp_c"] = summary.get("telemetry_window_max_temp_c")
+        if agent.metrics.get("joules_per_task") is None:
+            agent.metrics["joules_per_task"] = summary.get("telemetry_window_joules_per_task")
+            agent.metrics["joules_per_request"] = agent.metrics.get("joules_per_task")
+        if agent.metrics.get("throttle_sample_count") is None:
+            agent.metrics["throttle_sample_count"] = summary.get(
+                "telemetry_window_throttle_sample_count"
+            )
+        if agent.metrics.get("throttle_thermal_sample_count") is None:
+            agent.metrics["throttle_thermal_sample_count"] = summary.get(
+                "telemetry_window_thermal_throttle_sample_count"
+            )
+        if agent.metrics.get("throttle_power_sample_count") is None:
+            agent.metrics["throttle_power_sample_count"] = summary.get(
+                "telemetry_window_power_throttle_sample_count"
+            )
+
+
+def _strip_runtime_telemetry_samples(candidates: list[AdvisorCandidate]) -> None:
+    for candidate in candidates:
+        candidate.hardware_metadata.pop("_telemetry_samples", None)
+
+
+def _telemetry_sample_matches_agent(
+    agent: AdvisorCandidate,
+    sample: dict[str, Any],
+) -> bool:
+    agent_pool = _metric_key(str(agent.config_metadata.get("gpu_pool") or ""))
+    sample_pool = _metric_key(str(sample.get("gpu_pool") or ""))
+    if not agent_pool or agent_pool == "unknown_pool" or not sample_pool:
+        return True
+    return agent_pool == sample_pool
 
 
 def _attach_agent_telemetry_windows(
@@ -7645,9 +8339,7 @@ def _attach_agent_telemetry_windows(
         if candidate.metrics.get("max_temp_c") is None:
             candidate.metrics["max_temp_c"] = summary.get("telemetry_window_max_temp_c")
         if candidate.metrics.get("joules_per_task") is None:
-            candidate.metrics["joules_per_task"] = summary.get(
-                "telemetry_window_joules_per_task"
-            )
+            candidate.metrics["joules_per_task"] = summary.get("telemetry_window_joules_per_task")
             candidate.metrics["joules_per_request"] = candidate.metrics.get("joules_per_task")
         if candidate.metrics.get("throttle_sample_count") is None:
             candidate.metrics["throttle_sample_count"] = summary.get(
@@ -7681,13 +8373,9 @@ def _telemetry_window_summary(
     workflow_count: float | None,
 ) -> dict[str, float | None]:
     energy_values = [
-        float(sample["energy_j"])
-        for sample in samples
-        if sample.get("energy_j") is not None
+        float(sample["energy_j"]) for sample in samples if sample.get("energy_j") is not None
     ]
-    energy_delta_j = (
-        max(energy_values) - min(energy_values) if len(energy_values) >= 2 else None
-    )
+    energy_delta_j = max(energy_values) - min(energy_values) if len(energy_values) >= 2 else None
     thermal_throttle_count = sum(
         1
         for sample in samples
@@ -7910,9 +8598,7 @@ def _write_markdown(out_dir: Path, summary: dict[str, Any]) -> None:
                     telemetry_samples=_format_optional(
                         metrics.get("telemetry_window_sample_count")
                     ),
-                    telemetry_max_temp=_format_optional(
-                        metrics.get("telemetry_window_max_temp_c")
-                    ),
+                    telemetry_max_temp=_format_optional(metrics.get("telemetry_window_max_temp_c")),
                     telemetry_avg_power=_format_optional(
                         metrics.get("telemetry_window_avg_power_w")
                     ),
@@ -8040,9 +8726,7 @@ def _write_markdown(out_dir: Path, summary: dict[str, Any]) -> None:
     for recommendation in recommendations:
         lines.append(
             "| {recommendation_type} | `{target}` | {suggested_action} | "
-            "{expected_delta} | {confidence:.3f} | {rationale} |".format(
-                **recommendation
-            )
+            "{expected_delta} | {confidence:.3f} | {rationale} |".format(**recommendation)
         )
 
     if current_comparisons:
@@ -8074,9 +8758,7 @@ def _write_markdown(out_dir: Path, summary: dict[str, Any]) -> None:
                     goodput_delta=_format_pct(comparison["goodput_delta_pct"]),
                     latency_delta=_format_pct(comparison["latency_delta_pct"]),
                     energy_delta=_format_pct(comparison["energy_delta_pct"]),
-                    thermal_debt_delta=_format_pct(
-                        comparison["thermal_debt_delta_pct"]
-                    ),
+                    thermal_debt_delta=_format_pct(comparison["thermal_debt_delta_pct"]),
                     rationale=comparison["rationale"],
                 )
             )
@@ -8100,16 +8782,9 @@ def _write_markdown(out_dir: Path, summary: dict[str, Any]) -> None:
                     category=diagnostic.get("category", "unknown"),
                     policy=diagnostic.get("policy", "unknown"),
                     reference=diagnostic.get("reference_policy", "unknown"),
-                    goodput_delta=_format_pct(
-                        diagnostic.get("goodput_delta_pct")
-                    ),
-                    debt_delta=_format_rate(
-                        diagnostic.get("thermal_debt_delta_c_s")
-                    ),
-                    delay_ms=float(
-                        _float_value(diagnostic.get("scheduler_delay_ms_slept"))
-                        or 0.0
-                    ),
+                    goodput_delta=_format_pct(diagnostic.get("goodput_delta_pct")),
+                    debt_delta=_format_rate(diagnostic.get("thermal_debt_delta_c_s")),
+                    delay_ms=float(_float_value(diagnostic.get("scheduler_delay_ms_slept")) or 0.0),
                     observation=diagnostic.get("observation", ""),
                     action=diagnostic.get("suggested_action", ""),
                 )
@@ -8224,13 +8899,11 @@ def _flat_metrics(row: dict[str, Any]) -> dict[str, float | None]:
     metrics = {key: _float_value(row.get(key)) for key in _METRIC_KEYS}
     if metrics.get("useful_tokens_per_sec") is None:
         metrics["useful_tokens_per_sec"] = _float_value(
-            row.get("goodput_output_tokens_per_sec")
-            or row.get("completed_output_tokens_per_sec")
+            row.get("goodput_output_tokens_per_sec") or row.get("completed_output_tokens_per_sec")
         )
     if metrics.get("joules_per_request") is None:
         metrics["joules_per_request"] = _float_value(
-            row.get("joules_per_good_request")
-            or row.get("joules_per_completed_request")
+            row.get("joules_per_good_request") or row.get("joules_per_completed_request")
         )
     if metrics.get("success_rate") is None:
         request_count = metrics.get("request_count")
@@ -8342,7 +9015,9 @@ def _water_component(
     high = candidate.metrics.get("good_output_tokens_per_liter")
     if high is not None:
         return _normalize_high(high, group_metrics["water_high"])
-    return _normalize_low(candidate.metrics.get("water_ml_per_output_token"), group_metrics["water_low"])
+    return _normalize_low(
+        candidate.metrics.get("water_ml_per_output_token"), group_metrics["water_low"]
+    )
 
 
 def _normalize_high(value: float | None, values: list[float | None]) -> float:
@@ -8503,20 +9178,12 @@ def _safe_rate(count: float | None, duration_sec: float | None) -> float | None:
 
 
 def _max_sample(samples: list[dict[str, Any]], key: str) -> float | None:
-    values = [
-        float(sample[key])
-        for sample in samples
-        if sample.get(key) is not None
-    ]
+    values = [float(sample[key]) for sample in samples if sample.get(key) is not None]
     return max(values) if values else None
 
 
 def _avg_sample(samples: list[dict[str, Any]], key: str) -> float | None:
-    values = [
-        float(sample[key])
-        for sample in samples
-        if sample.get(key) is not None
-    ]
+    values = [float(sample[key]) for sample in samples if sample.get(key) is not None]
     return sum(values) / len(values) if values else None
 
 
