@@ -1715,6 +1715,128 @@ def test_advisor_serving_request_trace_adds_cache_context(
     )
 
 
+def test_advisor_vllm_request_dump_normalizes_native_aliases(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "vllm_request_dump.json"
+    source.write_text(
+        json.dumps(
+            {
+                "request_logs": [
+                    {
+                        "id": "vllm-req-1",
+                        "backend": "vllm-openai",
+                        "model_name": "unit-vllm",
+                        "worker_id": "worker-a",
+                        "arrival_time": 0.0,
+                        "finished_time": 1.0,
+                        "time_to_first_token_ms": 40,
+                        "inter_token_latency_ms": 10,
+                        "num_prompt_tokens": 100,
+                        "num_generated_tokens": 50,
+                        "prefix_cache_hit": True,
+                    },
+                    {
+                        "request_id": "vllm-req-2",
+                        "backend": "vllm-openai",
+                        "model": "unit-vllm",
+                        "worker_id": "worker-a",
+                        "start_time": 1.0,
+                        "completed_at": 3.0,
+                        "first_token_latency_ms": 80,
+                        "time_per_output_token_ms": 20,
+                        "input_tokens": 200,
+                        "completion_tokens": 100,
+                        "prefix_cache_miss": True,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    serving_candidate = next(
+        candidate
+        for candidate in summary["candidates"]
+        if candidate["source_type"] == "serving_request_trace"
+    )
+    assert serving_candidate["engine_label"] == "vllm-openai / unit-vllm / worker-a"
+    assert serving_candidate["config_metadata"]["engine"] == "vllm-openai"
+    assert serving_candidate["config_metadata"]["model_id"] == "unit-vllm"
+    assert serving_candidate["config_metadata"]["gpu_pool"] == "worker-a"
+    assert serving_candidate["metrics"]["request_count"] == 2.0
+    assert serving_candidate["metrics"]["p95_latency_ms"] == 1950.0
+    assert serving_candidate["metrics"]["p95_ttft_ms"] == 78.0
+    assert serving_candidate["metrics"]["p95_tpot_ms"] == 19.5
+    assert serving_candidate["metrics"]["useful_tokens_per_sec"] == 50.0
+    assert serving_candidate["metrics"]["cache_hit_ratio"] == 0.5
+    assert serving_candidate["config_metadata"]["prompt_tokens"] == 300.0
+    assert serving_candidate["config_metadata"]["output_tokens"] == 150.0
+
+
+def test_advisor_sglang_request_dump_normalizes_native_aliases(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "sglang_request_dump.json"
+    source.write_text(
+        json.dumps(
+            {
+                "records": [
+                    {
+                        "id": "sg-req-1",
+                        "server": "sglang",
+                        "model_id": "unit-sglang",
+                        "instance_id": "sg-worker-0",
+                        "started_at": "2026-06-17T00:00:00Z",
+                        "completed_at": "2026-06-17T00:00:02Z",
+                        "ttft_ms": 70,
+                        "tpot_ms": 14,
+                        "prompt_tokens": 256,
+                        "output_tokens": 40,
+                        "cache_hit": True,
+                    },
+                    {
+                        "id": "sg-req-2",
+                        "server": "sglang",
+                        "model_id": "unit-sglang",
+                        "instance_id": "sg-worker-0",
+                        "started_at": "2026-06-17T00:00:02Z",
+                        "completed_at": "2026-06-17T00:00:06Z",
+                        "ttft_ms": 110,
+                        "tpot_ms": 22,
+                        "input_tokens": 512,
+                        "num_generated_tokens": 80,
+                        "cache_miss": True,
+                    },
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    serving_candidate = next(
+        candidate
+        for candidate in summary["candidates"]
+        if candidate["source_type"] == "serving_request_trace"
+    )
+    assert serving_candidate["engine_label"] == "sglang / unit-sglang / sg-worker-0"
+    assert serving_candidate["config_metadata"]["engine"] == "sglang"
+    assert serving_candidate["config_metadata"]["model_id"] == "unit-sglang"
+    assert serving_candidate["config_metadata"]["gpu_pool"] == "sg-worker-0"
+    assert serving_candidate["metrics"]["request_count"] == 2.0
+    assert serving_candidate["metrics"]["p95_latency_ms"] == 3900.0
+    assert serving_candidate["metrics"]["p95_ttft_ms"] == 108.0
+    assert serving_candidate["metrics"]["p95_tpot_ms"] == 21.6
+    assert serving_candidate["metrics"]["useful_tokens_per_sec"] == 20.0
+    assert serving_candidate["metrics"]["cache_hit_ratio"] == 0.5
+    assert serving_candidate["config_metadata"]["prompt_tokens"] == 768.0
+    assert serving_candidate["config_metadata"]["output_tokens"] == 120.0
+
+
 def test_advisor_attaches_agent_telemetry_windows(tmp_path: Path) -> None:
     source = tmp_path / "agent_trace.jsonl"
     source.write_text(
@@ -2513,6 +2635,77 @@ def test_advisor_import_check_cli_writes_design_partner_bundle(tmp_path: Path) -
     assert validation_statuses["agent_gpu_telemetry_window_present"] == "pass"
     assert (out_dir / "advisor_report" / "advisor_summary.md").exists()
     assert (out_dir / "advisor_report" / "suitability_matrix.csv").exists()
+
+
+def test_advisor_import_check_recognizes_native_request_dump_files(
+    tmp_path: Path,
+) -> None:
+    source_dir = tmp_path / "partner_source"
+    source_dir.mkdir()
+    (source_dir / "agent_trace.jsonl").write_text(
+        json.dumps(
+            {
+                "workflow_id": "wf-native",
+                "session_id": "sess-native",
+                "span_kind": "llm",
+                "workflow_family": "research-agent",
+                "engine": "sglang",
+                "model": "unit-sglang",
+                "gpu_pool": "sg-worker-0",
+                "start_time": "2026-06-17T00:00:00Z",
+                "end_time": "2026-06-17T00:00:04Z",
+                "prompt_tokens": 512,
+                "output_tokens": 96,
+                "prefix_hash": "native-prefix",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (source_dir / "sglang_request_dump.json").write_text(
+        json.dumps(
+            {
+                "records": [
+                    {
+                        "id": "native-req",
+                        "server": "sglang",
+                        "model_id": "unit-sglang",
+                        "instance_id": "sg-worker-0",
+                        "started_at": "2026-06-17T00:00:00Z",
+                        "completed_at": "2026-06-17T00:00:04Z",
+                        "time_to_first_token_ms": 90,
+                        "time_per_output_token_ms": 18,
+                        "input_tokens": 512,
+                        "num_generated_tokens": 96,
+                        "cache_hit": True,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "import_bundle"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "advisor",
+            "import-check",
+            "--source",
+            str(source_dir),
+            "--out",
+            str(out_dir),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Serving context rows" in result.output
+    bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
+    assert bundle["advisor"]["source_type_counts"]["agent_trace"] == 1
+    assert bundle["advisor"]["source_type_counts"]["serving_request_trace"] == 1
+    validation_statuses = {check["name"]: check["status"] for check in bundle["validation_checks"]}
+    assert validation_statuses["serving_context_rows_present"] == "pass"
+    assert validation_statuses["agent_serving_join_present"] == "pass"
+    assert validation_statuses["serving_cache_evidence_present"] == "pass"
 
 
 def test_advisor_import_check_strict_readiness_allows_missing_cache_events(

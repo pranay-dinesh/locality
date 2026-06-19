@@ -1166,7 +1166,10 @@ def _load_source(source: Path) -> tuple[list[AdvisorCandidate], list[str]]:
             cache_events,
             input_format="json",
         ), []
-    serving_events = _serving_request_events_from_payload(payload)
+    serving_events = _serving_request_events_from_payload(
+        payload,
+        include_generic_lists=_looks_like_serving_request_source(source),
+    )
     if serving_events is not None:
         return _serving_request_candidates_from_events(
             source,
@@ -1765,12 +1768,17 @@ def _looks_like_gpu_telemetry_prometheus_samples(
     )
 
 
-def _serving_request_events_from_payload(payload: dict[str, Any]) -> list[Any] | None:
-    for key in [
+def _serving_request_events_from_payload(
+    payload: dict[str, Any],
+    *,
+    include_generic_lists: bool,
+) -> list[Any] | None:
+    keys = [
         "serving_requests",
         "request_trace",
         "request_metrics",
         "engine_requests",
+        "request_logs",
         "vllm_requests",
         "vllm_request_dump",
         "sglang_requests",
@@ -1778,7 +1786,10 @@ def _serving_request_events_from_payload(payload: dict[str, Any]) -> list[Any] |
         "request_dump",
         "request_log",
         "benchmark_requests",
-    ]:
+    ]
+    if include_generic_lists:
+        keys.extend(["requests", "request_logs", "traces", "events", "records"])
+    for key in keys:
         value = payload.get(key)
         if isinstance(value, list):
             return value
@@ -2745,6 +2756,8 @@ def _normalize_serving_request_event(
                 "start",
                 "arrival_time",
                 "arrived_at",
+                "started_at",
+                "started_time",
                 "created_at",
                 "queued_at",
                 "request_start_time",
@@ -2762,19 +2775,46 @@ def _normalize_serving_request_event(
                 "finished_at",
                 "finished_time",
                 "completed_at",
+                "ended_at",
+                "ended_time",
                 "request_end_time",
                 "decode_end_time",
             ],
         )
     )
-    duration_ms = _agent_duration_ms(flat, start_s=start_s, end_s=end_s)
+    duration_ms = _first_flat_exact_metric(
+        flat,
+        [
+            "duration_ms",
+            "e2e_latency_ms",
+            "request_latency_ms",
+            "latency_ms",
+            "total_latency_ms",
+            "elapsed_time_ms",
+        ],
+    )
+    if duration_ms is None:
+        duration_ms = _seconds_to_ms(
+            _first_flat_exact_metric(
+                flat,
+                [
+                    "duration_s",
+                    "e2e_latency_s",
+                    "request_latency_s",
+                    "latency_s",
+                    "total_latency_s",
+                    "elapsed_time_s",
+                ],
+            )
+        )
+    if duration_ms is None and start_s is not None and end_s is not None and end_s >= start_s:
+        duration_ms = (end_s - start_s) * 1000.0
     if duration_ms is None:
         duration_ms = _first_flat_metric(
             flat,
             [
                 "e2e_latency_ms",
                 "request_latency_ms",
-                "latency_ms",
                 "total_latency_ms",
                 "elapsed_time_ms",
             ],
@@ -2786,7 +2826,6 @@ def _normalize_serving_request_event(
                 [
                     "e2e_latency_s",
                     "request_latency_s",
-                    "latency_s",
                     "total_latency_s",
                     "elapsed_time_s",
                 ],
@@ -2873,6 +2912,7 @@ def _normalize_serving_request_event(
                 "output_tokens",
                 "completion_tokens",
                 "generated_tokens",
+                "num_generated_tokens",
                 "num_output_tokens",
                 "output_len",
                 "completion_len",
@@ -2925,9 +2965,14 @@ def _serving_request_cache_counts(flat: dict[str, Any]) -> tuple[float, float]:
     hits = _first_flat_metric(
         flat,
         [
+            "prefix_cache_hit",
             "prefix_cache_hits",
+            "prefix_cache_hit_count",
             "prefix_cache_num_hits",
+            "cache_hit",
+            "cache_hit_count",
             "cache_hits",
+            "kv_cache_hit",
             "kv_cache_hits",
             "kv_cache_hit_count",
         ],
@@ -2935,19 +2980,45 @@ def _serving_request_cache_counts(flat: dict[str, Any]) -> tuple[float, float]:
     misses = _first_flat_metric(
         flat,
         [
+            "prefix_cache_miss",
             "prefix_cache_misses",
+            "prefix_cache_miss_count",
             "prefix_cache_num_misses",
+            "cache_miss",
+            "cache_miss_count",
             "cache_misses",
+            "kv_cache_miss",
             "kv_cache_misses",
             "kv_cache_miss_count",
         ],
     )
-    cache_hit_value = _first_flat_value(
+    hit_flag = _first_flat_bool(
         flat,
-        ["prefix_cache_hit", "cache_hit", "kv_cache_hit", "used_prefix_cache"],
+        [
+            "prefix_cache_hit",
+            "cache_hit",
+            "kv_cache_hit",
+            "used_prefix_cache",
+        ],
     )
-    if hits is None and misses is None and isinstance(cache_hit_value, bool):
-        return (1.0, 0.0) if cache_hit_value else (0.0, 1.0)
+    miss_flag = _first_flat_bool(
+        flat,
+        [
+            "prefix_cache_miss",
+            "cache_miss",
+            "kv_cache_miss",
+        ],
+    )
+    if hits is None:
+        if hit_flag is True or miss_flag is False:
+            hits = 1.0
+        elif miss_flag is True:
+            hits = 0.0
+    if misses is None:
+        if miss_flag is True or hit_flag is False:
+            misses = 1.0
+        elif hit_flag is True:
+            misses = 0.0
     return hits or 0.0, misses or 0.0
 
 
@@ -6573,6 +6644,15 @@ def _engine_label_from_payload(
     if "sglang" in source_key or "sglang" in payload_text:
         return "sglang"
     return "live-engine"
+
+
+def _first_flat_exact_metric(flat: dict[str, Any], keys: list[str]) -> float | None:
+    for key in keys:
+        value = flat.get(_metric_key(key))
+        number = _float_value(value)
+        if number is not None:
+            return number
+    return None
 
 
 def _first_flat_metric(flat: dict[str, Any], keys: list[str]) -> float | None:

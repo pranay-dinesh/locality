@@ -12,7 +12,7 @@ partner_source/
   design_partner_manifest.json      # optional, use the example template
   agent_trace.jsonl
   cache_events.jsonl                # optional but valuable
-  serving_requests.jsonl
+  serving_requests.jsonl            # or a vLLM/SGLang request dump
   vllm_benchmark.json or sglang_benchmark.json
   telemetry.sqlite                  # optional
   dcgm_telemetry.csv                # optional alternative to telemetry.sqlite
@@ -79,8 +79,26 @@ OpenTelemetry/OpenInference-style nested `attributes` are also accepted. See
 
 ## Strongly Recommended: Serving Requests
 
-Use `serving_requests.jsonl` for request-level serving events. These are what
-make the advisor explain TTFT, TPOT, cache behavior, and request-level overlap.
+Use `serving_requests.jsonl` for normalized request-level serving events, or
+include a native-ish vLLM/SGLang dump. These request records are what make the
+advisor explain TTFT, TPOT, cache behavior, throughput, and request-level
+overlap.
+
+Accepted request dump filenames include:
+
+```text
+vllm_requests.jsonl / vllm_requests.json
+vllm_request_dump.jsonl / vllm_request_dump.json
+sglang_requests.jsonl / sglang_requests.json
+sglang_request_dump.jsonl / sglang_request_dump.json
+request_trace.jsonl / request_trace.json
+request_dump.jsonl / request_dump.json
+serving_requests.jsonl / serving_requests.json
+```
+
+For `.json` files, GPUalpha accepts a top-level array or an object with a list
+under keys such as `requests`, `request_logs`, `traces`, `events`, or
+`records`.
 
 Useful fields:
 
@@ -102,8 +120,16 @@ Useful fields:
 ```
 
 Accepted cache fields include `prefix_cache_hit`, `prefix_cache_hits`,
-`prefix_cache_misses`, `cache_hits`, `cache_misses`, `kv_cache_hits`, and
-`kv_cache_misses`.
+`prefix_cache_miss`, `prefix_cache_misses`, `cache_hit`, `cache_miss`,
+`cache_hits`, `cache_misses`, `kv_cache_hits`, and `kv_cache_misses`.
+
+Common vLLM/SGLang aliases are accepted too: `id` for `request_id`,
+`num_prompt_tokens` or `input_tokens` for prompt tokens, `completion_tokens` or
+`num_generated_tokens` for output tokens, `arrival_time`/`started_at` and
+`finished_time`/`completed_at` for request windows, `first_token_latency_ms` for
+TTFT, `inter_token_latency_ms` for TPOT, `backend`/`server` for engine, and
+`worker_id`/`instance_id` for the GPU or worker label. Do not include raw
+prompts or completions.
 
 ## Optional But Valuable: Cache Events
 

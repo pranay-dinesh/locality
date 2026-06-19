@@ -21,7 +21,7 @@ production autopilot. Today it is an offline advisor.
 - Agent trace parsing from JSONL/JSON, including nested
   OpenTelemetry/OpenInference-style attributes.
 - Request-level serving trace parsing for TTFT, TPOT, latency, throughput, and
-  cache hit/miss context.
+  cache hit/miss context, including native-ish vLLM/SGLang request dumps.
 - Cache/session event parsing for session binds, artifact matches, evictions,
   restores, transfers, restore latency, and residency movement.
 - GPU telemetry collection into SQLite from mock and NVIDIA providers.
@@ -94,7 +94,7 @@ Minimum useful packet:
 ```text
 source-directory/
   agent_trace.jsonl
-  serving_requests.jsonl
+  serving_requests.jsonl or vllm_request_dump.json / sglang_request_dump.jsonl
   cache_events.jsonl
   dcgm_telemetry.csv or dcgm_metrics.prom   # optional GPU telemetry artifact
 ```
@@ -174,11 +174,10 @@ runs/                        Generated SQLite runs, ignored except .gitkeep
 
 The immediate plan is:
 
-1. Add native adapters for real vLLM/SGLang request exports.
-2. Add native Langfuse/Phoenix/OpenTelemetry import paths.
-3. Broaden DCGM/NVML/Prometheus telemetry artifact coverage against real exports.
-4. Run a real agent workload through the advisor.
-5. Use that evidence to decide whether the product wedge is strong enough.
+1. Add native Langfuse/Phoenix/OpenTelemetry import paths.
+2. Broaden DCGM/NVML/Prometheus telemetry artifact coverage against real exports.
+3. Run a real agent workload through the advisor.
+4. Use that evidence to decide whether the product wedge is strong enough.
 
 The useful product artifact is a claim-safe suitability matrix for an agent
 workflow family: task p95, cache/session locality, energy per task, thermal debt

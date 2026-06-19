@@ -1,0 +1,30 @@
+{
+  "request_logs": [
+    {
+      "id": "vllm-safe-req-001",
+      "backend": "vllm",
+      "model_name": "example-7b",
+      "worker_id": "pool-a-worker-0",
+      "arrival_time": "2026-06-17T00:00:00Z",
+      "finished_time": "2026-06-17T00:00:01.800Z",
+      "time_to_first_token_ms": 84,
+      "inter_token_latency_ms": 18,
+      "num_prompt_tokens": 1536,
+      "num_generated_tokens": 96,
+      "prefix_cache_hit": true
+    },
+    {
+      "id": "vllm-safe-req-002",
+      "backend": "vllm",
+      "model_name": "example-7b",
+      "worker_id": "pool-a-worker-0",
+      "arrival_time": "2026-06-17T00:00:02Z",
+      "finished_time": "2026-06-17T00:00:04.600Z",
+      "time_to_first_token_ms": 112,
+      "inter_token_latency_ms": 22,
+      "num_prompt_tokens": 2048,
+      "num_generated_tokens": 128,
+      "prefix_cache_miss": true
+    }
+  ]
+}

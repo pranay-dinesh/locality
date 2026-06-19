@@ -147,19 +147,34 @@ duration.
 
 Request-level serving traces are supported as read-only context artifacts when
 the source is named `serving_requests.jsonl`, `serving_requests.json`,
-`vllm_requests.jsonl`, `sglang_requests.jsonl`, `vllm_request_dump.jsonl`,
-`sglang_request_dump.jsonl`, `request_trace.jsonl`, `request_dump.jsonl`, or
-`request_log.jsonl`. Each event can include:
+`vllm_requests.jsonl`, `vllm_requests.json`, `vllm_request_dump.jsonl`,
+`vllm_request_dump.json`, `sglang_requests.jsonl`, `sglang_requests.json`,
+`sglang_request_dump.jsonl`, `sglang_request_dump.json`,
+`request_trace.jsonl`, `request_trace.json`, `request_dump.jsonl`,
+`request_dump.json`, `request_log.jsonl`, or `request_log.json`.
 
-- `request_id`
-- `engine`, `backend`, or `gen_ai.system`
-- `model_id`, `model`, or `gen_ai.request.model`
-- `gpu_pool`, `instance_id`, or `node_id`
-- `start_time`, `end_time`, or duration fields
-- `ttft_ms` / `time_to_first_token_ms`
-- `tpot_ms` / `time_per_output_token_ms`
-- `prompt_tokens`, `output_tokens`
-- `prefix_cache_hit`, `prefix_cache_hits`, `prefix_cache_misses`
+Request dumps can be newline-delimited JSON objects, JSON arrays, or JSON
+objects containing request lists under `serving_requests`, `requests`,
+`request_logs`, `request_trace`, `traces`, `events`, `records`,
+`vllm_requests`, `vllm_request_dump`, `sglang_requests`,
+`sglang_request_dump`, `request_dump`, `request_log`, or
+`benchmark_requests`. Each request event can include:
+
+- `request_id` or `id`
+- `engine`, `backend`, `server`, `runtime`, or `gen_ai.system`
+- `model`, `model_id`, `model_name`, `served_model`, or
+  `gen_ai.request.model`
+- `gpu_pool`, `worker_id`, `instance_id`, `node_id`, `replica`, or `pod`
+- `arrival_time`, `start_time`, `started_at`, `finished_time`, `end_time`,
+  `completed_at`, or exact duration/latency fields
+- `ttft_ms`, `time_to_first_token_ms`, or `first_token_latency_ms`
+- `tpot_ms`, `inter_token_latency_ms`, or `time_per_output_token_ms`
+- `latency_ms`, `e2e_latency_ms`, `request_latency_ms`, or `duration_ms`
+- `prompt_tokens`, `num_prompt_tokens`, or `input_tokens`
+- `output_tokens`, `completion_tokens`, `generated_tokens`, or
+  `num_generated_tokens`
+- `prefix_cache_hit`, `prefix_cache_hits`, `prefix_cache_miss`,
+  `prefix_cache_misses`, `cache_hit`, or `cache_miss`
 - optional `energy_j` and `thermal_debt_c_s`
 
 These request traces become `serving_request_trace` rows and are also preferred
@@ -167,8 +182,14 @@ as serving context for matching agent rows when their engine/model/GPU-pool
 labels and time windows overlap.
 
 Common native-ish aliases such as `arrival_time`, `finished_at`,
-`num_prompt_tokens`, `generated_tokens`, `served_model`, `worker_id`, and
+`started_at`, `num_prompt_tokens`, `num_generated_tokens`, `served_model`,
+`worker_id`, `instance_id`, `cache_hit`, `cache_miss`, and
 `used_prefix_cache` are accepted.
+
+Small safe examples live at:
+
+- `data/agent_trace_examples/vllm_request_dump.json`
+- `data/agent_trace_examples/sglang_request_dump.jsonl`
 
 Cache/session event traces are supported when the source is named
 `cache_events.jsonl` or `cache_events.json`. JSON objects may also provide a
