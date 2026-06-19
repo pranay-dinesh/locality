@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+import json
+from pathlib import Path
+from types import ModuleType
+
+
+def _load_probe_module() -> ModuleType:
+    repo_root = Path(__file__).resolve().parents[1]
+    module_path = repo_root / "scripts" / "run_agent_packet_probe.py"
+    spec = importlib.util.spec_from_file_location("run_agent_packet_probe", module_path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+probe = _load_probe_module()
+
+
+def test_compute_stream_metrics_uses_ttft_and_inter_token_gap() -> None:
+    metrics = probe.compute_stream_metrics(
+        start_perf=10.0,
+        first_token_perf=10.25,
+        end_perf=11.25,
+        output_tokens=6,
+    )
+
+    assert metrics.latency_ms == 1250.0
+    assert metrics.ttft_ms == 250.0
+    assert metrics.tpot_ms == 200.0
+
+
+def test_compute_stream_metrics_leaves_ttft_absent_without_streamed_token() -> None:
+    metrics = probe.compute_stream_metrics(
+        start_perf=10.0,
+        first_token_perf=None,
+        end_perf=11.0,
+        output_tokens=6,
+    )
+
+    assert metrics.latency_ms == 1000.0
+    assert metrics.ttft_ms is None
+    assert metrics.tpot_ms is None
+
+
+def test_engine_request_rows_do_not_store_prompt_or_completion_text() -> None:
+    result = probe.CallResult(
+        request_id="req-0001",
+        response_id="chatcmpl-unit",
+        step_id="scope",
+        start_time="2026-06-19T00:00:00.000Z",
+        end_time="2026-06-19T00:00:01.000Z",
+        latency_ms=1000.0,
+        ttft_ms=100.0,
+        tpot_ms=30.0,
+        prompt_tokens=32,
+        output_tokens=16,
+        prompt_tokens_estimated=False,
+        output_tokens_estimated=False,
+        output_chars=64,
+        stream_chunk_count=16,
+        finish_reason="stop",
+        repeated_prefix_observed=True,
+    )
+
+    row = probe.build_engine_request_row(
+        result,
+        engine="vllm",
+        model="unit-model",
+        gpu_pool="pool-a",
+        worker_id="worker-a",
+        workflow_family="agent-packet-probe",
+        prefix_hash="prefix-unit",
+        payload_metadata={
+            "message_count": 3,
+            "message_roles": ["system", "system", "user"],
+            "stored_prompt_text": False,
+        },
+    )
+
+    serialized = json.dumps(row).lower()
+    assert "messages" not in serialized
+    assert "return two short checks" not in serialized
+    assert row["stored_prompt_text"] is False
+    assert row["stored_completion_text"] is False
+    assert row["num_prompt_tokens"] == 32
+    assert row["num_generated_tokens"] == 16
+    assert row["prefix_cache_hit"] is True
+
+
+def test_validation_command_matches_import_check_contract() -> None:
+    command = probe.validation_command(Path("runs") / "agent_packet_probe_20260619T000000Z")
+
+    assert command == (
+        ".venv\\Scripts\\tcs.exe advisor import-check "
+        "--source runs\\agent_packet_probe_20260619T000000Z "
+        "--strict-readiness "
+        "--out reports\\agent_packet_probe_20260619T000000Z_import"
+    )

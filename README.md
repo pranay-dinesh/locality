@@ -88,6 +88,7 @@ For design-partner or external data, start with:
 
 - `docs/design_partner_import_guide.md`
 - `docs/agent_trace_advisor_source.md`
+- `docs/real_packet_probe.md`
 
 Minimum useful packet:
 
@@ -121,6 +122,18 @@ powershell -ExecutionPolicy Bypass -File scripts/validate_design_partner_import.
 ```
 
 Use `--strict-readiness` once a packet is meant to be evaluated seriously.
+
+To create a first real local packet from an OpenAI-compatible server, start
+vLLM and run the packet probe:
+
+```powershell
+vllm serve Qwen/Qwen2.5-1.5B-Instruct --host 0.0.0.0 --port 8000 --generation-config vllm --enable-prefix-caching
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py
+```
+
+The probe writes `agent_trace.jsonl` plus a vLLM or SGLang request dump under
+`runs/agent_packet_probe_<timestamp>/` and prints the matching
+`advisor import-check --strict-readiness` command.
 
 ## Local Telemetry Smoke Test
 

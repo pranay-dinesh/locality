@@ -302,6 +302,29 @@ Wrapper with strict readiness:
 powershell -ExecutionPolicy Bypass -File scripts/validate_design_partner_import.ps1 -Source data/agent_trace_examples/joined_context -TelemetryDb runs/agent_trace_joined_context_telemetry.sqlite -StrictReadiness
 ```
 
+## Capture A Local OpenAI-Compatible Packet
+
+For a real local vLLM/SGLang validation packet, use
+`scripts/run_agent_packet_probe.py`. The full walkthrough lives in
+`docs/real_packet_probe.md`.
+
+Start vLLM:
+
+```powershell
+vllm serve Qwen/Qwen2.5-1.5B-Instruct --host 0.0.0.0 --port 8000 --generation-config vllm --enable-prefix-caching
+```
+
+Run the probe:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py
+```
+
+It writes `agent_trace.jsonl` and a native-ish `vllm_request_dump.json` under
+`runs/agent_packet_probe_<timestamp>/`, then prints the exact strict import
+check command for that packet. Use `--engine sglang --base-url
+http://127.0.0.1:30000/v1` for SGLang.
+
 Primary outputs:
 
 - `reports/design_partner_import/advisor_report/advisor_summary.md`

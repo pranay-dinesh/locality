@@ -1,0 +1,97 @@
+# Real Packet Probe
+
+Use `scripts/run_agent_packet_probe.py` to create the next practical external
+validation packet from a local OpenAI-compatible vLLM or SGLang server.
+
+The probe is read-only. It sends a tiny synthetic agent workflow to the serving
+endpoint, streams responses, measures request timing, and writes sanitized
+GPUalpha import artifacts. It does not store raw prompts, completions, tool
+outputs, customer data, secrets, routing decisions, Kubernetes state, or power
+control actions.
+
+## Start vLLM
+
+```powershell
+vllm serve Qwen/Qwen2.5-1.5B-Instruct --host 0.0.0.0 --port 8000 --generation-config vllm --enable-prefix-caching
+```
+
+The probe defaults to `http://127.0.0.1:8000/v1` and model
+`Qwen/Qwen2.5-1.5B-Instruct`.
+
+## Run The Probe
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py
+```
+
+The default output directory is:
+
+```text
+runs/agent_packet_probe_<timestamp>/
+```
+
+For SGLang:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine sglang --base-url http://127.0.0.1:30000/v1
+```
+
+To capture local NVIDIA telemetry at the same time:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --capture-nvidia-smi
+```
+
+If `nvidia-smi` is not installed or not on `PATH`, the probe continues and
+prints a warning.
+
+## What It Writes
+
+For vLLM:
+
+```text
+runs/agent_packet_probe_<timestamp>/
+  agent_trace.jsonl
+  vllm_request_dump.json
+  nvidia_smi.csv                 # only with --capture-nvidia-smi
+```
+
+For SGLang:
+
+```text
+runs/agent_packet_probe_<timestamp>/
+  agent_trace.jsonl
+  sglang_request_dump.jsonl
+  nvidia_smi.csv                 # only with --capture-nvidia-smi
+```
+
+The workflow makes six streamed LLM calls with the same static system/developer
+context and two simulated tool waits. Request rows include start/end timestamps,
+TTFT, rough TPOT, latency, token counts from streaming usage when available,
+and estimates otherwise.
+
+The script does not write `cache_events.jsonl` by default. The OpenAI-compatible
+streaming API shows that the same prefix was sent repeatedly, but it does not
+prove server-side KV artifact hits, restores, transfers, residency, or evictions.
+The request dump therefore labels cache evidence as
+`repeated_static_context_observed`; treat it as an input-shape signal, not a
+verified engine cache trace.
+
+## Validate The Packet
+
+At the end of a successful run, the script prints the exact command:
+
+```powershell
+.venv\Scripts\tcs.exe advisor import-check --source runs\agent_packet_probe_<timestamp> --strict-readiness --out reports\agent_packet_probe_<timestamp>_import
+```
+
+Run that command from the repo root. Start with:
+
+```text
+reports/agent_packet_probe_<timestamp>_import/evidence_bundle.md
+reports/agent_packet_probe_<timestamp>_import/advisor_report/advisor_summary.md
+reports/agent_packet_probe_<timestamp>_import/advisor_report/suitability_matrix.csv
+```
+
+Warnings about missing GPU telemetry are expected unless
+`--capture-nvidia-smi` produced timed samples that overlap the agent workflow.
