@@ -1,7 +1,8 @@
 # Real Packet Probe
 
 Use `scripts/run_agent_packet_probe.py` to create the next practical external
-validation packet from a local OpenAI-compatible vLLM or SGLang server.
+validation packet from a local OpenAI-compatible vLLM, SGLang, or Ollama
+server.
 
 The probe is read-only. It sends a tiny synthetic agent workflow to the serving
 endpoint, streams responses, measures request timing, and writes sanitized
@@ -36,6 +37,13 @@ For SGLang:
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine sglang --base-url http://127.0.0.1:30000/v1
 ```
 
+For Ollama on Windows:
+
+```powershell
+ollama pull qwen2.5-coder:1.5b
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
+```
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell
@@ -62,6 +70,15 @@ For SGLang:
 runs/agent_packet_probe_<timestamp>/
   agent_trace.jsonl
   sglang_request_dump.jsonl
+  nvidia_smi.csv                 # only with --capture-nvidia-smi
+```
+
+For Ollama or another generic OpenAI-compatible server:
+
+```text
+runs/agent_packet_probe_<timestamp>/
+  agent_trace.jsonl
+  request_dump.jsonl
   nvidia_smi.csv                 # only with --capture-nvidia-smi
 ```
 

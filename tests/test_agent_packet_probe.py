@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import importlib.util
-import sys
 import json
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -91,6 +91,65 @@ def test_engine_request_rows_do_not_store_prompt_or_completion_text() -> None:
     assert row["num_prompt_tokens"] == 32
     assert row["num_generated_tokens"] == 16
     assert row["prefix_cache_hit"] is True
+
+
+def test_generic_openai_compatible_row_uses_importable_aliases() -> None:
+    result = probe.CallResult(
+        request_id="req-0002",
+        response_id="chatcmpl-unit",
+        step_id="readiness",
+        start_time="2026-06-19T00:00:00.000Z",
+        end_time="2026-06-19T00:00:01.000Z",
+        latency_ms=1000.0,
+        ttft_ms=120.0,
+        tpot_ms=25.0,
+        prompt_tokens=40,
+        output_tokens=12,
+        prompt_tokens_estimated=True,
+        output_tokens_estimated=True,
+        output_chars=48,
+        stream_chunk_count=12,
+        finish_reason="stop",
+        repeated_prefix_observed=False,
+    )
+
+    row = probe.build_engine_request_row(
+        result,
+        engine="ollama",
+        model="qwen2.5-coder:1.5b",
+        gpu_pool="pool-a",
+        worker_id="worker-a",
+        workflow_family="agent-packet-probe",
+        prefix_hash="prefix-unit",
+        payload_metadata={"message_count": 3, "stored_prompt_text": False},
+    )
+
+    assert row["engine"] == "ollama"
+    assert row["model_id"] == "qwen2.5-coder:1.5b"
+    assert row["start_time"] == result.start_time
+    assert row["end_time"] == result.end_time
+    assert row["ttft_ms"] == 120.0
+    assert row["tpot_ms"] == 25.0
+    assert row["prompt_tokens"] == 40
+    assert row["output_tokens"] == 12
+    assert row["prefix_cache_miss"] is True
+
+
+def test_write_engine_dump_uses_generic_request_dump_for_ollama(tmp_path: Path) -> None:
+    path = probe.write_engine_dump(
+        tmp_path,
+        engine="ollama",
+        request_rows=[{"request_id": "req-0001"}],
+        metadata={"engine": "ollama"},
+    )
+
+    assert path == tmp_path / "request_dump.jsonl"
+    assert path.read_text(encoding="utf-8").strip() == '{"request_id":"req-0001"}'
+
+
+def test_ollama_defaults_match_windows_local_server() -> None:
+    assert probe.default_base_url("ollama") == "http://127.0.0.1:11434/v1"
+    assert probe.default_model("ollama") == "qwen2.5-coder:1.5b"
 
 
 def test_validation_command_matches_import_check_contract() -> None:

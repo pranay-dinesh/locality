@@ -16,10 +16,13 @@ from pathlib import Path
 from typing import Any
 
 
-DEFAULT_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+DEFAULT_VLLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
+DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:1.5b"
 DEFAULT_VLLM_BASE_URL = "http://127.0.0.1:8000/v1"
 DEFAULT_SGLANG_BASE_URL = "http://127.0.0.1:30000/v1"
+DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 DEFAULT_TEMPERATURE = 0.0
+SUPPORTED_ENGINES = ("vllm", "sglang", "ollama", "openai-compatible")
 
 SYSTEM_CONTEXT = (
     "You are running a local GPUalpha packet probe. Keep answers short, generic, "
@@ -499,7 +502,7 @@ def build_engine_request_row(
                 "prefix_cache_miss": not result.repeated_prefix_observed,
             }
         )
-    else:
+    elif engine == "sglang":
         base_row.update(
             {
                 "server": "sglang",
@@ -514,6 +517,23 @@ def build_engine_request_row(
                 "completion_tokens": result.output_tokens,
                 "cache_hit": result.repeated_prefix_observed,
                 "cache_miss": not result.repeated_prefix_observed,
+            }
+        )
+    else:
+        base_row.update(
+            {
+                "server": engine,
+                "engine": engine,
+                "model_id": model,
+                "instance_id": worker_id,
+                "start_time": result.start_time,
+                "end_time": result.end_time,
+                "ttft_ms": result.ttft_ms,
+                "tpot_ms": result.tpot_ms,
+                "prompt_tokens": result.prompt_tokens,
+                "output_tokens": result.output_tokens,
+                "prefix_cache_hit": result.repeated_prefix_observed,
+                "prefix_cache_miss": not result.repeated_prefix_observed,
             }
         )
     return base_row
@@ -545,7 +565,10 @@ def write_engine_dump(
             encoding="utf-8",
         )
         return path
-    path = out_dir / "sglang_request_dump.jsonl"
+    if engine == "sglang":
+        path = out_dir / "sglang_request_dump.jsonl"
+    else:
+        path = out_dir / "request_dump.jsonl"
     write_jsonl(path, request_rows)
     return path
 
@@ -569,19 +592,27 @@ def validation_command(out_dir: Path) -> str:
 
 
 def default_base_url(engine: str) -> str:
-    return DEFAULT_SGLANG_BASE_URL if engine == "sglang" else DEFAULT_VLLM_BASE_URL
+    if engine == "sglang":
+        return DEFAULT_SGLANG_BASE_URL
+    if engine == "ollama":
+        return DEFAULT_OLLAMA_BASE_URL
+    return DEFAULT_VLLM_BASE_URL
+
+
+def default_model(engine: str) -> str:
+    return DEFAULT_OLLAMA_MODEL if engine == "ollama" else DEFAULT_VLLM_MODEL
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Run a small sanitized agent-style packet probe against a local "
-            "OpenAI-compatible vLLM/SGLang server."
+            "OpenAI-compatible vLLM/SGLang/Ollama server."
         )
     )
-    parser.add_argument("--engine", choices=("vllm", "sglang"), default="vllm")
+    parser.add_argument("--engine", choices=SUPPORTED_ENGINES, default="vllm")
     parser.add_argument("--base-url", default=None)
-    parser.add_argument("--model", default=DEFAULT_MODEL)
+    parser.add_argument("--model", default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--max-tokens", type=int, default=64)
     parser.add_argument("--timeout-sec", type=float, default=120.0)
@@ -613,12 +644,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def run_probe(args: argparse.Namespace) -> Path:
     engine = args.engine
     base_url = args.base_url or default_base_url(engine)
+    model = args.model or default_model(engine)
     packet_timestamp = run_timestamp()
     out_dir = args.out_dir or Path("runs") / f"agent_packet_probe_{packet_timestamp}"
     out_dir.mkdir(parents=True, exist_ok=False)
 
     prefix_hash = "prefix-" + stable_hash(SYSTEM_CONTEXT, DEVELOPER_CONTEXT, length=12)
-    session_id = "sess-" + stable_hash(engine, args.model, prefix_hash, length=12)
+    session_id = "sess-" + stable_hash(engine, model, prefix_hash, length=12)
     workflow_id = "wf-" + stable_hash(session_id, packet_timestamp, length=12)
     workflow_family = "agent-packet-probe"
     api_key = os.environ.get(args.api_key_env) if args.api_key_env else None
@@ -637,7 +669,7 @@ def run_probe(args: argparse.Namespace) -> Path:
             messages = build_messages(step, developer_role=args.developer_role)
             prompt_estimate = prompt_token_estimate(messages)
             payload = build_chat_payload(
-                model=args.model,
+                model=model,
                 messages=messages,
                 max_tokens=args.max_tokens,
                 include_stream_usage=include_stream_usage,
@@ -674,7 +706,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                     )
                     include_stream_usage = False
                     payload = build_chat_payload(
-                        model=args.model,
+                        model=model,
                         messages=messages,
                         max_tokens=args.max_tokens,
                         include_stream_usage=False,
@@ -700,7 +732,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                     session_id=session_id,
                     workflow_family=workflow_family,
                     engine=engine,
-                    model=args.model,
+                    model=model,
                     gpu_pool=args.gpu_pool,
                     prefix_hash=prefix_hash,
                 )
@@ -709,7 +741,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 build_engine_request_row(
                     result,
                     engine=engine,
-                    model=args.model,
+                    model=model,
                     gpu_pool=args.gpu_pool,
                     worker_id=args.worker_id,
                     workflow_family=workflow_family,
@@ -745,7 +777,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         "schema": "gpualpha-agent-packet-probe-v1",
         "engine": engine,
         "base_url": base_url,
-        "model": args.model,
+        "model": model,
         "workflow_id": workflow_id,
         "session_id": session_id,
         "workflow_family": workflow_family,

@@ -509,6 +509,7 @@ _TELEMETRY_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "gpu_pool": ("gpu_pool", "pool", "gpu_pool_id", "instance_id", "node_id"),
     "temperature_gpu_c": (
         "temperature_gpu_c",
+        "temperature_gpu",
         "gpu_temperature_c",
         "temperature_c",
         "temp_c",
@@ -537,6 +538,7 @@ _TELEMETRY_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     ),
     "utilization_gpu_pct": (
         "utilization_gpu_pct",
+        "utilization_gpu",
         "gpu_utilization_pct",
         "gpu_util_pct",
         "utilization_gpu_percent",
@@ -6649,7 +6651,7 @@ def _engine_label_from_payload(
 def _first_flat_exact_metric(flat: dict[str, Any], keys: list[str]) -> float | None:
     for key in keys:
         value = flat.get(_metric_key(key))
-        number = _float_value(value)
+        number = _metric_float_value(value)
         if number is not None:
             return number
     return None
@@ -6658,14 +6660,14 @@ def _first_flat_exact_metric(flat: dict[str, Any], keys: list[str]) -> float | N
 def _first_flat_metric(flat: dict[str, Any], keys: list[str]) -> float | None:
     for key in keys:
         value = flat.get(_metric_key(key))
-        number = _float_value(value)
+        number = _metric_float_value(value)
         if number is not None:
             return number
     normalized = {_metric_key(key) for key in keys}
     for key, value in flat.items():
         if not _flat_key_matches(key, normalized):
             continue
-        number = _float_value(value)
+        number = _metric_float_value(value)
         if number is not None:
             return number
     return None
@@ -6675,13 +6677,17 @@ def _first_flat_string(flat: dict[str, Any], keys: list[str]) -> str | None:
     for key in keys:
         value = flat.get(_metric_key(key))
         if isinstance(value, str) and value:
-            return value
+            text = value.strip()
+            if text:
+                return text
     normalized = {_metric_key(key) for key in keys}
     for key, value in flat.items():
         if not _flat_key_matches(key, normalized):
             continue
         if isinstance(value, str) and value:
-            return value
+            text = value.strip()
+            if text:
+                return text
     return None
 
 
@@ -9202,7 +9208,13 @@ def _timestamp_seconds(value: Any) -> float | None:
     try:
         return datetime.fromisoformat(value.strip().replace("Z", "+00:00")).timestamp()
     except ValueError:
-        return None
+        pass
+    for timestamp_format in ("%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S"):
+        try:
+            return datetime.strptime(value.strip(), timestamp_format).timestamp()
+        except ValueError:
+            continue
+    return None
 
 
 def _float_value(value: Any) -> float | None:
@@ -9216,6 +9228,24 @@ def _float_value(value: Any) -> float | None:
         except ValueError:
             return None
     return None
+
+
+def _metric_float_value(value: Any) -> float | None:
+    number = _float_value(value)
+    if number is not None:
+        return number
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(
+        r"\s*([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*[^0-9]*\s*",
+        value,
+    )
+    if match is None:
+        return None
+    try:
+        return float(match.group(1))
+    except ValueError:
+        return None
 
 
 def _string_value(value: Any, *, fallback: str | None) -> str | None:

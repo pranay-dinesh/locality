@@ -325,6 +325,15 @@ It writes `agent_trace.jsonl` and a native-ish `vllm_request_dump.json` under
 check command for that packet. Use `--engine sglang --base-url
 http://127.0.0.1:30000/v1` for SGLang.
 
+On Windows, Ollama is a useful local smoke test when vLLM/SGLang are not
+available. It writes a generic `request_dump.jsonl` rather than claiming native
+vLLM/SGLang evidence:
+
+```powershell
+ollama pull qwen2.5-coder:1.5b
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
+```
+
 Primary outputs:
 
 - `reports/design_partner_import/advisor_report/advisor_summary.md`

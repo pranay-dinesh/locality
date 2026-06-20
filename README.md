@@ -135,6 +135,14 @@ The probe writes `agent_trace.jsonl` plus a vLLM or SGLang request dump under
 `runs/agent_packet_probe_<timestamp>/` and prints the matching
 `advisor import-check --strict-readiness` command.
 
+For a Windows-native smoke test without WSL, Ollama can be used as a generic
+OpenAI-compatible server:
+
+```powershell
+ollama pull qwen2.5-coder:1.5b
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
+```
+
 ## Local Telemetry Smoke Test
 
 Hardware-free smoke test:

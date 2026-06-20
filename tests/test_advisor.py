@@ -2067,6 +2067,36 @@ def test_advisor_attaches_agent_telemetry_from_dcgm_csv_artifact(
     assert "_telemetry_samples" not in telemetry_candidate["hardware_metadata"]
 
 
+def test_advisor_parses_native_nvidia_smi_csv_units_and_timestamp(
+    tmp_path: Path,
+) -> None:
+    telemetry = tmp_path / "nvidia_smi.csv"
+    telemetry.write_text(
+        "\n".join(
+            [
+                "timestamp, uuid, name, temperature.gpu, power.draw [W], utilization.gpu [%], memory.used [MiB], memory.total [MiB]",
+                "2026/06/19 20:22:21.631, GPU-a, NVIDIA GeForce RTX 5060, 43, 22.81 W, 9 %, 2728 MiB, 8151 MiB",
+                "2026/06/19 20:22:22.640, GPU-a, NVIDIA GeForce RTX 5060, 46, 46.87 W, 20 %, 2642 MiB, 8151 MiB",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[telemetry], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    hardware = candidate["hardware_metadata"]
+    assert candidate["source_type"] == "telemetry_artifact"
+    assert hardware["sample_count"] == 2
+    assert hardware["timed_sample_count"] == 2
+    assert hardware["gpu_uuids"] == ["GPU-a"]
+    assert hardware["gpu_names"] == ["NVIDIA GeForce RTX 5060"]
+    assert hardware["max_temp_c"] == 46.0
+    assert round(hardware["avg_power_w"], 2) == 34.84
+    assert hardware["avg_gpu_utilization_pct"] == 14.5
+    assert hardware["max_memory_used_mb"] == 2728.0
+
+
 def test_advisor_recognizes_dcgm_openmetrics_as_telemetry_artifact(
     tmp_path: Path,
 ) -> None:
