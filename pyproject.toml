@@ -28,6 +28,9 @@ dev = [
 torch = [
   "torch>=2.3",
 ]
+cloud = [
+  "modal>=1.1",
+]
 
 [project.scripts]
 gpualpha = "tcs.cli:app"

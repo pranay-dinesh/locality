@@ -149,6 +149,16 @@ For a longer local RTX 5060 pressure run:
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
+To run a true cloud vLLM packet without installing WSL, use:
+
+```powershell
+.venv\Scripts\python.exe -m pip install ".[cloud]"
+.venv\Scripts\python.exe -m modal setup
+.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py
+```
+
+See `docs/modal_vllm_probe_runbook.md`.
+
 ## Local Telemetry Smoke Test
 
 Hardware-free smoke test:
