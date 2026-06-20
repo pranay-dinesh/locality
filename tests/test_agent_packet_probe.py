@@ -152,6 +152,37 @@ def test_ollama_defaults_match_windows_local_server() -> None:
     assert probe.default_model("ollama") == "qwen2.5-coder:1.5b"
 
 
+def test_build_workflow_steps_supports_long_coding_agent_runs() -> None:
+    steps = probe.build_workflow_steps(
+        scenario="coding-agent",
+        calls=10,
+        wait_every=3,
+    )
+
+    assert len(steps) == 10
+    assert steps[0].step_id == "plan-01"
+    assert steps[-1].step_id == "search-10"
+    assert "1/10" in steps[0].user_message
+    assert steps[2].wait_after_label == "simulated-tool-wait"
+    assert steps[3].wait_after_label == "simulated-tool-wait"
+    assert steps[7].wait_after_label == "simulated-human-review-wait"
+    assert steps[8].wait_after_label == "simulated-tool-wait"
+
+
+def test_build_messages_can_add_repeated_prefix_context() -> None:
+    step = probe.WorkflowStep(step_id="unit", user_message="Say ok.")
+
+    messages = probe.build_messages(
+        step,
+        developer_role="system",
+        repeat_prefix_heavy=True,
+    )
+
+    assert [message["role"] for message in messages] == ["system", "system", "system", "user"]
+    assert messages[2]["content"] == probe.REPEATED_SESSION_CONTEXT
+    assert messages[-1]["content"] == "Say ok."
+
+
 def test_validation_command_matches_import_check_contract() -> None:
     command = probe.validation_command(Path("runs") / "agent_packet_probe_20260619T000000Z")
 

@@ -23,6 +23,7 @@ DEFAULT_SGLANG_BASE_URL = "http://127.0.0.1:30000/v1"
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 DEFAULT_TEMPERATURE = 0.0
 SUPPORTED_ENGINES = ("vllm", "sglang", "ollama", "openai-compatible")
+SUPPORTED_SCENARIOS = ("smoke", "coding-agent")
 
 SYSTEM_CONTEXT = (
     "You are running a local GPUalpha packet probe. Keep answers short, generic, "
@@ -31,6 +32,10 @@ SYSTEM_CONTEXT = (
 DEVELOPER_CONTEXT = (
     "Developer context: behave like a coding/research agent collecting sanitized "
     "readiness evidence. Do not include raw tool outputs."
+)
+REPEATED_SESSION_CONTEXT = (
+    "Repeated sanitized session brief: workflow family agent packet probe; safe "
+    "metadata only; no raw code, no customer data, no tool outputs."
 )
 
 
@@ -68,7 +73,7 @@ class CallResult:
     repeated_prefix_observed: bool
 
 
-WORKFLOW_STEPS = (
+SMOKE_WORKFLOW_STEPS = (
     WorkflowStep(
         step_id="scope",
         user_message="Return two short checks for a sanitized agent-serving packet.",
@@ -94,6 +99,65 @@ WORKFLOW_STEPS = (
     WorkflowStep(
         step_id="readiness",
         user_message="Summarize packet readiness in one sentence.",
+    ),
+)
+
+CODING_AGENT_STEP_TEMPLATES = (
+    WorkflowStep(
+        step_id="plan",
+        user_message=(
+            "Iteration {index}/{total}: return four terse bullets for a sanitized "
+            "repo-analysis plan."
+        ),
+    ),
+    WorkflowStep(
+        step_id="search",
+        user_message=(
+            "Iteration {index}/{total}: name five generic search targets for a "
+            "coding-agent validation pass."
+        ),
+    ),
+    WorkflowStep(
+        step_id="triage",
+        user_message=(
+            "Iteration {index}/{total}: rank three generic packet-readiness risks."
+        ),
+    ),
+    WorkflowStep(
+        step_id="tool-wait",
+        user_message=(
+            "Iteration {index}/{total}: summarize what to inspect after a simulated "
+            "tool wait, without raw tool output."
+        ),
+        wait_after_label="simulated-tool-wait",
+    ),
+    WorkflowStep(
+        step_id="edit-plan",
+        user_message=(
+            "Iteration {index}/{total}: draft five short labels for safe follow-up "
+            "changes."
+        ),
+    ),
+    WorkflowStep(
+        step_id="verify",
+        user_message=(
+            "Iteration {index}/{total}: list four generic verification signals for "
+            "a read-only advisor."
+        ),
+    ),
+    WorkflowStep(
+        step_id="latency",
+        user_message=(
+            "Iteration {index}/{total}: explain TTFT and TPOT in two compact "
+            "sentences."
+        ),
+    ),
+    WorkflowStep(
+        step_id="handoff",
+        user_message=(
+            "Iteration {index}/{total}: write one neutral operator handoff note."
+        ),
+        wait_after_label="simulated-human-review-wait",
     ),
 )
 
@@ -196,12 +260,61 @@ def compute_stream_metrics(
     )
 
 
-def build_messages(step: WorkflowStep, *, developer_role: str) -> list[dict[str, str]]:
-    return [
+def default_call_count(scenario: str) -> int:
+    return 24 if scenario == "coding-agent" else len(SMOKE_WORKFLOW_STEPS)
+
+
+def default_wait_every(scenario: str) -> int:
+    return 4 if scenario == "coding-agent" else 0
+
+
+def build_workflow_steps(
+    *,
+    scenario: str,
+    calls: int,
+    wait_every: int,
+) -> list[WorkflowStep]:
+    if calls < 1:
+        raise ValueError("--calls must be at least 1")
+    if wait_every < 0:
+        raise ValueError("--wait-every must be 0 or greater")
+    templates = (
+        CODING_AGENT_STEP_TEMPLATES if scenario == "coding-agent" else SMOKE_WORKFLOW_STEPS
+    )
+    steps: list[WorkflowStep] = []
+    for index in range(1, calls + 1):
+        template = templates[(index - 1) % len(templates)]
+        needs_unique_suffix = calls > len(templates)
+        step_id = (
+            f"{template.step_id}-{index:02d}" if needs_unique_suffix else template.step_id
+        )
+        wait_after_label = template.wait_after_label
+        if wait_every > 0 and index % wait_every == 0 and wait_after_label is None:
+            wait_after_label = "simulated-tool-wait"
+        steps.append(
+            WorkflowStep(
+                step_id=step_id,
+                user_message=template.user_message.format(index=index, total=calls),
+                wait_after_label=wait_after_label,
+            )
+        )
+    return steps
+
+
+def build_messages(
+    step: WorkflowStep,
+    *,
+    developer_role: str,
+    repeat_prefix_heavy: bool,
+) -> list[dict[str, str]]:
+    messages = [
         {"role": "system", "content": SYSTEM_CONTEXT},
         {"role": developer_role, "content": DEVELOPER_CONTEXT},
-        {"role": "user", "content": step.user_message},
     ]
+    if repeat_prefix_heavy:
+        messages.append({"role": developer_role, "content": REPEATED_SESSION_CONTEXT})
+    messages.append({"role": "user", "content": step.user_message})
+    return messages
 
 
 def prompt_token_estimate(messages: list[dict[str, str]]) -> int:
@@ -614,9 +727,32 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--base-url", default=None)
     parser.add_argument("--model", default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
+    parser.add_argument(
+        "--scenario",
+        choices=SUPPORTED_SCENARIOS,
+        default="smoke",
+        help="Probe workflow shape. Use coding-agent for a longer local pressure run.",
+    )
+    parser.add_argument(
+        "--calls",
+        type=int,
+        default=None,
+        help="Number of streamed LLM calls. Defaults to 6 for smoke, 24 for coding-agent.",
+    )
     parser.add_argument("--max-tokens", type=int, default=64)
     parser.add_argument("--timeout-sec", type=float, default=120.0)
     parser.add_argument("--tool-wait-sec", type=float, default=1.0)
+    parser.add_argument(
+        "--wait-every",
+        type=int,
+        default=None,
+        help="Insert a simulated tool wait after every N calls. Use 0 to disable.",
+    )
+    parser.add_argument(
+        "--repeat-prefix-heavy",
+        action="store_true",
+        help="Add an extra repeated sanitized context block to every request.",
+    )
     parser.add_argument("--gpu-pool", default="local-probe-gpu-pool")
     parser.add_argument("--worker-id", default="local-openai-compatible-server")
     parser.add_argument(
@@ -645,14 +781,24 @@ def run_probe(args: argparse.Namespace) -> Path:
     engine = args.engine
     base_url = args.base_url or default_base_url(engine)
     model = args.model or default_model(engine)
+    call_count = args.calls if args.calls is not None else default_call_count(args.scenario)
+    wait_every = args.wait_every if args.wait_every is not None else default_wait_every(args.scenario)
+    workflow_steps = build_workflow_steps(
+        scenario=args.scenario,
+        calls=call_count,
+        wait_every=wait_every,
+    )
     packet_timestamp = run_timestamp()
     out_dir = args.out_dir or Path("runs") / f"agent_packet_probe_{packet_timestamp}"
     out_dir.mkdir(parents=True, exist_ok=False)
 
-    prefix_hash = "prefix-" + stable_hash(SYSTEM_CONTEXT, DEVELOPER_CONTEXT, length=12)
+    prefix_parts = [SYSTEM_CONTEXT, DEVELOPER_CONTEXT]
+    if args.repeat_prefix_heavy:
+        prefix_parts.append(REPEATED_SESSION_CONTEXT)
+    prefix_hash = "prefix-" + stable_hash(*prefix_parts, length=12)
     session_id = "sess-" + stable_hash(engine, model, prefix_hash, length=12)
     workflow_id = "wf-" + stable_hash(session_id, packet_timestamp, length=12)
-    workflow_family = "agent-packet-probe"
+    workflow_family = "agent-packet-probe" if args.scenario == "smoke" else f"{args.scenario}-probe"
     api_key = os.environ.get(args.api_key_env) if args.api_key_env else None
 
     nvidia_capture = NvidiaSmiCapture(out_dir / "nvidia_smi.csv")
@@ -664,9 +810,13 @@ def run_probe(args: argparse.Namespace) -> Path:
     request_rows: list[dict[str, Any]] = []
     include_stream_usage = True
     try:
-        for index, step in enumerate(WORKFLOW_STEPS, start=1):
+        for index, step in enumerate(workflow_steps, start=1):
             request_id = f"req-{index:04d}"
-            messages = build_messages(step, developer_role=args.developer_role)
+            messages = build_messages(
+                step,
+                developer_role=args.developer_role,
+                repeat_prefix_heavy=args.repeat_prefix_heavy,
+            )
             prompt_estimate = prompt_token_estimate(messages)
             payload = build_chat_payload(
                 model=model,
@@ -679,6 +829,10 @@ def run_probe(args: argparse.Namespace) -> Path:
                 "message_roles": [message["role"] for message in messages],
                 "temperature": DEFAULT_TEMPERATURE,
                 "max_tokens": args.max_tokens,
+                "scenario": args.scenario,
+                "call_index": index,
+                "call_count": len(workflow_steps),
+                "repeat_prefix_heavy": args.repeat_prefix_heavy,
                 "stream": True,
                 "stream_usage_requested": include_stream_usage,
                 "stored_prompt_text": False,
@@ -778,12 +932,15 @@ def run_probe(args: argparse.Namespace) -> Path:
         "engine": engine,
         "base_url": base_url,
         "model": model,
+        "scenario": args.scenario,
         "workflow_id": workflow_id,
         "session_id": session_id,
         "workflow_family": workflow_family,
         "prefix_hash": prefix_hash,
-        "llm_call_count": len(WORKFLOW_STEPS),
-        "simulated_tool_wait_count": sum(1 for step in WORKFLOW_STEPS if step.wait_after_label),
+        "llm_call_count": len(workflow_steps),
+        "simulated_tool_wait_count": sum(1 for step in workflow_steps if step.wait_after_label),
+        "repeat_prefix_heavy": args.repeat_prefix_heavy,
+        "tool_wait_sec": args.tool_wait_sec,
         "stored_prompt_text": False,
         "stored_completion_text": False,
         "stored_tool_outputs": False,

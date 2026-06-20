@@ -44,6 +44,12 @@ ollama pull qwen2.5-coder:1.5b
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
 ```
 
+For a longer local 5060 pressure run:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
+```
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell
@@ -82,10 +88,12 @@ runs/agent_packet_probe_<timestamp>/
   nvidia_smi.csv                 # only with --capture-nvidia-smi
 ```
 
-The workflow makes six streamed LLM calls with the same static system/developer
-context and two simulated tool waits. Request rows include start/end timestamps,
-TTFT, rough TPOT, latency, token counts from streaming usage when available,
-and estimates otherwise.
+The default smoke workflow makes six streamed LLM calls with the same static
+system/developer context and two simulated tool waits. The `coding-agent`
+scenario defaults to 24 streamed calls and periodic simulated tool waits for a
+longer local pressure run. Request rows include start/end timestamps, TTFT,
+rough TPOT, latency, token counts from streaming usage when available, and
+estimates otherwise.
 
 The script does not write `cache_events.jsonl` by default. The OpenAI-compatible
 streaming API shows that the same prefix was sent repeatedly, but it does not

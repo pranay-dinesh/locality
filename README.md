@@ -143,6 +143,12 @@ ollama pull qwen2.5-coder:1.5b
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
 ```
 
+For a longer local RTX 5060 pressure run:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
+```
+
 ## Local Telemetry Smoke Test
 
 Hardware-free smoke test:
