@@ -20,6 +20,11 @@ image = (
     .entrypoint([])
     .uv_pip_install(
         "vllm==0.21.0",
+        # Keep vLLM's FastAPI app off the breaking Starlette 1.x route
+        # internals while still satisfying vLLM's >=0.49.1 requirement.
+        "fastapi>=0.121.0,<0.130",
+        "starlette>=0.49.1,<1.0",
+        "prometheus-fastapi-instrumentator>=7.1.0,<8.0",
         "typer>=0.12",
         "rich>=13.7",
         "pydantic>=2.7",
