@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 from tcs.advisor import (
     _select_available_serving_robustness,
     _select_supported_serving_robustness,
+    _timestamp_seconds,
     run_advisor_claim_report,
     run_advisor_dossier,
     run_advisor_dossier_verification,
@@ -2095,6 +2096,61 @@ def test_advisor_parses_native_nvidia_smi_csv_units_and_timestamp(
     assert round(hardware["avg_power_w"], 2) == 34.84
     assert hardware["avg_gpu_utilization_pct"] == 14.5
     assert hardware["max_memory_used_mb"] == 2728.0
+
+
+def test_advisor_treats_native_nvidia_smi_timestamps_as_utc() -> None:
+    assert _timestamp_seconds("2026/06/21 00:34:22.574") == datetime(
+        2026, 6, 21, 0, 34, 22, 574000, tzinfo=UTC
+    ).timestamp()
+
+
+def test_advisor_attaches_native_nvidia_smi_artifact_window(
+    tmp_path: Path,
+) -> None:
+    trace = tmp_path / "agent_trace.jsonl"
+    trace.write_text(
+        json.dumps(
+            {
+                "workflow_id": "wf-modal",
+                "session_id": "sess-modal",
+                "span_kind": "llm",
+                "workflow_family": "coding-agent-probe",
+                "engine": "vllm",
+                "model": "Qwen/Qwen2.5-1.5B-Instruct",
+                "gpu_pool": "local-probe-gpu-pool",
+                "start_time": "2026-06-21T00:34:22.545Z",
+                "end_time": "2026-06-21T00:34:26.015Z",
+                "prompt_tokens": 114,
+                "output_tokens": 34,
+                "prefix_hash": "prefix-modal",
+                "prefix_cache_hits": 1,
+                "prefix_cache_misses": 0,
+                "latency_ms": 1311.128,
+                "prefill_ms": 877.098,
+                "decode_ms": 434.03,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    telemetry = tmp_path / "nvidia_smi.csv"
+    telemetry.write_text(
+        "\n".join(
+            [
+                "timestamp, uuid, name, temperature.gpu, power.draw [W], utilization.gpu [%], memory.used [MiB], memory.total [MiB]",
+                "2026/06/21 00:34:22.574, GPU-a, NVIDIA L4, 53, 29.43 W, 0 %, 18302 MiB, 23034 MiB",
+                "2026/06/21 00:34:24.579, GPU-a, NVIDIA L4, 56, 73.02 W, 97 %, 18302 MiB, 23034 MiB",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[trace, telemetry], out_dir=tmp_path / "advisor"))
+
+    agent = next(candidate for candidate in summary["candidates"] if candidate["source_type"] == "agent_trace")
+    assert agent["metrics"]["telemetry_window_sample_count"] == 2.0
+    assert agent["metrics"]["telemetry_window_max_temp_c"] == 56.0
+    assert agent["config_metadata"]["telemetry_artifact_context"]["sample_count"] == 2
 
 
 def test_advisor_recognizes_dcgm_openmetrics_as_telemetry_artifact(

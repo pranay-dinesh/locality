@@ -9211,7 +9211,7 @@ def _timestamp_seconds(value: Any) -> float | None:
         pass
     for timestamp_format in ("%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S"):
         try:
-            return datetime.strptime(value.strip(), timestamp_format).timestamp()
+            return datetime.strptime(value.strip(), timestamp_format).replace(tzinfo=UTC).timestamp()
         except ValueError:
             continue
     return None
