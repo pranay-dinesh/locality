@@ -187,6 +187,20 @@ In the first Modal L4 run, affinity doubled worker-local prefix reuse
 (`33.3% -> 66.7%`), cut p50 TTFT from about `186.2 ms` to `36.9 ms`, and cut
 p50 latency by about `23.5%`.
 
+To test using tool-wait time to prewarm a stable prefix before the next real
+agent call:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_prefix_prewarm_probe.py --variant baseline --sessions 8 --static-context-repetitions 48 --max-tokens 128 --prewarm-max-tokens 4
+.venv\Scripts\modal.exe run scripts\modal_vllm_prefix_prewarm_probe.py --variant prewarm --sessions 8 --static-context-repetitions 48 --max-tokens 128 --prewarm-max-tokens 4
+```
+
+On Modal L4, prewarm raised real-call prefix hits from `0%` to `100%`, cut
+post-tool p50 TTFT from about `189.7 ms` to `35.9 ms`, and cut p50 real-call
+latency by about `37.4%`. GPUalpha now emits
+`agent_prefix_prewarm_candidate` for traces with tool waits, long stable
+context, and low cache reuse.
+
 See `docs/modal_vllm_probe_runbook.md`.
 
 ## Local Telemetry Smoke Test

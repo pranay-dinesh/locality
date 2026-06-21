@@ -87,6 +87,18 @@ to make the comparison. The script writes `cache_events.jsonl` route
 observations, a request dump, an agent trace, and `session_affinity_summary.json`
 without storing raw prompts or completions.
 
+To test prefix prewarming during tool waits on one endpoint:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_prefix_prewarm_probe.py --base-url http://127.0.0.1:8000/v1 --variant prewarm --sessions 8 --static-context-repetitions 48 --prewarm-max-tokens 4
+```
+
+Run the same command with `--variant baseline` from a fresh server/cache state.
+The prewarm variant sends a tiny sanitized prefix-only request during each
+simulated tool wait, then measures the next real post-tool call. GPUalpha uses
+the resulting cache/session evidence to emit `agent_prefix_prewarm_candidate`
+when long stable context and tool waits exist but real calls are still cold.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

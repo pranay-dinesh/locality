@@ -1274,6 +1274,58 @@ def test_advisor_copies_prompt_layout_metadata_from_serving_context(
     assert "agent_prompt_layout_canonicalization" in recommendation_types
 
 
+def test_advisor_recommends_prefix_prewarm_when_tool_waits_hide_cold_prefill(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events = [
+        {
+            "workflow_id": "wf-prewarm",
+            "session_id": "sess-prewarm",
+            "step_id": "tool-wait",
+            "span_kind": "tool",
+            "workflow_family": "coding-agent",
+            "start_time": "2026-06-17T00:00:00Z",
+            "end_time": "2026-06-17T00:00:04Z",
+        },
+        {
+            "workflow_id": "wf-prewarm",
+            "session_id": "sess-prewarm",
+            "step_id": "post-tool-call",
+            "span_kind": "llm",
+            "workflow_family": "coding-agent",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:04Z",
+            "end_time": "2026-06-17T00:00:06Z",
+            "prompt_tokens": 1400,
+            "output_tokens": 80,
+            "prefix_hash": "cold-prefix-a",
+            "static_context_position": "stable-prefix",
+            "static_context_tokens_estimated": 900,
+            "cacheable_prefix_tokens_estimated": 980,
+            "prefix_cache_misses": 1,
+            "prefill_ms": 900,
+            "decode_ms": 1000,
+        },
+    ]
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    recommendation = next(
+        item
+        for item in summary["recommendations"]
+        if item["recommendation_type"] == "agent_prefix_prewarm_candidate"
+    )
+    assert "Prewarm stable prefixes during tool waits" in recommendation["suggested_action"]
+    assert "900 static tokens" in recommendation["expected_delta"]
+
+
 def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     tmp_path: Path,
 ) -> None:

@@ -183,6 +183,46 @@ as directional. The clean signal is the route-locality mechanism: affinity
 doubled observed worker-local prefix reuse and collapsed median TTFT by avoiding
 a second cold prefill for each session.
 
+## Tool-Wait Prefix Prewarm Experiment
+
+Session affinity and prompt layout improve repeated turns, but the first
+post-tool turn of a new session can still pay a cold prefill. The prefix-prewarm
+probe tests whether an agent can use a tool-wait window to send one tiny
+prefix-only request, warming the stable context before the real post-tool call.
+
+Run each variant separately so the server starts from a fresh prefix cache:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_prefix_prewarm_probe.py --variant baseline --sessions 8 --static-context-repetitions 48 --max-tokens 128 --prewarm-max-tokens 4
+.venv\Scripts\modal.exe run scripts\modal_vllm_prefix_prewarm_probe.py --variant prewarm --sessions 8 --static-context-repetitions 48 --max-tokens 128 --prewarm-max-tokens 4
+```
+
+`baseline` waits for the simulated tool result and then sends the real request
+cold. `prewarm` sends a tiny sanitized cache-warming request during the wait
+window, then sends the same real post-tool request. The prewarm request does not
+store prompt or completion text; the packet marks cache evidence as
+`same_sanitized_prefix_prewarmed_before_real_call`.
+
+Observed on Modal L4 with vLLM prefix caching enabled,
+`Qwen/Qwen2.5-1.5B-Instruct`, 8 sessions, context repetitions 48, and a 250 ms
+tool-wait window:
+
+| Metric | Baseline | Prewarm | Delta |
+|---|---:|---:|---:|
+| Real-call prefix hit ratio | 0.0% | 100.0% | +100.0 pp |
+| Real-call p50 TTFT | 189.7 ms | 35.9 ms | -81.1% |
+| Real-call p95 TTFT | 850.4 ms | 38.3 ms | -95.5% |
+| Real-call p50 latency | 420.9 ms | 263.6 ms | -37.4% |
+| Real-call p95 latency | 1091.9 ms | 266.1 ms | -75.6% |
+| Observed workflow duration | 6.203 s | 4.839 s | -22.0% |
+| Real output tokens/sec | 24.18 | 29.14 | +20.5% |
+
+Output tokens differed by about 6%, so throughput is directional. The clean
+claim is the post-tool latency path: prewarming turns cold first real calls into
+cache hits when the prewarm fits inside an existing wait window. GPUalpha emits
+`agent_prefix_prewarm_candidate` when a trace has long stable context,
+tool-wait windows, and low observed cache reuse.
+
 ## What Success Looks Like
 
 The remote logs should show:

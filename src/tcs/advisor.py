@@ -7598,6 +7598,7 @@ def _agent_trace_recommendations(
         cache_reuse_score = metrics.get("cache_reuse_score")
         cache_layout_opportunity_tokens = metrics.get("cache_layout_opportunity_tokens")
         cache_layout_opportunity_ratio = metrics.get("cache_layout_opportunity_ratio")
+        static_context_tokens_estimated = metrics.get("static_context_tokens_estimated")
         session_affinity_value = metrics.get("session_affinity_value")
         tool_wait_ratio = metrics.get("tool_wait_ratio")
         prefill_decode_ratio = metrics.get("prefill_decode_ratio")
@@ -7728,6 +7729,35 @@ def _agent_trace_recommendations(
                         "Agent workflows naturally pause for tools and retrieval. Those gaps "
                         "are candidates for read-only analysis of prefill scheduling, hot-pool "
                         "avoidance, and cache-preserving placement."
+                    ),
+                )
+            )
+
+        if (
+            tool_wait_ratio is not None
+            and tool_wait_ratio >= 0.20
+            and static_context_tokens_estimated is not None
+            and static_context_tokens_estimated >= 256.0
+            and (cache_reuse_score is None or cache_reuse_score <= 0.25)
+        ):
+            recommendations.append(
+                AdvisorRecommendation(
+                    recommendation_type="agent_prefix_prewarm_candidate",
+                    target=candidate.candidate_id,
+                    suggested_action=(
+                        f"Prewarm stable prefixes during tool waits for {candidate.workload_label}"
+                    ),
+                    expected_delta=(
+                        f"{static_context_tokens_estimated:.0f} static tokens, "
+                        f"tool-wait ratio {_format_ratio(tool_wait_ratio)}, "
+                        f"cache score {_format_optional(cache_reuse_score)}"
+                    ),
+                    confidence=min(candidate.confidence, 0.78),
+                    rationale=(
+                        "The trace has long stable context and enough idle/tool-wait "
+                        "time, but little observed cache reuse. Send a tiny sanitized "
+                        "prefix-only request to the intended worker during the wait, "
+                        "then verify post-tool TTFT against a no-prewarm baseline."
                     ),
                 )
             )
