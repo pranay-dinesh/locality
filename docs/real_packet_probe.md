@@ -99,6 +99,19 @@ simulated tool wait, then measures the next real post-tool call. GPUalpha uses
 the resulting cache/session evidence to emit `agent_prefix_prewarm_candidate`
 when long stable context and tool waits exist but real calls are still cold.
 
+To test mixed-prefill queue interference on one endpoint:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_mixed_prefill_probe.py --base-url http://127.0.0.1:8000/v1 --scheduler-variant default --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --capture-nvidia-smi
+```
+
+The script sends long-context requests and then short post-tool requests while
+the long prefills are still in flight. It writes `mixed_prefill_summary.json`
+with separate TTFT and latency percentiles for `long-prefill` and
+`short-followup` request classes. It intentionally skips `cache_events.jsonl`:
+the OpenAI-compatible stream proves request timing and prompt shape, but not
+server-side KV artifact residency or hit/miss events.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

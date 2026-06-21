@@ -201,6 +201,20 @@ latency by about `37.4%`. GPUalpha now emits
 `agent_prefix_prewarm_candidate` for traces with tool waits, long stable
 context, and low cache reuse.
 
+To test whether long-prefill agent calls block short post-tool calls on one
+vLLM worker:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode default --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-seqs 16 --warmup-calls 1
+.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode chunked-small --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-batched-tokens 512 --max-num-seqs 16 --warmup-calls 1
+```
+
+This exposed real queue interference: short calls launched 50 ms after four
+long-prefill calls saw about `1.22 s` p50 TTFT on the default run. Explicit
+chunked prefill with `--max-num-batched-tokens 512` did not improve it, and
+`256` was worse, so this is a probe and negative tuning guardrail rather than
+a promoted advisor optimization.
+
 See `docs/modal_vllm_probe_runbook.md`.
 
 ## Local Telemetry Smoke Test

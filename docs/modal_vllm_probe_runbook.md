@@ -223,6 +223,45 @@ cache hits when the prewarm fits inside an existing wait window. GPUalpha emits
 `agent_prefix_prewarm_candidate` when a trace has long stable context,
 tool-wait windows, and low observed cache reuse.
 
+## Mixed-Prefill Scheduling Probe
+
+Agent workloads often mix long context-building calls with short post-tool
+follow-ups. The mixed-prefill probe sends four long-context requests, waits 50
+ms, then sends eight short requests to the same vLLM worker. It measures whether
+short calls pay long-prefill queue delay.
+
+Run the default server behavior first:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode default --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-seqs 16 --warmup-calls 1
+```
+
+Then compare explicit chunked prefill. The first tested setting used 512
+batched tokens:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode chunked-small --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-batched-tokens 512 --max-num-seqs 16 --warmup-calls 1
+```
+
+Observed on Modal L4 with vLLM, `Qwen/Qwen2.5-1.5B-Instruct`, prefix caching
+disabled, 4 long requests, 8 short requests, context repetitions 64, and a 50
+ms short-request delay:
+
+| Variant | Max batched tokens | Short p50 TTFT | Short p95 TTFT | Short p50 latency | Short p95 latency | Duration |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | server default | 1217.7 ms | 1219.4 ms | 1375.0 ms | 1433.4 ms | 1.539 s |
+| Chunked | 512 | 1278.1 ms | 1308.7 ms | 1425.3 ms | 1439.7 ms | 1.568 s |
+| Chunked | 256 | 1757.5 ms | 1786.4 ms | 1887.7 ms | 1919.5 ms | 2.015 s |
+
+This is a negative optimization result, not a promoted recommendation. The
+probe did expose a real mixed-prefill interference pattern: short calls waited
+about 1.2 s for first token when launched behind long-prefill work. But the
+tested explicit chunked-prefill settings regressed short TTFT and total
+duration, so GPUalpha should not recommend this knob for the measured workload
+without a stronger A/B result. The packets are still useful evidence for
+partner conversations because they show the advisor can measure queue effects
+instead of guessing.
+
 ## What Success Looks Like
 
 The remote logs should show:
