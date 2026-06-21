@@ -7,9 +7,10 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from tcs.advisor import (
+    _sample_in_window,
     _select_available_serving_robustness,
     _select_supported_serving_robustness,
-    _timestamp_seconds,
+    _telemetry_timestamp_alternate_ns,
     run_advisor_claim_report,
     run_advisor_dossier,
     run_advisor_dossier_verification,
@@ -2098,10 +2099,22 @@ def test_advisor_parses_native_nvidia_smi_csv_units_and_timestamp(
     assert hardware["max_memory_used_mb"] == 2728.0
 
 
-def test_advisor_treats_native_nvidia_smi_timestamps_as_utc() -> None:
-    assert _timestamp_seconds("2026/06/21 00:34:22.574") == datetime(
-        2026, 6, 21, 0, 34, 22, 574000, tzinfo=UTC
-    ).timestamp()
+def test_advisor_tracks_native_nvidia_smi_utc_timestamp_alternate() -> None:
+    utc_ns = int(
+        datetime(2026, 6, 21, 0, 34, 22, 574000, tzinfo=UTC).timestamp()
+        * 1_000_000_000
+    )
+    alternates = _telemetry_timestamp_alternate_ns(
+        "2026/06/21 00:34:22.574",
+        primary_ts_ns=utc_ns + 86_400_000_000_000,
+    )
+
+    assert alternates == [utc_ns]
+    assert _sample_in_window(
+        {"ts_ns": utc_ns + 86_400_000_000_000, "ts_ns_alternates": alternates},
+        start_ns=utc_ns - 1_000_000,
+        end_ns=utc_ns + 1_000_000,
+    )
 
 
 def test_advisor_attaches_native_nvidia_smi_artifact_window(

@@ -1980,6 +1980,7 @@ def _normalize_telemetry_flat_payload(flat: dict[str, Any]) -> dict[str, Any] | 
     timestamp_alias = _matched_flat_alias(flat, "timestamp")
     timestamp_value = _first_flat_value(flat, list(_TELEMETRY_FIELD_ALIASES["timestamp"]))
     ts_ns = _telemetry_timestamp_ns(timestamp_value, field_hint=timestamp_alias)
+    ts_ns_alternates = _telemetry_timestamp_alternate_ns(timestamp_value, primary_ts_ns=ts_ns)
     power_draw_w = _first_flat_metric(flat, list(_TELEMETRY_FIELD_ALIASES["power_draw_w"]))
     temperature_gpu_c = _first_flat_metric(
         flat,
@@ -2028,7 +2029,7 @@ def _normalize_telemetry_flat_payload(flat: dict[str, Any]) -> dict[str, Any] | 
         and not throttle_active
     ):
         return None
-    return {
+    normalized: dict[str, Any] = {
         "ts_ns": ts_ns,
         "hostname": _first_flat_string(flat, list(_TELEMETRY_FIELD_ALIASES["hostname"])),
         "provider": "telemetry-artifact",
@@ -2067,6 +2068,9 @@ def _normalize_telemetry_flat_payload(flat: dict[str, Any]) -> dict[str, Any] | 
         "throttle_reason_sw_power_cap": bool(throttle_reason_sw_power_cap),
         "throttle_reason_hw_power_brake": bool(throttle_reason_hw_power_brake),
     }
+    if ts_ns_alternates:
+        normalized["ts_ns_alternates"] = ts_ns_alternates
+    return normalized
 
 
 def _telemetry_field_from_metric_name(name: str) -> str | None:
@@ -2109,6 +2113,30 @@ def _telemetry_timestamp_ns(value: Any, *, field_hint: str | None = None) -> int
         return int(number * 1_000_000_000)
     seconds = _timestamp_seconds(value)
     return int(seconds * 1_000_000_000) if seconds is not None else None
+
+
+def _telemetry_timestamp_alternate_ns(
+    value: Any,
+    *,
+    primary_ts_ns: int | None,
+) -> list[int]:
+    if not isinstance(value, str):
+        return []
+    alternates: list[int] = []
+    for timestamp_format in ("%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S"):
+        try:
+            ts_ns = int(
+                datetime.strptime(value.strip(), timestamp_format)
+                .replace(tzinfo=UTC)
+                .timestamp()
+                * 1_000_000_000
+            )
+        except ValueError:
+            continue
+        if primary_ts_ns is None or ts_ns != primary_ts_ns:
+            alternates.append(ts_ns)
+        break
+    return alternates
 
 
 def _prometheus_sample_timestamp_ns(sample: dict[str, Any]) -> int | None:
@@ -8448,9 +8476,11 @@ def _sample_in_window(
     end_ns: int,
 ) -> bool:
     ts_ns = _float_value(sample.get("ts_ns"))
-    if ts_ns is None:
-        return False
-    return start_ns <= int(ts_ns) <= end_ns
+    timestamps = [int(ts_ns)] if ts_ns is not None else []
+    alternates = sample.get("ts_ns_alternates")
+    if isinstance(alternates, list):
+        timestamps.extend(int(value) for value in alternates if _float_value(value) is not None)
+    return any(start_ns <= timestamp <= end_ns for timestamp in timestamps)
 
 
 def _telemetry_window_summary(
@@ -9211,7 +9241,7 @@ def _timestamp_seconds(value: Any) -> float | None:
         pass
     for timestamp_format in ("%Y/%m/%d %H:%M:%S.%f", "%Y/%m/%d %H:%M:%S"):
         try:
-            return datetime.strptime(value.strip(), timestamp_format).replace(tzinfo=UTC).timestamp()
+            return datetime.strptime(value.strip(), timestamp_format).timestamp()
         except ValueError:
             continue
     return None
