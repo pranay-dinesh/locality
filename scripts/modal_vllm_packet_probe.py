@@ -76,11 +76,13 @@ def run_cloud_vllm_probe(
     max_tokens: int = 256,
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.80,
+    prefix_caching: bool = True,
     tool_wait_sec: float = 2.0,
     wait_every: int = 4,
     startup_timeout_sec: int = 900,
 ) -> bytes:
     import io
+    import json
     import shutil
     import subprocess
     import zipfile
@@ -88,7 +90,8 @@ def run_cloud_vllm_probe(
 
     repo_dir = Path(REMOTE_REPO_DIR)
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
-    packet_dir = repo_dir / "runs" / f"modal_vllm_packet_probe_{timestamp}"
+    variant_label = "prefix_on" if prefix_caching else "prefix_off"
+    packet_dir = repo_dir / "runs" / f"modal_vllm_packet_probe_{timestamp}_{variant_label}"
     report_dir = repo_dir / "reports" / f"{packet_dir.name}_import"
     vllm_log = repo_dir / "runs" / f"{packet_dir.name}_vllm.log"
     packet_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -106,12 +109,15 @@ def run_cloud_vllm_probe(
         model,
         "--generation-config",
         "vllm",
-        "--enable-prefix-caching",
         "--max-model-len",
         str(max_model_len),
         "--gpu-memory-utilization",
         str(gpu_memory_utilization),
     ]
+    if prefix_caching:
+        vllm_cmd.append("--enable-prefix-caching")
+    else:
+        vllm_cmd.append("--no-enable-prefix-caching")
     print("Starting vLLM:", " ".join(vllm_cmd))
     with vllm_log.open("w", encoding="utf-8") as log_handle:
         vllm_process = subprocess.Popen(
@@ -154,6 +160,22 @@ def run_cloud_vllm_probe(
             ]
             print("Running GPUalpha probe:", " ".join(probe_cmd))
             subprocess.run(probe_cmd, cwd=repo_dir, check=True)
+            (packet_dir / "probe_variant.json").write_text(
+                json.dumps(
+                    {
+                        "variant": variant_label,
+                        "model": model,
+                        "prefix_caching": prefix_caching,
+                        "calls": calls,
+                        "max_tokens": max_tokens,
+                        "max_model_len": max_model_len,
+                        "gpu_memory_utilization": gpu_memory_utilization,
+                        "vllm_command": vllm_cmd,
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
 
             import_cmd = [
                 "python",
@@ -221,6 +243,15 @@ def _log_tail(path: Path, *, line_count: int = 120) -> str:
     return "\n".join(lines[-line_count:])
 
 
+def _prefix_caching_enabled(value: str) -> bool:
+    normalized = value.strip().lower().replace("-", "_")
+    if normalized in {"on", "true", "yes", "1", "enabled", "enable"}:
+        return True
+    if normalized in {"off", "false", "no", "0", "disabled", "disable"}:
+        return False
+    raise ValueError("prefix_caching must be one of: on, off")
+
+
 @app.local_entrypoint()
 def main(
     model: str = MODEL_NAME,
@@ -228,20 +259,24 @@ def main(
     max_tokens: int = 256,
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.80,
+    prefix_caching: str = "on",
     tool_wait_sec: float = 2.0,
     wait_every: int = 4,
 ) -> None:
+    prefix_caching_enabled = _prefix_caching_enabled(prefix_caching)
     zip_bytes = run_cloud_vllm_probe.remote(
         model=model,
         calls=calls,
         max_tokens=max_tokens,
         max_model_len=max_model_len,
         gpu_memory_utilization=gpu_memory_utilization,
+        prefix_caching=prefix_caching_enabled,
         tool_wait_sec=tool_wait_sec,
         wait_every=wait_every,
     )
     output_dir = Path("runs")
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_path = output_dir / f"modal_vllm_packet_{int(time.time())}.zip"
+    variant_label = "prefix_on" if prefix_caching_enabled else "prefix_off"
+    output_path = output_dir / f"modal_vllm_packet_{variant_label}_{int(time.time())}.zip"
     output_path.write_bytes(zip_bytes)
     print(f"Wrote {output_path}")
