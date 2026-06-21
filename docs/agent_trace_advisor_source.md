@@ -46,6 +46,8 @@ after flattening. Useful fields include:
 - `prompt_tokens`, `output_tokens`, `total_tokens`
 - `prefix_hash`, `prefix_key`, `context_hash`, `cache_key`, `kv_cache_key`
 - `prefix_cache_hits`, `prefix_cache_misses`
+- optional `fanout_variant` and `batch_window_sec` when the trace distinguishes
+  sequential versus parallel release of independent agent branches
 - optional `energy_j` and `thermal_debt_c_s`
 
 The parser also accepts nested or dotted attribute paths commonly seen in
@@ -118,6 +120,13 @@ The advisor now writes these agent-aware fields into `suitability_matrix.csv`:
 For compatibility with existing scoring, `task_p95_ms`/`task_p99_ms` also feed
 the latency metrics, `joules_per_task` feeds the energy metric, and
 `thermal_debt_per_task` feeds the thermal metric.
+
+When a trace explicitly marks independent branch execution with
+`fanout_variant: "sequential"`, GPUalpha can emit
+`agent_parallel_fanout_batching`. That recommendation is intentionally
+conservative: it is only a prompt to test releasing known-independent post-tool
+branches together, while checking workflow wall time and per-request tail
+latency.
 
 When matching serving artifacts are loaded in the same source set, agent trace
 rows also receive:

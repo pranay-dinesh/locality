@@ -112,6 +112,29 @@ with separate TTFT and latency percentiles for `long-prefill` and
 the OpenAI-compatible stream proves request timing and prompt shape, but not
 server-side KV artifact residency or hit/miss events.
 
+To test decode-heavy agent calls on one endpoint:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_decode_accel_probe.py --base-url http://127.0.0.1:8000/v1 --variant baseline --calls 8 --max-tokens 192 --capture-nvidia-smi
+```
+
+This writes `decode_accel_summary.json` with p50/p95 TTFT, TPOT, latency, and
+output-token throughput. Use it when comparing decode-side server variants such
+as speculative decoding; do not assume speculative decoding helps without a
+matching baseline.
+
+To test independent post-tool branch batching:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_fanout_batch_probe.py --base-url http://127.0.0.1:8000/v1 --variant sequential --calls 8 --max-tokens 192
+.venv\Scripts\python.exe scripts\run_fanout_batch_probe.py --base-url http://127.0.0.1:8000/v1 --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0
+```
+
+`fanout` releases independent LLM calls together after a simulated tool wait.
+The summary separates workflow wall time from per-request latency so the
+tradeoff is visible. GPUalpha emits `agent_parallel_fanout_batching` only when
+the trace explicitly marks independent branches as sequential.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

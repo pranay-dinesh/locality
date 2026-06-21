@@ -262,6 +262,55 @@ without a stronger A/B result. The packets are still useful evidence for
 partner conversations because they show the advisor can measure queue effects
 instead of guessing.
 
+## Decode Acceleration Probe
+
+Once prefix/cache wins remove most TTFT, light agent calls become decode-bound.
+The decode acceleration probe compares normal vLLM serving against draft-model
+speculative decoding on the same decode-heavy synthetic agent workflow.
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_decode_accel_probe.py --variant baseline --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80
+.venv\Scripts\modal.exe run scripts\modal_vllm_decode_accel_probe.py --variant speculative --draft-model Qwen/Qwen2.5-0.5B-Instruct --num-speculative-tokens 4 --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80
+```
+
+Observed on Modal L4 with target `Qwen/Qwen2.5-1.5B-Instruct`:
+
+| Variant | p50 TPOT | p50 latency | p95 latency | Wall time | Output tok/s |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 13.224 ms | 1437.4 ms | 1830.2 ms | 11.377 s | 66.01 |
+| Speculative draft | 19.028 ms | 1918.2 ms | 4160.0 ms | 18.400 s | 41.09 |
+
+This is a negative result. The 0.5B draft model made decode slower for this
+small target/model/workload combination, so do not promote speculative decoding
+without a model-specific acceptance-rate win.
+
+## Parallel Branch Fanout Probe
+
+The stronger decode-side optimization is to release independent post-tool agent
+branches together so the serving engine can decode-batch them. This is only
+valid when branches are independent and the application cares about workflow
+wall time more than each individual request's standalone latency.
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant sequential --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --gpu-memory-utilization 0.80 --max-num-seqs 16
+```
+
+Observed on Modal L4 with vLLM and `Qwen/Qwen2.5-1.5B-Instruct`:
+
+| Variant | Wall time | Output tok/s | p50 TPOT | p50 request latency | p95 request latency |
+|---|---:|---:|---:|---:|---:|
+| Sequential | 10.960 s | 68.52 | 13.206 ms | 1438.1 ms | 1886.0 ms |
+| Fanout | 3.017 s | 241.96 | 13.734 ms | 1913.4 ms | 2719.5 ms |
+
+Fanout cut workflow wall time by about `72.5%` and raised output-token
+throughput by about `253%`. The tradeoff is visible: per-request p50 latency
+worsened by about `33%`, so this is not a generic latency optimization. It is
+an agent-orchestration optimization for parallel branches. GPUalpha emits
+`agent_parallel_fanout_batching` when traces explicitly mark independent
+branches as sequential. The two variants produced 751 versus 730 output tokens,
+so throughput is directional; wall time is the cleanest result.
+
 ## What Success Looks Like
 
 The remote logs should show:

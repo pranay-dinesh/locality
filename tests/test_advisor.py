@@ -1326,6 +1326,63 @@ def test_advisor_recommends_prefix_prewarm_when_tool_waits_hide_cold_prefill(
     assert "900 static tokens" in recommendation["expected_delta"]
 
 
+def test_advisor_recommends_parallel_fanout_for_marked_sequential_branches(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events: list[dict[str, object]] = [
+        {
+            "workflow_id": "wf-fanout",
+            "session_id": "sess-fanout",
+            "step_id": "pre-fanout-tool-wait",
+            "span_kind": "tool",
+            "workflow_family": "decode-accel-agent-probe",
+            "start_time": "2026-06-17T00:00:00Z",
+            "end_time": "2026-06-17T00:00:01Z",
+        }
+    ]
+    for index in range(4):
+        events.append(
+            {
+                "workflow_id": "wf-fanout",
+                "session_id": "sess-fanout",
+                "step_id": f"branch-{index + 1}",
+                "span_kind": "llm",
+                "workflow_family": "decode-accel-agent-probe",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": f"2026-06-17T00:00:0{index + 1}Z",
+                "end_time": f"2026-06-17T00:00:0{index + 2}Z",
+                "prompt_tokens": 100,
+                "output_tokens": 50,
+                "prefix_hash": "fanout-prefix",
+                "prefill_ms": 50,
+                "decode_ms": 950,
+                "fanout_variant": "sequential",
+                "batch_window_sec": 0.0,
+            }
+        )
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["fanout_sequential_signal"] == 1.0
+    assert candidate["config_metadata"]["fanout_variant"] == "sequential"
+    recommendation = next(
+        item
+        for item in summary["recommendations"]
+        if item["recommendation_type"] == "agent_parallel_fanout_batching"
+    )
+    assert "Release independent post-tool LLM branches together" in recommendation[
+        "suggested_action"
+    ]
+
+
 def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     tmp_path: Path,
 ) -> None:

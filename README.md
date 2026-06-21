@@ -215,6 +215,31 @@ chunked prefill with `--max-num-batched-tokens 512` did not improve it, and
 `256` was worse, so this is a probe and negative tuning guardrail rather than
 a promoted advisor optimization.
 
+To test decode-side acceleration, compare normal vLLM with speculative decoding:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_decode_accel_probe.py --variant baseline --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80
+.venv\Scripts\modal.exe run scripts\modal_vllm_decode_accel_probe.py --variant speculative --draft-model Qwen/Qwen2.5-0.5B-Instruct --num-speculative-tokens 4 --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80
+```
+
+On this Modal L4 workload, draft-model speculative decoding regressed p50 TPOT
+from `13.2 ms` to `19.0 ms`, so GPUalpha treats it as a guardrail result, not
+an optimization to promote.
+
+For independent post-tool branches, fanout release is the strong decode-side
+win:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant sequential --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --gpu-memory-utilization 0.80 --max-num-seqs 16
+```
+
+Fanout release cut wall time from `10.96 s` to `3.02 s` (`-72.5%`) and raised
+output tokens/sec from `68.5` to `242.0` (`+253%`). The tradeoff is worse
+per-request latency, so GPUalpha emits `agent_parallel_fanout_batching` only
+when traces explicitly mark independent branches that are safe to release
+together.
+
 See `docs/modal_vllm_probe_runbook.md`.
 
 ## Local Telemetry Smoke Test

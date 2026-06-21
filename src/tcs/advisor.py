@@ -330,6 +330,16 @@ _AGENT_TRACE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
         "cacheable_prefix_tokens",
         "attributes.prompt.cacheable_prefix_tokens_estimated",
     ),
+    "fanout_variant": (
+        "fanout_variant",
+        "agent_fanout_variant",
+        "attributes.agent.fanout_variant",
+    ),
+    "batch_window_sec": (
+        "batch_window_sec",
+        "agent_batch_window_sec",
+        "attributes.agent.batch_window_sec",
+    ),
     "prefill_ms": ("prefill_ms", "prefill_duration_ms"),
     "decode_ms": ("decode_ms", "decode_duration_ms"),
     "energy_j": ("energy_j", "joules", "gpu_energy_j"),
@@ -3207,6 +3217,11 @@ def _agent_trace_candidates_from_events(
         cache_layout_opportunity_tokens = _max_optional_float(
             [item["cache_layout_opportunity_tokens"] for item in group]
         )
+        fanout_variant = _most_common_string(
+            [item["fanout_variant"] for item in group if item["fanout_variant"] != "unknown"],
+            "unknown",
+        )
+        batch_window_sec = _max_optional_float([item["batch_window_sec"] for item in group])
         prefill_ms = sum(float(item["prefill_ms"]) for item in group)
         decode_ms = sum(float(item["decode_ms"]) for item in group)
         cache_hits = sum(float(item["cache_hit_count"]) for item in group)
@@ -3243,6 +3258,11 @@ def _agent_trace_candidates_from_events(
             cache_layout_opportunity_tokens,
             prompt_tokens_per_llm_call,
         )
+        fanout_sequential_signal = (
+            1.0
+            if fanout_variant == "sequential" and llm_call_count >= 4.0 and tool_wait_ms > 0.0
+            else 0.0
+        )
         task_p95_ms = _percentile(task_durations, 0.95)
         task_p99_ms = _percentile(task_durations, 0.99)
         joules_per_task = _divide(
@@ -3266,6 +3286,8 @@ def _agent_trace_candidates_from_events(
             "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
             "cache_layout_opportunity_tokens": cache_layout_opportunity_tokens,
             "cache_layout_opportunity_ratio": cache_layout_opportunity_ratio,
+            "fanout_sequential_signal": fanout_sequential_signal,
+            "batch_window_sec": batch_window_sec,
             "session_affinity_value": session_affinity_value,
             "task_p95_ms": task_p95_ms,
             "task_p99_ms": task_p99_ms,
@@ -3302,6 +3324,8 @@ def _agent_trace_candidates_from_events(
                     "model_id": model_id,
                     "gpu_pool": gpu_pool,
                     "static_context_position": static_context_position,
+                    "fanout_variant": fanout_variant,
+                    "batch_window_sec": batch_window_sec,
                     "trace_start_s": group_start,
                     "trace_end_s": group_end,
                     "source_filename": source.name,
@@ -3500,6 +3524,14 @@ def _normalize_agent_trace_span(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["cacheable_prefix_tokens_estimated"]),
         ),
+        "fanout_variant": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["fanout_variant"]),
+        ),
+        "batch_window_sec": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["batch_window_sec"]),
+        ),
         "cache_hit_count": _first_flat_metric(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["cache_hits"]),
@@ -3557,6 +3589,11 @@ def _summarize_agent_workflow(
     cacheable_prefix_tokens_estimated = _max_optional_float(
         [span["cacheable_prefix_tokens_estimated"] for span in llm_spans]
     )
+    fanout_variant = _most_common_string(
+        [span["fanout_variant"] for span in llm_spans if span["fanout_variant"]],
+        "unknown",
+    )
+    batch_window_sec = _max_optional_float([span["batch_window_sec"] for span in llm_spans])
     cache_layout_opportunity_tokens = None
     if (
         static_context_position not in {"unknown", "stable-prefix"}
@@ -3597,6 +3634,8 @@ def _summarize_agent_workflow(
         "static_context_tokens_estimated": static_context_tokens_estimated,
         "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
         "cache_layout_opportunity_tokens": cache_layout_opportunity_tokens,
+        "fanout_variant": fanout_variant,
+        "batch_window_sec": batch_window_sec,
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
         "prefill_ms": sum(float(span["prefill_ms"]) for span in llm_spans),
@@ -7602,6 +7641,8 @@ def _agent_trace_recommendations(
         session_affinity_value = metrics.get("session_affinity_value")
         tool_wait_ratio = metrics.get("tool_wait_ratio")
         prefill_decode_ratio = metrics.get("prefill_decode_ratio")
+        fanout_sequential_signal = metrics.get("fanout_sequential_signal")
+        llm_calls_per_workflow = metrics.get("llm_calls_per_workflow")
 
         telemetry_window_sample_count = metrics.get("telemetry_window_sample_count")
         if telemetry_window_sample_count is not None and telemetry_window_sample_count > 0:
@@ -7729,6 +7770,29 @@ def _agent_trace_recommendations(
                         "Agent workflows naturally pause for tools and retrieval. Those gaps "
                         "are candidates for read-only analysis of prefill scheduling, hot-pool "
                         "avoidance, and cache-preserving placement."
+                    ),
+                )
+            )
+
+        if fanout_sequential_signal is not None and fanout_sequential_signal >= 1.0:
+            recommendations.append(
+                AdvisorRecommendation(
+                    recommendation_type="agent_parallel_fanout_batching",
+                    target=candidate.candidate_id,
+                    suggested_action=(
+                        f"Release independent post-tool LLM branches together for "
+                        f"{candidate.workload_label}"
+                    ),
+                    expected_delta=(
+                        f"{_format_optional(llm_calls_per_workflow)} LLM calls/workflow, "
+                        f"tool-wait ratio {_format_ratio(tool_wait_ratio)}"
+                    ),
+                    confidence=min(candidate.confidence, 0.78),
+                    rationale=(
+                        "The trace explicitly marks independent agent branches as "
+                        "sequential. Batch their release after the shared tool wait so "
+                        "the serving engine can decode-batch parallel branches; verify "
+                        "workflow wall time and per-request tail latency together."
                     ),
                 )
             )
