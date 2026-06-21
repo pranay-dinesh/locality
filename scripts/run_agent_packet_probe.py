@@ -550,6 +550,9 @@ def build_agent_trace_row(
     model: str,
     gpu_pool: str,
     prefix_hash: str,
+    static_context_position: str = "stable-prefix",
+    static_context_tokens_estimated: int | None = None,
+    cacheable_prefix_tokens_estimated: int | None = None,
 ) -> dict[str, Any]:
     cache_hits = 1 if result.repeated_prefix_observed else 0
     cache_misses = 0 if result.repeated_prefix_observed else 1
@@ -572,6 +575,9 @@ def build_agent_trace_row(
         "prompt_tokens_estimated": result.prompt_tokens_estimated,
         "output_tokens_estimated": result.output_tokens_estimated,
         "prefix_hash": prefix_hash,
+        "static_context_position": static_context_position,
+        "static_context_tokens_estimated": static_context_tokens_estimated,
+        "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
         "prefix_cache_hits": cache_hits,
         "prefix_cache_misses": cache_misses,
         "prefill_ms": result.ttft_ms,
@@ -871,6 +877,9 @@ def run_probe(args: argparse.Namespace) -> Path:
         if args.static_context_repetitions > 0
         else 0
     )
+    cacheable_prefix_tokens_estimated = prompt_token_estimate(
+        [{"role": args.developer_role, "content": part} for part in prefix_parts]
+    )
     prefix_hash = "prefix-" + stable_hash(*prefix_parts, length=12)
     session_id = "sess-" + stable_hash(engine, model, prefix_hash, length=12)
     workflow_id = "wf-" + stable_hash(session_id, packet_timestamp, length=12)
@@ -914,6 +923,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 "static_context_repetitions": args.static_context_repetitions,
                 "static_context_position": args.static_context_position,
                 "static_context_tokens_estimated": static_context_tokens_estimated,
+                "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
                 "stream": True,
                 "stream_usage_requested": include_stream_usage,
                 "stored_prompt_text": False,
@@ -970,6 +980,9 @@ def run_probe(args: argparse.Namespace) -> Path:
                     model=model,
                     gpu_pool=args.gpu_pool,
                     prefix_hash=prefix_hash,
+                    static_context_position=args.static_context_position,
+                    static_context_tokens_estimated=static_context_tokens_estimated,
+                    cacheable_prefix_tokens_estimated=cacheable_prefix_tokens_estimated,
                 )
             )
             request_rows.append(
@@ -1024,6 +1037,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         "static_context_repetitions": args.static_context_repetitions,
         "static_context_position": args.static_context_position,
         "static_context_tokens_estimated": static_context_tokens_estimated,
+        "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
         "tool_wait_sec": args.tool_wait_sec,
         "stored_prompt_text": False,
         "stored_completion_text": False,

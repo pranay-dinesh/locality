@@ -172,6 +172,8 @@ With prefix caching on, prompt layout also matters. The same long repeated
 context ran faster when static context came before per-step dynamic context:
 warm p95 TTFT dropped from about 192.4 ms to 39.0 ms on the Modal L4 probe,
 with the same median prompt token count.
+Packets that expose this safe layout metadata now produce an
+`agent_prompt_layout_canonicalization` advisor recommendation.
 
 See `docs/modal_vllm_probe_runbook.md`.
 

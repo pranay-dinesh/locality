@@ -1104,6 +1104,176 @@ def test_advisor_parses_openinference_nested_attributes(
     assert "attributes.gen_ai.request.model" in model_aliases
 
 
+def test_advisor_recommends_prompt_layout_canonicalization_for_cache_hostile_context(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events = [
+        {
+            "workflow_id": "wf-layout",
+            "session_id": "sess-layout",
+            "step_id": "plan",
+            "span_kind": "llm",
+            "workflow_family": "coding-agent",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:00Z",
+            "end_time": "2026-06-17T00:00:02Z",
+            "prompt_tokens": 1500,
+            "output_tokens": 64,
+            "prefix_hash": "short-dynamic-prefix",
+            "static_context_position": "dynamic-before-static",
+            "static_context_tokens_estimated": 900,
+            "cacheable_prefix_tokens_estimated": 80,
+            "prefill_ms": 900,
+            "decode_ms": 1000,
+        },
+        {
+            "workflow_id": "wf-layout",
+            "session_id": "sess-layout",
+            "step_id": "tool-wait",
+            "span_kind": "tool",
+            "workflow_family": "coding-agent",
+            "start_time": "2026-06-17T00:00:02Z",
+            "end_time": "2026-06-17T00:00:04Z",
+        },
+        {
+            "workflow_id": "wf-layout",
+            "session_id": "sess-layout",
+            "step_id": "fix",
+            "span_kind": "llm",
+            "workflow_family": "coding-agent",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:04Z",
+            "end_time": "2026-06-17T00:00:06Z",
+            "prompt_tokens": 1500,
+            "output_tokens": 64,
+            "prefix_hash": "short-dynamic-prefix",
+            "static_context_position": "dynamic-before-static",
+            "static_context_tokens_estimated": 900,
+            "cacheable_prefix_tokens_estimated": 80,
+            "prefill_ms": 910,
+            "decode_ms": 990,
+        },
+    ]
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["static_context_tokens_estimated"] == 900.0
+    assert candidate["metrics"]["cacheable_prefix_tokens_estimated"] == 80.0
+    assert candidate["metrics"]["cache_layout_opportunity_tokens"] == 900.0
+    assert candidate["metrics"]["cache_layout_opportunity_ratio"] == 0.6
+    assert candidate["config_metadata"]["static_context_position"] == "dynamic-before-static"
+    recommendation = next(
+        item
+        for item in summary["recommendations"]
+        if item["recommendation_type"] == "agent_prompt_layout_canonicalization"
+    )
+    assert "Move stable system/developer/retrieval context" in recommendation["suggested_action"]
+    assert "~900 repeated tokens" in recommendation["expected_delta"]
+
+    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(encoding="utf-8")
+    assert "cache_layout_opportunity_tokens" in csv_text
+    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(encoding="utf-8")
+    assert "agent_prompt_layout_canonicalization" in markdown
+
+
+def test_advisor_copies_prompt_layout_metadata_from_serving_context(
+    tmp_path: Path,
+) -> None:
+    trace_source = tmp_path / "agent_trace.jsonl"
+    trace_events = [
+        {
+            "workflow_id": "wf-layout",
+            "session_id": "sess-layout",
+            "step_id": "plan",
+            "span_kind": "llm",
+            "workflow_family": "coding-agent",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:00Z",
+            "end_time": "2026-06-17T00:00:02Z",
+            "prompt_tokens": 1500,
+            "output_tokens": 64,
+            "prefix_hash": "short-dynamic-prefix",
+        },
+        {
+            "workflow_id": "wf-layout",
+            "session_id": "sess-layout",
+            "step_id": "fix",
+            "span_kind": "llm",
+            "workflow_family": "coding-agent",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:04Z",
+            "end_time": "2026-06-17T00:00:06Z",
+            "prompt_tokens": 1500,
+            "output_tokens": 64,
+            "prefix_hash": "short-dynamic-prefix",
+        },
+    ]
+    trace_source.write_text(
+        "\n".join(json.dumps(event) for event in trace_events),
+        encoding="utf-8",
+    )
+    serving_source = tmp_path / "vllm_request_dump.json"
+    serving_source.write_text(
+        json.dumps(
+            {
+                "metadata": {"engine": "vllm"},
+                "request_logs": [
+                    {
+                        "request_id": "req-1",
+                        "workload_label": "coding-agent",
+                        "engine": "vllm",
+                        "model_name": "unit-coder",
+                        "gpu_pool": "pool-a",
+                        "arrival_time": "2026-06-17T00:00:00Z",
+                        "finished_time": "2026-06-17T00:00:02Z",
+                        "latency_ms": 2000,
+                        "time_to_first_token_ms": 180,
+                        "num_prompt_tokens": 1500,
+                        "num_generated_tokens": 64,
+                        "payload_metadata": {
+                            "static_context_position": "dynamic-before-static",
+                            "static_context_tokens_estimated": 900,
+                            "cacheable_prefix_tokens_estimated": 80,
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(
+        AdvisorConfig(sources=[trace_source, serving_source], out_dir=tmp_path / "advisor")
+    )
+
+    agent = next(
+        candidate
+        for candidate in summary["candidates"]
+        if candidate["source_type"] == "agent_trace"
+    )
+    assert agent["metrics"]["serving_context_count"] == 1.0
+    assert agent["metrics"]["cache_layout_opportunity_tokens"] == 900.0
+    assert agent["config_metadata"]["static_context_position"] == "dynamic-before-static"
+    recommendation_types = {
+        recommendation["recommendation_type"] for recommendation in summary["recommendations"]
+    }
+    assert "agent_prompt_layout_canonicalization" in recommendation_types
+
+
 def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     tmp_path: Path,
 ) -> None:

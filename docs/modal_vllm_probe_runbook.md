@@ -131,6 +131,12 @@ The output token counts differed between the two runs, so TTFT is the cleanest
 signal. The useful-token throughput still improved because the stable-prefix
 layout removed repeated prefill work from the warm calls.
 
+GPUalpha now carries this into the advisor report when packets include safe
+layout metadata. If a trace shows large repeated static context behind
+per-step dynamic text, the recommendations table includes
+`agent_prompt_layout_canonicalization`, with the estimated repeated tokens that
+can be moved into the cacheable prefix.
+
 ## What Success Looks Like
 
 The remote logs should show:

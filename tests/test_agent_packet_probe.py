@@ -135,6 +135,51 @@ def test_generic_openai_compatible_row_uses_importable_aliases() -> None:
     assert row["prefix_cache_miss"] is True
 
 
+def test_agent_trace_row_records_prompt_layout_metadata_without_text() -> None:
+    result = probe.CallResult(
+        request_id="req-0003",
+        response_id="chatcmpl-unit",
+        step_id="layout",
+        start_time="2026-06-19T00:00:00.000Z",
+        end_time="2026-06-19T00:00:01.000Z",
+        latency_ms=1000.0,
+        ttft_ms=130.0,
+        tpot_ms=20.0,
+        prompt_tokens=1200,
+        output_tokens=24,
+        prompt_tokens_estimated=True,
+        output_tokens_estimated=False,
+        output_chars=96,
+        stream_chunk_count=24,
+        finish_reason="stop",
+        repeated_prefix_observed=True,
+    )
+
+    row = probe.build_agent_trace_row(
+        result,
+        workflow_id="wf-unit",
+        session_id="sess-unit",
+        workflow_family="coding-agent-probe",
+        engine="vllm",
+        model="unit-model",
+        gpu_pool="pool-a",
+        prefix_hash="prefix-short",
+        static_context_position="dynamic-before-static",
+        static_context_tokens_estimated=900,
+        cacheable_prefix_tokens_estimated=72,
+    )
+
+    serialized = json.dumps(row).lower()
+    assert "messages" not in serialized
+    assert "raw prompt" not in serialized
+    assert "raw tool output" not in serialized
+    assert row["static_context_position"] == "dynamic-before-static"
+    assert row["static_context_tokens_estimated"] == 900
+    assert row["cacheable_prefix_tokens_estimated"] == 72
+    assert row["stored_prompt_text"] is False
+    assert row["stored_completion_text"] is False
+
+
 def test_write_engine_dump_uses_generic_request_dump_for_ollama(tmp_path: Path) -> None:
     path = probe.write_engine_dump(
         tmp_path,

@@ -73,6 +73,10 @@ _METRIC_KEYS = [
     "prefill_decode_ratio",
     "cache_reuse_opportunity",
     "cache_reuse_score",
+    "static_context_tokens_estimated",
+    "cacheable_prefix_tokens_estimated",
+    "cache_layout_opportunity_tokens",
+    "cache_layout_opportunity_ratio",
     "session_affinity_value",
     "task_p95_ms",
     "task_p99_ms",
@@ -308,6 +312,24 @@ _AGENT_TRACE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
     "prefix_key": ("prefix_hash", "prefix_key", "cache_key", "context_hash", "kv_cache_key"),
     "cache_hits": ("prefix_cache_hits", "cache_hits", "kv_cache_hits"),
     "cache_misses": ("prefix_cache_misses", "cache_misses", "kv_cache_misses"),
+    "static_context_position": (
+        "static_context_position",
+        "prompt_layout",
+        "context_layout",
+        "attributes.prompt.static_context_position",
+    ),
+    "static_context_tokens_estimated": (
+        "static_context_tokens_estimated",
+        "static_context_tokens",
+        "long_static_context_tokens_estimated",
+        "attributes.prompt.static_context_tokens_estimated",
+    ),
+    "cacheable_prefix_tokens_estimated": (
+        "cacheable_prefix_tokens_estimated",
+        "stable_prefix_tokens_estimated",
+        "cacheable_prefix_tokens",
+        "attributes.prompt.cacheable_prefix_tokens_estimated",
+    ),
     "prefill_ms": ("prefill_ms", "prefill_duration_ms"),
     "decode_ms": ("decode_ms", "decode_duration_ms"),
     "energy_j": ("energy_j", "joules", "gpu_energy_j"),
@@ -2285,6 +2307,28 @@ def _serving_request_candidates_from_events(
             [item["workload_label"] for item in group],
             source.stem,
         )
+        static_context_position = _most_common_string(
+            [
+                item["static_context_position"]
+                for item in group
+                if item["static_context_position"] != "unknown"
+            ],
+            "unknown",
+        )
+        static_context_tokens_estimated = _max_optional_float(
+            [item["static_context_tokens_estimated"] for item in group]
+        )
+        cacheable_prefix_tokens_estimated = _max_optional_float(
+            [item["cacheable_prefix_tokens_estimated"] for item in group]
+        )
+        cache_layout_opportunity_tokens = None
+        if (
+            static_context_position not in {"unknown", "stable-prefix"}
+            and static_context_tokens_estimated is not None
+            and static_context_tokens_estimated > 0
+        ):
+            cache_layout_opportunity_tokens = static_context_tokens_estimated
+        prompt_tokens_per_request = _divide(prompt_tokens, request_count)
         metrics: dict[str, float | None] = {
             "request_count": request_count,
             "completed_request_count": completed_count,
@@ -2302,6 +2346,13 @@ def _serving_request_candidates_from_events(
             "cache_hit_ratio": cache_hit_ratio,
             "cache_hit_count": cache_hits,
             "cache_miss_count": cache_misses,
+            "static_context_tokens_estimated": static_context_tokens_estimated,
+            "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
+            "cache_layout_opportunity_tokens": cache_layout_opportunity_tokens,
+            "cache_layout_opportunity_ratio": _divide(
+                cache_layout_opportunity_tokens,
+                prompt_tokens_per_request,
+            ),
             "joules_per_request": _divide(joules_total, completed_count),
             "thermal_debt_c_s": _divide(thermal_debt_c_s, completed_count),
         }
@@ -2320,6 +2371,7 @@ def _serving_request_candidates_from_events(
                     "engine": engine,
                     "model_id": model_id,
                     "gpu_pool": gpu_pool,
+                    "static_context_position": static_context_position,
                     "observed_start_s": start_s,
                     "observed_end_s": end_s,
                     "observed_duration_sec": observed_duration_sec,
@@ -2952,6 +3004,34 @@ def _normalize_serving_request_event(
         )
         or 0.0
     )
+    static_context_position = (
+        _first_flat_string(
+            flat,
+            [
+                "static_context_position",
+                "prompt_layout",
+                "context_layout",
+                "payload_metadata.static_context_position",
+            ],
+        )
+        or "unknown"
+    )
+    static_context_tokens_estimated = _first_flat_metric(
+        flat,
+        [
+            "static_context_tokens_estimated",
+            "static_context_tokens",
+            "payload_metadata.static_context_tokens_estimated",
+        ],
+    )
+    cacheable_prefix_tokens_estimated = _first_flat_metric(
+        flat,
+        [
+            "cacheable_prefix_tokens_estimated",
+            "stable_prefix_tokens_estimated",
+            "payload_metadata.cacheable_prefix_tokens_estimated",
+        ],
+    )
     return {
         "request_id": _first_flat_string(flat, ["request_id", "id", "span_id"])
         or f"{source.stem}-{index:04d}",
@@ -2970,6 +3050,9 @@ def _normalize_serving_request_event(
         "tpot_ms": tpot_ms or 0.0,
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
+        "static_context_position": static_context_position,
+        "static_context_tokens_estimated": static_context_tokens_estimated,
+        "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
         "cache_hit_count": cache_hits,
         "cache_miss_count": cache_misses,
         "joules": _first_flat_metric(flat, ["energy_j", "joules", "gpu_energy_j"]) or 0.0,
@@ -3107,6 +3190,23 @@ def _agent_trace_candidates_from_events(
         repeated_prefix_total = float(_repeated_value_count(prefix_keys))
         prompt_tokens = sum(float(item["prompt_tokens"]) for item in group)
         output_tokens = sum(float(item["output_tokens"]) for item in group)
+        static_context_position = _most_common_string(
+            [
+                item["static_context_position"]
+                for item in group
+                if item["static_context_position"] != "unknown"
+            ],
+            "unknown",
+        )
+        static_context_tokens_estimated = _max_optional_float(
+            [item["static_context_tokens_estimated"] for item in group]
+        )
+        cacheable_prefix_tokens_estimated = _max_optional_float(
+            [item["cacheable_prefix_tokens_estimated"] for item in group]
+        )
+        cache_layout_opportunity_tokens = _max_optional_float(
+            [item["cache_layout_opportunity_tokens"] for item in group]
+        )
         prefill_ms = sum(float(item["prefill_ms"]) for item in group)
         decode_ms = sum(float(item["decode_ms"]) for item in group)
         cache_hits = sum(float(item["cache_hit_count"]) for item in group)
@@ -3138,6 +3238,11 @@ def _agent_trace_candidates_from_events(
             if prefill_ms > 0 or decode_ms > 0
             else _divide(prompt_tokens, output_tokens)
         )
+        prompt_tokens_per_llm_call = _divide(prompt_tokens, llm_call_count)
+        cache_layout_opportunity_ratio = _divide(
+            cache_layout_opportunity_tokens,
+            prompt_tokens_per_llm_call,
+        )
         task_p95_ms = _percentile(task_durations, 0.95)
         task_p99_ms = _percentile(task_durations, 0.99)
         joules_per_task = _divide(
@@ -3157,6 +3262,10 @@ def _agent_trace_candidates_from_events(
             "prefill_decode_ratio": prefill_decode_ratio,
             "cache_reuse_opportunity": repeated_prefix_ratio,
             "cache_reuse_score": cache_reuse_score,
+            "static_context_tokens_estimated": static_context_tokens_estimated,
+            "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
+            "cache_layout_opportunity_tokens": cache_layout_opportunity_tokens,
+            "cache_layout_opportunity_ratio": cache_layout_opportunity_ratio,
             "session_affinity_value": session_affinity_value,
             "task_p95_ms": task_p95_ms,
             "task_p99_ms": task_p99_ms,
@@ -3192,6 +3301,7 @@ def _agent_trace_candidates_from_events(
                     "engine": engine,
                     "model_id": model_id,
                     "gpu_pool": gpu_pool,
+                    "static_context_position": static_context_position,
                     "trace_start_s": group_start,
                     "trace_end_s": group_end,
                     "source_filename": source.name,
@@ -3378,6 +3488,18 @@ def _normalize_agent_trace_span(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["prefix_key"]),
         ),
+        "static_context_position": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["static_context_position"]),
+        ),
+        "static_context_tokens_estimated": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["static_context_tokens_estimated"]),
+        ),
+        "cacheable_prefix_tokens_estimated": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["cacheable_prefix_tokens_estimated"]),
+        ),
         "cache_hit_count": _first_flat_metric(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["cache_hits"]),
@@ -3425,6 +3547,23 @@ def _summarize_agent_workflow(
     prompt_tokens = sum(float(span["prompt_tokens"]) for span in llm_spans)
     output_tokens = sum(float(span["output_tokens"]) for span in llm_spans)
     tool_wait_ms = sum(float(span["duration_ms"]) for span in tool_spans)
+    static_context_position = _most_common_string(
+        [span["static_context_position"] for span in llm_spans if span["static_context_position"]],
+        "unknown",
+    )
+    static_context_tokens_estimated = _max_optional_float(
+        [span["static_context_tokens_estimated"] for span in llm_spans]
+    )
+    cacheable_prefix_tokens_estimated = _max_optional_float(
+        [span["cacheable_prefix_tokens_estimated"] for span in llm_spans]
+    )
+    cache_layout_opportunity_tokens = None
+    if (
+        static_context_position not in {"unknown", "stable-prefix"}
+        and static_context_tokens_estimated is not None
+        and static_context_tokens_estimated > 0
+    ):
+        cache_layout_opportunity_tokens = static_context_tokens_estimated
     workflow_family = explicit_family or _classify_agent_workflow(
         llm_call_count=len(llm_spans),
         tool_wait_ratio=_ratio(tool_wait_ms, duration_ms),
@@ -3454,6 +3593,10 @@ def _summarize_agent_workflow(
         "prefix_observation_count": len(prefix_keys),
         "repeated_prefix_count": repeated_prefix_count,
         "prefix_keys": prefix_keys,
+        "static_context_position": static_context_position,
+        "static_context_tokens_estimated": static_context_tokens_estimated,
+        "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens_estimated,
+        "cache_layout_opportunity_tokens": cache_layout_opportunity_tokens,
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
         "prefill_ms": sum(float(span["prefill_ms"]) for span in llm_spans),
@@ -7185,6 +7328,10 @@ def _copy_serving_context_metrics(
 
     fill_if_missing = [
         "useful_tokens_per_sec",
+        "static_context_tokens_estimated",
+        "cacheable_prefix_tokens_estimated",
+        "cache_layout_opportunity_tokens",
+        "cache_layout_opportunity_ratio",
         "joules_per_output_token",
         "facility_joules_per_output_token",
         "water_ml_per_output_token",
@@ -7204,6 +7351,13 @@ def _copy_serving_context_metrics(
     for key in ["safe_temp_limit_c", "gpu_name"]:
         if agent.config_metadata.get(key) is None and serving.config_metadata.get(key) is not None:
             agent.config_metadata[key] = serving.config_metadata[key]
+    if (
+        agent.config_metadata.get("static_context_position") in (None, "unknown")
+        and serving.config_metadata.get("static_context_position") is not None
+    ):
+        agent.config_metadata["static_context_position"] = serving.config_metadata[
+            "static_context_position"
+        ]
 
 
 def _derive_cost_and_facility_metrics(
@@ -7442,6 +7596,8 @@ def _agent_trace_recommendations(
         metrics = candidate.metrics
         repeated_prefix_ratio = metrics.get("repeated_prefix_ratio")
         cache_reuse_score = metrics.get("cache_reuse_score")
+        cache_layout_opportunity_tokens = metrics.get("cache_layout_opportunity_tokens")
+        cache_layout_opportunity_ratio = metrics.get("cache_layout_opportunity_ratio")
         session_affinity_value = metrics.get("session_affinity_value")
         tool_wait_ratio = metrics.get("tool_wait_ratio")
         prefill_decode_ratio = metrics.get("prefill_decode_ratio")
@@ -7486,6 +7642,33 @@ def _agent_trace_recommendations(
                         "This row combines workflow shape with live-engine or "
                         "serving metrics. Use it as an evidence packet before "
                         "turning recommendations into config changes."
+                    ),
+                )
+            )
+
+        if (
+            cache_layout_opportunity_tokens is not None
+            and cache_layout_opportunity_tokens >= 256.0
+        ):
+            recommendations.append(
+                AdvisorRecommendation(
+                    recommendation_type="agent_prompt_layout_canonicalization",
+                    target=candidate.candidate_id,
+                    suggested_action=(
+                        "Move stable system/developer/retrieval context before "
+                        f"per-step dynamic text for {candidate.workload_label}"
+                    ),
+                    expected_delta=(
+                        f"~{cache_layout_opportunity_tokens:.0f} repeated tokens can move "
+                        f"into the cacheable prefix; opportunity ratio "
+                        f"{_format_ratio(cache_layout_opportunity_ratio)}"
+                    ),
+                    confidence=min(candidate.confidence, 0.82),
+                    rationale=(
+                        "The trace shows large repeated static context behind "
+                        "request-specific text. Canonicalize prompt layout so invariant "
+                        "context comes first, then rerun the packet with prefix caching "
+                        "enabled to verify TTFT and prefill latency."
                     ),
                 )
             )
@@ -8544,6 +8727,10 @@ def _write_csv(out_dir: Path, candidates: list[AdvisorCandidate]) -> None:
         "prefill_decode_ratio",
         "cache_reuse_opportunity",
         "cache_reuse_score",
+        "static_context_tokens_estimated",
+        "cacheable_prefix_tokens_estimated",
+        "cache_layout_opportunity_tokens",
+        "cache_layout_opportunity_ratio",
         "session_affinity_value",
         "task_p95_ms",
         "task_p99_ms",
@@ -8684,15 +8871,16 @@ def _write_markdown(out_dir: Path, summary: dict[str, Any]) -> None:
                 "",
                 "## Agent Workflow Signals",
                 "",
-                "| Workload | Engine/pool | Workflows | LLM/workflow | Tool wait | Prefix reuse | Cache score | Task p95 | J/task | Thermal debt/task | Serving context | Serving overlap s | Serving cache | Telemetry samples | Max temp C | Avg power W | Telemetry energy J |",
-                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+                "| Workload | Engine/pool | Workflows | LLM/workflow | Tool wait | Prefix reuse | Cache score | Static ctx | Cacheable prefix | Layout gap | Task p95 | J/task | Thermal debt/task | Serving context | Serving overlap s | Serving cache | Telemetry samples | Max temp C | Avg power W | Telemetry energy J |",
+                "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
             ]
         )
         for candidate in agent_candidates[:12]:
             metrics = candidate["metrics"]
             lines.append(
                 "| {workload} | {engine} | {workflows} | {llm_calls} | {tool_wait} | "
-                "{prefix_reuse} | {cache_score} | {task_p95} | {joules_task} | "
+                "{prefix_reuse} | {cache_score} | {static_context} | "
+                "{cacheable_prefix} | {layout_gap} | {task_p95} | {joules_task} | "
                 "{debt_task} | {serving_context} | {serving_overlap} | "
                 "{serving_cache} | {telemetry_samples} | {telemetry_max_temp} | "
                 "{telemetry_avg_power} | {telemetry_energy} |".format(
@@ -8703,6 +8891,15 @@ def _write_markdown(out_dir: Path, summary: dict[str, Any]) -> None:
                     tool_wait=_format_ratio(metrics.get("tool_wait_ratio")),
                     prefix_reuse=_format_ratio(metrics.get("repeated_prefix_ratio")),
                     cache_score=_format_optional(metrics.get("cache_reuse_score")),
+                    static_context=_format_optional(
+                        metrics.get("static_context_tokens_estimated")
+                    ),
+                    cacheable_prefix=_format_optional(
+                        metrics.get("cacheable_prefix_tokens_estimated")
+                    ),
+                    layout_gap=_format_optional(
+                        metrics.get("cache_layout_opportunity_tokens")
+                    ),
                     task_p95=_format_optional(metrics.get("task_p95_ms")),
                     joules_task=_format_optional(metrics.get("joules_per_task")),
                     debt_task=_format_optional(metrics.get("thermal_debt_per_task")),

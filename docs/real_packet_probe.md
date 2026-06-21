@@ -68,6 +68,12 @@ comparison with the same content and token count. This is useful when validating
 whether an agent framework is accidentally putting request-specific state before
 large shared instructions, policies, or retrieved context.
 
+The probe records only safe prompt-layout metadata in `agent_trace.jsonl`:
+`static_context_position`, `static_context_tokens_estimated`, and
+`cacheable_prefix_tokens_estimated`. GPUalpha uses those fields to emit
+`agent_prompt_layout_canonicalization` when a packet shows large repeated static
+context that could be moved into the cacheable prefix.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell
