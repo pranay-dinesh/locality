@@ -77,6 +77,7 @@ def run_cloud_vllm_probe(
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.80,
     prefix_caching: bool = True,
+    static_context_repetitions: int = 0,
     tool_wait_sec: float = 2.0,
     wait_every: int = 4,
     startup_timeout_sec: int = 900,
@@ -91,7 +92,12 @@ def run_cloud_vllm_probe(
     repo_dir = Path(REMOTE_REPO_DIR)
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     variant_label = "prefix_on" if prefix_caching else "prefix_off"
-    packet_dir = repo_dir / "runs" / f"modal_vllm_packet_probe_{timestamp}_{variant_label}"
+    context_label = (
+        f"ctx{static_context_repetitions}" if static_context_repetitions > 0 else "ctx0"
+    )
+    packet_dir = (
+        repo_dir / "runs" / f"modal_vllm_packet_probe_{timestamp}_{variant_label}_{context_label}"
+    )
     report_dir = repo_dir / "reports" / f"{packet_dir.name}_import"
     vllm_log = repo_dir / "runs" / f"{packet_dir.name}_vllm.log"
     packet_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -154,6 +160,8 @@ def run_cloud_vllm_probe(
                 "--wait-every",
                 str(wait_every),
                 "--repeat-prefix-heavy",
+                "--static-context-repetitions",
+                str(static_context_repetitions),
                 "--capture-nvidia-smi",
                 "--out-dir",
                 str(packet_dir),
@@ -170,6 +178,7 @@ def run_cloud_vllm_probe(
                         "max_tokens": max_tokens,
                         "max_model_len": max_model_len,
                         "gpu_memory_utilization": gpu_memory_utilization,
+                        "static_context_repetitions": static_context_repetitions,
                         "vllm_command": vllm_cmd,
                     },
                     indent=2,
@@ -260,10 +269,13 @@ def main(
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.80,
     prefix_caching: str = "on",
+    static_context_repetitions: int = 0,
     tool_wait_sec: float = 2.0,
     wait_every: int = 4,
 ) -> None:
     prefix_caching_enabled = _prefix_caching_enabled(prefix_caching)
+    if static_context_repetitions < 0:
+        raise ValueError("static_context_repetitions must be 0 or greater")
     zip_bytes = run_cloud_vllm_probe.remote(
         model=model,
         calls=calls,
@@ -271,12 +283,16 @@ def main(
         max_model_len=max_model_len,
         gpu_memory_utilization=gpu_memory_utilization,
         prefix_caching=prefix_caching_enabled,
+        static_context_repetitions=static_context_repetitions,
         tool_wait_sec=tool_wait_sec,
         wait_every=wait_every,
     )
     output_dir = Path("runs")
     output_dir.mkdir(parents=True, exist_ok=True)
     variant_label = "prefix_on" if prefix_caching_enabled else "prefix_off"
-    output_path = output_dir / f"modal_vllm_packet_{variant_label}_{int(time.time())}.zip"
+    context_label = (
+        f"ctx{static_context_repetitions}" if static_context_repetitions > 0 else "ctx0"
+    )
+    output_path = output_dir / f"modal_vllm_packet_{variant_label}_{context_label}_{int(time.time())}.zip"
     output_path.write_bytes(zip_bytes)
     print(f"Wrote {output_path}")

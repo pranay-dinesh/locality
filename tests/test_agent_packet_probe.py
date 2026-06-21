@@ -183,6 +183,38 @@ def test_build_messages_can_add_repeated_prefix_context() -> None:
     assert messages[-1]["content"] == "Say ok."
 
 
+def test_build_messages_can_add_long_static_context_without_prompt_storage() -> None:
+    step = probe.WorkflowStep(step_id="unit", user_message="Say ok.")
+
+    messages = probe.build_messages(
+        step,
+        developer_role="system",
+        repeat_prefix_heavy=True,
+        static_context_repetitions=3,
+    )
+
+    assert [message["role"] for message in messages] == [
+        "system",
+        "system",
+        "system",
+        "system",
+        "user",
+    ]
+    assert messages[3]["content"].count(probe.LONG_STATIC_CONTEXT_BLOCK) == 3
+    assert "001." in messages[3]["content"]
+    assert "003." in messages[3]["content"]
+    assert messages[-1]["content"] == "Say ok."
+
+
+def test_build_static_context_rejects_negative_repetitions() -> None:
+    try:
+        probe.build_static_context(-1)
+    except ValueError as exc:
+        assert "static-context-repetitions" in str(exc)
+    else:
+        raise AssertionError("expected negative repetitions to fail")
+
+
 def test_validation_command_matches_import_check_contract() -> None:
     command = probe.validation_command(Path("runs") / "agent_packet_probe_20260619T000000Z")
 

@@ -50,6 +50,17 @@ For a longer local 5060 pressure run:
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
+For a cache-sensitive long-prefix vLLM run:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine vllm --scenario coding-agent --calls 24 --max-tokens 128 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --static-context-repetitions 48 --capture-nvidia-smi
+```
+
+`--static-context-repetitions` appends repeated sanitized context blocks to every
+request. The prompt text is sent to the local server but is not stored in
+GPUalpha's output artifacts. Use it when validating prefix-cache or session
+locality recommendations; keep it at `0` for a light smoke packet.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

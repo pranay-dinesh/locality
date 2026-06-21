@@ -157,6 +157,17 @@ To run a true cloud vLLM packet without installing WSL, use:
 .venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py
 ```
 
+To test a cache-locality action, run the same long-prefix workload with prefix
+caching off and on:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py --prefix-caching off --static-context-repetitions 48 --max-tokens 128
+.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py --prefix-caching on --static-context-repetitions 48 --max-tokens 128
+```
+
+On Modal L4 with Qwen2.5-1.5B-Instruct, this cut warm p95 TTFT from about
+184.8 ms to 42.3 ms and improved useful output tokens/sec by about 14%.
+
 See `docs/modal_vllm_probe_runbook.md`.
 
 ## Local Telemetry Smoke Test

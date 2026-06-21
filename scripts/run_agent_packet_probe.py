@@ -37,6 +37,12 @@ REPEATED_SESSION_CONTEXT = (
     "Repeated sanitized session brief: workflow family agent packet probe; safe "
     "metadata only; no raw code, no customer data, no tool outputs."
 )
+LONG_STATIC_CONTEXT_BLOCK = (
+    "Sanitized repeated agent workspace context block: repository map, issue notes, "
+    "readiness criteria, synthetic file labels, generic latency observations, and "
+    "safe prior-step summaries. This block intentionally contains no secrets, raw "
+    "code, customer data, credentials, logs, or tool outputs."
+)
 
 
 @dataclass(frozen=True)
@@ -306,6 +312,7 @@ def build_messages(
     *,
     developer_role: str,
     repeat_prefix_heavy: bool,
+    static_context_repetitions: int = 0,
 ) -> list[dict[str, str]]:
     messages = [
         {"role": "system", "content": SYSTEM_CONTEXT},
@@ -313,8 +320,23 @@ def build_messages(
     ]
     if repeat_prefix_heavy:
         messages.append({"role": developer_role, "content": REPEATED_SESSION_CONTEXT})
+    if static_context_repetitions > 0:
+        messages.append(
+            {
+                "role": developer_role,
+                "content": build_static_context(static_context_repetitions),
+            }
+        )
     messages.append({"role": "user", "content": step.user_message})
     return messages
+
+
+def build_static_context(repetitions: int) -> str:
+    if repetitions < 0:
+        raise ValueError("--static-context-repetitions must be 0 or greater")
+    return "\n".join(
+        f"{index:03d}. {LONG_STATIC_CONTEXT_BLOCK}" for index in range(1, repetitions + 1)
+    )
 
 
 def prompt_token_estimate(messages: list[dict[str, str]]) -> int:
@@ -753,6 +775,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         action="store_true",
         help="Add an extra repeated sanitized context block to every request.",
     )
+    parser.add_argument(
+        "--static-context-repetitions",
+        type=int,
+        default=0,
+        help=(
+            "Append N repeated sanitized context blocks to every request. Use this "
+            "to create long-prefix cache/locality pressure without storing raw prompts."
+        ),
+    )
     parser.add_argument("--gpu-pool", default="local-probe-gpu-pool")
     parser.add_argument("--worker-id", default="local-openai-compatible-server")
     parser.add_argument(
@@ -783,6 +814,8 @@ def run_probe(args: argparse.Namespace) -> Path:
     model = args.model or default_model(engine)
     call_count = args.calls if args.calls is not None else default_call_count(args.scenario)
     wait_every = args.wait_every if args.wait_every is not None else default_wait_every(args.scenario)
+    if args.static_context_repetitions < 0:
+        raise ValueError("--static-context-repetitions must be 0 or greater")
     workflow_steps = build_workflow_steps(
         scenario=args.scenario,
         calls=call_count,
@@ -795,6 +828,20 @@ def run_probe(args: argparse.Namespace) -> Path:
     prefix_parts = [SYSTEM_CONTEXT, DEVELOPER_CONTEXT]
     if args.repeat_prefix_heavy:
         prefix_parts.append(REPEATED_SESSION_CONTEXT)
+    if args.static_context_repetitions > 0:
+        prefix_parts.append(build_static_context(args.static_context_repetitions))
+    static_context_tokens_estimated = (
+        prompt_token_estimate(
+            [
+                {
+                    "role": args.developer_role,
+                    "content": build_static_context(args.static_context_repetitions),
+                }
+            ]
+        )
+        if args.static_context_repetitions > 0
+        else 0
+    )
     prefix_hash = "prefix-" + stable_hash(*prefix_parts, length=12)
     session_id = "sess-" + stable_hash(engine, model, prefix_hash, length=12)
     workflow_id = "wf-" + stable_hash(session_id, packet_timestamp, length=12)
@@ -816,6 +863,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 step,
                 developer_role=args.developer_role,
                 repeat_prefix_heavy=args.repeat_prefix_heavy,
+                static_context_repetitions=args.static_context_repetitions,
             )
             prompt_estimate = prompt_token_estimate(messages)
             payload = build_chat_payload(
@@ -833,6 +881,8 @@ def run_probe(args: argparse.Namespace) -> Path:
                 "call_index": index,
                 "call_count": len(workflow_steps),
                 "repeat_prefix_heavy": args.repeat_prefix_heavy,
+                "static_context_repetitions": args.static_context_repetitions,
+                "static_context_tokens_estimated": static_context_tokens_estimated,
                 "stream": True,
                 "stream_usage_requested": include_stream_usage,
                 "stored_prompt_text": False,
@@ -940,6 +990,8 @@ def run_probe(args: argparse.Namespace) -> Path:
         "llm_call_count": len(workflow_steps),
         "simulated_tool_wait_count": sum(1 for step in workflow_steps if step.wait_after_label),
         "repeat_prefix_heavy": args.repeat_prefix_heavy,
+        "static_context_repetitions": args.static_context_repetitions,
+        "static_context_tokens_estimated": static_context_tokens_estimated,
         "tool_wait_sec": args.tool_wait_sec,
         "stored_prompt_text": False,
         "stored_completion_text": False,
