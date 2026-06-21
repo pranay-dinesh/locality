@@ -137,6 +137,52 @@ per-step dynamic text, the recommendations table includes
 `agent_prompt_layout_canonicalization`, with the estimated repeated tokens that
 can be moved into the cacheable prefix.
 
+## Session-Affinity Routing Experiment
+
+The next cache-locality question is whether related agent sessions should stay
+on a cache-warm worker instead of being spread across workers. To test this
+without installing a new OS, the Modal session-affinity runner starts two vLLM
+OpenAI-compatible servers in one remote container and runs the same interleaved
+multi-session workload against one routing policy at a time.
+
+Run each policy separately so every run starts with fresh worker-local caches:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_session_affinity_probe.py --policy round-robin --sessions 8 --turns 3 --static-context-repetitions 48 --max-tokens 128 --gpu-memory-utilization 0.40
+.venv\Scripts\modal.exe run scripts\modal_vllm_session_affinity_probe.py --policy affinity --sessions 8 --turns 3 --static-context-repetitions 48 --max-tokens 128 --gpu-memory-utilization 0.40
+```
+
+`round-robin` intentionally alternates each session's turns across workers, so
+a session's stable prefix can be cold on more than one vLLM process. `affinity`
+hashes each synthetic session to one worker, so repeated turns for that session
+return to the same worker-local prefix cache. The packet includes
+`cache_events.jsonl` route observations with
+`same_sanitized_prefix_sent_to_same_worker` as the cache signal basis; treat it
+as routing/locality evidence, not as a raw engine KV dump.
+
+Each zip contains `session_affinity_summary.json`, `agent_trace.jsonl`,
+`cache_events.jsonl`, `vllm_request_dump.json`, `nvidia_smi.csv`, worker logs,
+and a strict-readiness import report.
+
+Observed on Modal L4 with two vLLM workers, `Qwen/Qwen2.5-1.5B-Instruct`, 8
+sessions, 3 turns/session, context repetitions 48:
+
+| Metric | Round-robin | Affinity | Delta |
+|---|---:|---:|---:|
+| Worker-local prefix hit ratio | 33.3% | 66.7% | +100.0% |
+| Avg workers/session | 2.0 | 1.0 | -50.0% |
+| p50 TTFT | 186.2 ms | 36.9 ms | -80.2% |
+| p95 TTFT | 236.3 ms | 229.0 ms | -3.1% |
+| p50 latency | 556.4 ms | 425.6 ms | -23.5% |
+| p95 latency | 572.9 ms | 621.0 ms | +8.4% |
+| Workflow duration | 13.542 s | 11.619 s | -14.2% |
+| Useful output tokens/sec | 49.84 | 54.05 | +8.4% |
+
+The output token counts differed by about 7%, so treat useful-token throughput
+as directional. The clean signal is the route-locality mechanism: affinity
+doubled observed worker-local prefix reuse and collapsed median TTFT by avoiding
+a second cold prefill for each session.
+
 ## What Success Looks Like
 
 The remote logs should show:

@@ -74,6 +74,19 @@ The probe records only safe prompt-layout metadata in `agent_trace.jsonl`:
 `agent_prompt_layout_canonicalization` when a packet shows large repeated static
 context that could be moved into the cacheable prefix.
 
+If you already have two OpenAI-compatible endpoints running, use
+`scripts/run_session_affinity_probe.py` to compare worker-local cache affinity
+against round-robin routing:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_session_affinity_probe.py --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --policy affinity --sessions 8 --turns 3 --static-context-repetitions 48
+```
+
+Run the same command with `--policy round-robin` in a fresh server/cache state
+to make the comparison. The script writes `cache_events.jsonl` route
+observations, a request dump, an agent trace, and `session_affinity_summary.json`
+without storing raw prompts or completions.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

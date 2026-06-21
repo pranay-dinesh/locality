@@ -175,6 +175,18 @@ with the same median prompt token count.
 Packets that expose this safe layout metadata now produce an
 `agent_prompt_layout_canonicalization` advisor recommendation.
 
+To test worker-local cache affinity under interleaved sessions, run the Modal
+two-worker duel:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_session_affinity_probe.py --policy round-robin --sessions 8 --turns 3 --static-context-repetitions 48 --max-tokens 128 --gpu-memory-utilization 0.40
+.venv\Scripts\modal.exe run scripts\modal_vllm_session_affinity_probe.py --policy affinity --sessions 8 --turns 3 --static-context-repetitions 48 --max-tokens 128 --gpu-memory-utilization 0.40
+```
+
+In the first Modal L4 run, affinity doubled worker-local prefix reuse
+(`33.3% -> 66.7%`), cut p50 TTFT from about `186.2 ms` to `36.9 ms`, and cut
+p50 latency by about `23.5%`.
+
 See `docs/modal_vllm_probe_runbook.md`.
 
 ## Local Telemetry Smoke Test
