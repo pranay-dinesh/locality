@@ -198,12 +198,59 @@ def test_build_messages_can_add_long_static_context_without_prompt_storage() -> 
         "system",
         "system",
         "system",
+        "system",
         "user",
     ]
     assert messages[3]["content"].count(probe.LONG_STATIC_CONTEXT_BLOCK) == 3
     assert "001." in messages[3]["content"]
     assert "003." in messages[3]["content"]
+    assert "step unit" in messages[4]["content"]
     assert messages[-1]["content"] == "Say ok."
+
+
+def test_build_messages_can_make_cache_hostile_dynamic_prefix() -> None:
+    step = probe.WorkflowStep(step_id="unit", user_message="Say ok.")
+
+    stable = probe.build_messages(
+        step,
+        developer_role="system",
+        repeat_prefix_heavy=True,
+        static_context_repetitions=2,
+        static_context_position="stable-prefix",
+    )
+    hostile = probe.build_messages(
+        step,
+        developer_role="system",
+        repeat_prefix_heavy=True,
+        static_context_repetitions=2,
+        static_context_position="dynamic-before-static",
+    )
+
+    assert "step unit" in stable[4]["content"]
+    assert stable[3]["content"].count(probe.LONG_STATIC_CONTEXT_BLOCK) == 2
+    assert "step unit" in hostile[3]["content"]
+    assert hostile[4]["content"].count(probe.LONG_STATIC_CONTEXT_BLOCK) == 2
+    assert [message["content"] for message in stable[:3]] == [
+        message["content"] for message in hostile[:3]
+    ]
+    assert stable[-1]["content"] == hostile[-1]["content"] == "Say ok."
+
+
+def test_build_messages_rejects_unknown_static_context_position() -> None:
+    step = probe.WorkflowStep(step_id="unit", user_message="Say ok.")
+
+    try:
+        probe.build_messages(
+            step,
+            developer_role="system",
+            repeat_prefix_heavy=True,
+            static_context_repetitions=2,
+            static_context_position="sideways",
+        )
+    except ValueError as exc:
+        assert "static-context-position" in str(exc)
+    else:
+        raise AssertionError("expected unknown static context position to fail")
 
 
 def test_build_static_context_rejects_negative_repetitions() -> None:

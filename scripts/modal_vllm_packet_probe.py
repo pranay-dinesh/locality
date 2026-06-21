@@ -78,6 +78,7 @@ def run_cloud_vllm_probe(
     gpu_memory_utilization: float = 0.80,
     prefix_caching: bool = True,
     static_context_repetitions: int = 0,
+    static_context_position: str = "stable-prefix",
     tool_wait_sec: float = 2.0,
     wait_every: int = 4,
     startup_timeout_sec: int = 900,
@@ -95,8 +96,15 @@ def run_cloud_vllm_probe(
     context_label = (
         f"ctx{static_context_repetitions}" if static_context_repetitions > 0 else "ctx0"
     )
+    layout_label = (
+        "stable"
+        if static_context_position == "stable-prefix"
+        else static_context_position.replace("-", "_")
+    )
     packet_dir = (
-        repo_dir / "runs" / f"modal_vllm_packet_probe_{timestamp}_{variant_label}_{context_label}"
+        repo_dir
+        / "runs"
+        / f"modal_vllm_packet_probe_{timestamp}_{variant_label}_{context_label}_{layout_label}"
     )
     report_dir = repo_dir / "reports" / f"{packet_dir.name}_import"
     vllm_log = repo_dir / "runs" / f"{packet_dir.name}_vllm.log"
@@ -162,6 +170,8 @@ def run_cloud_vllm_probe(
                 "--repeat-prefix-heavy",
                 "--static-context-repetitions",
                 str(static_context_repetitions),
+                "--static-context-position",
+                static_context_position,
                 "--capture-nvidia-smi",
                 "--out-dir",
                 str(packet_dir),
@@ -179,6 +189,7 @@ def run_cloud_vllm_probe(
                         "max_model_len": max_model_len,
                         "gpu_memory_utilization": gpu_memory_utilization,
                         "static_context_repetitions": static_context_repetitions,
+                        "static_context_position": static_context_position,
                         "vllm_command": vllm_cmd,
                     },
                     indent=2,
@@ -270,6 +281,7 @@ def main(
     gpu_memory_utilization: float = 0.80,
     prefix_caching: str = "on",
     static_context_repetitions: int = 0,
+    static_context_position: str = "stable-prefix",
     tool_wait_sec: float = 2.0,
     wait_every: int = 4,
 ) -> None:
@@ -284,6 +296,7 @@ def main(
         gpu_memory_utilization=gpu_memory_utilization,
         prefix_caching=prefix_caching_enabled,
         static_context_repetitions=static_context_repetitions,
+        static_context_position=static_context_position,
         tool_wait_sec=tool_wait_sec,
         wait_every=wait_every,
     )
@@ -293,6 +306,14 @@ def main(
     context_label = (
         f"ctx{static_context_repetitions}" if static_context_repetitions > 0 else "ctx0"
     )
-    output_path = output_dir / f"modal_vllm_packet_{variant_label}_{context_label}_{int(time.time())}.zip"
+    layout_label = (
+        "stable"
+        if static_context_position == "stable-prefix"
+        else static_context_position.replace("-", "_")
+    )
+    output_path = (
+        output_dir
+        / f"modal_vllm_packet_{variant_label}_{context_label}_{layout_label}_{int(time.time())}.zip"
+    )
     output_path.write_bytes(zip_bytes)
     print(f"Wrote {output_path}")

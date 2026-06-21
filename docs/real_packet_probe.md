@@ -61,6 +61,13 @@ request. The prompt text is sent to the local server but is not stored in
 GPUalpha's output artifacts. Use it when validating prefix-cache or session
 locality recommendations; keep it at `0` for a light smoke packet.
 
+Use `--static-context-position stable-prefix` to place repeated static context
+before per-step dynamic context, which is the cache-friendly layout. Use
+`--static-context-position dynamic-before-static` to run a cache-hostile
+comparison with the same content and token count. This is useful when validating
+whether an agent framework is accidentally putting request-specific state before
+large shared instructions, policies, or retrieved context.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

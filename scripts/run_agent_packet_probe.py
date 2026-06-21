@@ -24,6 +24,7 @@ DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
 DEFAULT_TEMPERATURE = 0.0
 SUPPORTED_ENGINES = ("vllm", "sglang", "ollama", "openai-compatible")
 SUPPORTED_SCENARIOS = ("smoke", "coding-agent")
+SUPPORTED_STATIC_CONTEXT_POSITIONS = ("stable-prefix", "dynamic-before-static")
 
 SYSTEM_CONTEXT = (
     "You are running a local GPUalpha packet probe. Keep answers short, generic, "
@@ -42,6 +43,10 @@ LONG_STATIC_CONTEXT_BLOCK = (
     "readiness criteria, synthetic file labels, generic latency observations, and "
     "safe prior-step summaries. This block intentionally contains no secrets, raw "
     "code, customer data, credentials, logs, or tool outputs."
+)
+DYNAMIC_STEP_CONTEXT_TEMPLATE = (
+    "Sanitized per-step dynamic context: step {step_id}; request-specific "
+    "routing labels only; no raw tool output, code, secrets, or customer data."
 )
 
 
@@ -313,20 +318,32 @@ def build_messages(
     developer_role: str,
     repeat_prefix_heavy: bool,
     static_context_repetitions: int = 0,
+    static_context_position: str = "stable-prefix",
 ) -> list[dict[str, str]]:
+    if static_context_position not in SUPPORTED_STATIC_CONTEXT_POSITIONS:
+        raise ValueError(
+            "--static-context-position must be one of: "
+            + ", ".join(SUPPORTED_STATIC_CONTEXT_POSITIONS)
+        )
     messages = [
         {"role": "system", "content": SYSTEM_CONTEXT},
         {"role": developer_role, "content": DEVELOPER_CONTEXT},
     ]
     if repeat_prefix_heavy:
         messages.append({"role": developer_role, "content": REPEATED_SESSION_CONTEXT})
+    dynamic_context = DYNAMIC_STEP_CONTEXT_TEMPLATE.format(step_id=step.step_id)
+    static_context = (
+        build_static_context(static_context_repetitions)
+        if static_context_repetitions > 0
+        else None
+    )
     if static_context_repetitions > 0:
-        messages.append(
-            {
-                "role": developer_role,
-                "content": build_static_context(static_context_repetitions),
-            }
-        )
+        if static_context_position == "dynamic-before-static":
+            messages.append({"role": developer_role, "content": dynamic_context})
+            messages.append({"role": developer_role, "content": static_context or ""})
+        else:
+            messages.append({"role": developer_role, "content": static_context or ""})
+            messages.append({"role": developer_role, "content": dynamic_context})
     messages.append({"role": "user", "content": step.user_message})
     return messages
 
@@ -784,6 +801,15 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
             "to create long-prefix cache/locality pressure without storing raw prompts."
         ),
     )
+    parser.add_argument(
+        "--static-context-position",
+        choices=SUPPORTED_STATIC_CONTEXT_POSITIONS,
+        default="stable-prefix",
+        help=(
+            "Place long static context before per-step dynamic context "
+            "(stable-prefix) or after it (dynamic-before-static)."
+        ),
+    )
     parser.add_argument("--gpu-pool", default="local-probe-gpu-pool")
     parser.add_argument("--worker-id", default="local-openai-compatible-server")
     parser.add_argument(
@@ -828,7 +854,10 @@ def run_probe(args: argparse.Namespace) -> Path:
     prefix_parts = [SYSTEM_CONTEXT, DEVELOPER_CONTEXT]
     if args.repeat_prefix_heavy:
         prefix_parts.append(REPEATED_SESSION_CONTEXT)
-    if args.static_context_repetitions > 0:
+    if (
+        args.static_context_repetitions > 0
+        and args.static_context_position == "stable-prefix"
+    ):
         prefix_parts.append(build_static_context(args.static_context_repetitions))
     static_context_tokens_estimated = (
         prompt_token_estimate(
@@ -864,6 +893,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 developer_role=args.developer_role,
                 repeat_prefix_heavy=args.repeat_prefix_heavy,
                 static_context_repetitions=args.static_context_repetitions,
+                static_context_position=args.static_context_position,
             )
             prompt_estimate = prompt_token_estimate(messages)
             payload = build_chat_payload(
@@ -882,6 +912,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 "call_count": len(workflow_steps),
                 "repeat_prefix_heavy": args.repeat_prefix_heavy,
                 "static_context_repetitions": args.static_context_repetitions,
+                "static_context_position": args.static_context_position,
                 "static_context_tokens_estimated": static_context_tokens_estimated,
                 "stream": True,
                 "stream_usage_requested": include_stream_usage,
@@ -991,6 +1022,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         "simulated_tool_wait_count": sum(1 for step in workflow_steps if step.wait_after_label),
         "repeat_prefix_heavy": args.repeat_prefix_heavy,
         "static_context_repetitions": args.static_context_repetitions,
+        "static_context_position": args.static_context_position,
         "static_context_tokens_estimated": static_context_tokens_estimated,
         "tool_wait_sec": args.tool_wait_sec,
         "stored_prompt_text": False,

@@ -94,6 +94,43 @@ repetitions 48:
 This is the first useful action test: for long repeated agent context, preserving
 prefix-cache locality produces a measurable serving improvement.
 
+## Prompt Layout Optimization Experiment
+
+Once prefix caching is enabled, agent prompt layout matters. The same repeated
+context can either be placed before per-step dynamic context, which preserves a
+stable cacheable prefix, or after it, which breaks the long shared prefix before
+vLLM can reuse it.
+
+Run both layouts with prefix caching enabled:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py --prefix-caching on --static-context-repetitions 48 --static-context-position dynamic-before-static --max-tokens 128
+.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py --prefix-caching on --static-context-repetitions 48 --static-context-position stable-prefix --max-tokens 128
+```
+
+`stable-prefix` sends the repeated static agent context before the per-step
+dynamic note. `dynamic-before-static` sends the same content but puts the
+per-step note first, so each request has a different prefix before the long
+static block.
+
+Observed on Modal L4 with `Qwen/Qwen2.5-1.5B-Instruct`, 24 calls, prefix caching
+enabled, context repetitions 48:
+
+| Metric | Dynamic before static | Stable prefix | Delta |
+|---|---:|---:|---:|
+| Median prompt tokens | 2845 | 2845 | 0 |
+| Workflow duration | 38.206 s | 32.176 s | -15.8% |
+| Warm p50 TTFT | 185.7 ms | 36.2 ms | -80.5% |
+| Warm p95 TTFT | 192.4 ms | 39.0 ms | -79.7% |
+| Warm p50 latency | 853.2 ms | 643.2 ms | -24.6% |
+| Warm p95 latency | 1908.2 ms | 1755.8 ms | -8.0% |
+| Useful output tokens/sec | 59.88 | 68.27 | +14.0% |
+| Max GPU temperature | 61 C | 57 C | -4 C |
+
+The output token counts differed between the two runs, so TTFT is the cleanest
+signal. The useful-token throughput still improved because the stable-prefix
+layout removed repeated prefill work from the warm calls.
+
 ## What Success Looks Like
 
 The remote logs should show:
