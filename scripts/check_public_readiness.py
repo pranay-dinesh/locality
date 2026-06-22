@@ -45,6 +45,16 @@ FORBIDDEN_POSITIVE_CLAIMS = (
     r"\bautomatically\s+changes?\s+power\s+caps?\b",
 )
 
+REQUIRED_OPEN_SOURCE_FILES = (
+    "LICENSE",
+    "NOTICE",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CODE_OF_CONDUCT.md",
+    ".github/workflows/ci.yml",
+    "docs/architecture.md",
+)
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -104,6 +114,7 @@ def check_public_readiness(
         _check_linkedin_draft(packet_dir, outputs),
         _check_visual_assets(packet_dir, outputs),
         _check_project_metadata(repo_root),
+        _check_open_source_hygiene(repo_root),
     ]
     status = "pass" if all(check["status"] == "pass" for check in checks) else "fail"
     report: dict[str, Any] = {
@@ -262,19 +273,72 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
     name = str(project.get("name", ""))
     description = str(project.get("description", ""))
     scripts = project.get("scripts") if isinstance(project.get("scripts"), dict) else {}
-    if name != "gpualpha" or "read-only advisor" not in description.lower() or "gpualpha" not in scripts:
+    license_metadata = project.get("license")
+    license_text = ""
+    if isinstance(license_metadata, dict):
+        license_text = str(license_metadata.get("text") or license_metadata.get("file") or "")
+    elif license_metadata is not None:
+        license_text = str(license_metadata)
+    classifiers = project.get("classifiers") if isinstance(project.get("classifiers"), list) else []
+    classifier_text = " ".join(str(item) for item in classifiers)
+    if (
+        name != "gpualpha"
+        or "read-only advisor" not in description.lower()
+        or "gpualpha" not in scripts
+        or "Apache-2.0" not in license_text
+        or "Apache Software License" not in classifier_text
+    ):
         return _check(
             "project_metadata_pivoted",
             "fail",
-            f"name={name}, description={description}",
-            "Keep package metadata aligned with the GPUalpha advisor pivot.",
+            f"name={name}, description={description}, license={license_text}",
+            "Keep package metadata aligned with the GPUalpha advisor pivot and license.",
         )
     return _check(
         "project_metadata_pivoted",
         "pass",
-        "gpualpha",
-        "Project metadata matches the public product framing.",
+        "gpualpha / Apache-2.0",
+        "Project metadata matches the public product framing and license.",
     )
+
+
+def _check_open_source_hygiene(repo_root: Path) -> dict[str, str]:
+    missing = [
+        item
+        for item in REQUIRED_OPEN_SOURCE_FILES
+        if not _nonempty_file(repo_root / item)
+    ]
+    if missing:
+        return _check(
+            "open_source_hygiene_present",
+            "fail",
+            ", ".join(missing),
+            "Add license, governance, CI, and architecture files before publishing.",
+        )
+    readme = repo_root / "README.md"
+    readme_text = readme.read_text(encoding="utf-8").lower() if readme.exists() else ""
+    missing_links = [
+        link
+        for link in ("docs/architecture.md", "contributing.md", "security.md", "license")
+        if link not in readme_text
+    ]
+    if missing_links:
+        return _check(
+            "open_source_hygiene_present",
+            "fail",
+            ", ".join(missing_links),
+            "Link architecture, contribution, security, and license docs from README.md.",
+        )
+    return _check(
+        "open_source_hygiene_present",
+        "pass",
+        str(len(REQUIRED_OPEN_SOURCE_FILES)),
+        "License, governance, CI, and architecture files are present.",
+    )
+
+
+def _nonempty_file(path: Path) -> bool:
+    return path.exists() and path.is_file() and path.stat().st_size > 0
 
 
 def _check(name: str, status: str, evidence: str, remediation: str) -> dict[str, str]:

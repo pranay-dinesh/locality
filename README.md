@@ -1,5 +1,8 @@
 # GPUalpha
 
+[![CI](https://github.com/pranay-dinesh/gpuALPHA/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/gpuALPHA/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 GPUalpha is a read-only advisor prototype for agentic LLM GPU fleets.
 
 It ingests agent traces, serving metrics, cache/session events, and GPU
@@ -15,6 +18,30 @@ before anyone trusts automatic routing or control.
 
 GPUalpha is not an inference engine, GPU cloud, Kubernetes controller, or
 production autopilot. Today it is an offline advisor.
+
+## Start Here
+
+If you are new to the repo:
+
+1. Read [Architecture](docs/architecture.md) for the gateway, packet, advisor,
+   and benchmark-lab shape.
+2. Run the joined-context demo:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts/run_joined_context_demo.ps1
+   ```
+
+3. Inspect `reports/advisor_joined_context_example/advisor_summary.md` and
+   `reports/advisor_joined_context_example/suitability_matrix.csv`.
+4. Validate the public packet:
+
+   ```powershell
+   .venv\Scripts\python.exe scripts\check_public_readiness.py
+   ```
+
+For contribution workflow and claim boundaries, see
+[CONTRIBUTING.md](CONTRIBUTING.md). For sensitive trace handling, see
+[SECURITY.md](SECURITY.md).
 
 ## What Works Today
 
@@ -43,6 +70,12 @@ production autopilot. Today it is an offline advisor.
 
 The next real bar is external validation on real or realistic agent traces, not
 more synthetic scheduler tuning.
+
+## Open Source Status
+
+GPUalpha is licensed under the [Apache License 2.0](LICENSE). The project is
+alpha-stage: useful for local experiments, trace import validation, and
+reproducible benchmark packets, but not a production control plane.
 
 ## Install
 
