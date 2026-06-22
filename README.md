@@ -184,6 +184,10 @@ and validate the resulting packet:
 .venv\Scripts\python.exe scripts\run_agent_gateway_smoke.py
 ```
 
+The smoke runs two interleaved sessions through the gateway, records
+observe-only session-affinity labels, exercises deterministic response-cache
+hits, and validates the resulting packet with `advisor import-check`.
+
 For vLLM, pass the upstream and model explicitly:
 
 ```powershell

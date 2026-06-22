@@ -80,26 +80,48 @@ def test_gateway_smoke_runs_through_gateway_and_records_cache(tmp_path: Path) ->
         upstream.shutdown()
         upstream.server_close()
 
-    assert [call.cache_status for call in result.call_results] == ["miss", "hit", "miss"]
-    assert len(FakeOpenAIHandler.requests) == 2
+    assert [call.cache_status for call in result.call_results] == [
+        "miss",
+        "miss",
+        "hit",
+        "hit",
+        "miss",
+        "miss",
+    ]
+    assert len(FakeOpenAIHandler.requests) == 4
 
     agent_rows = read_jsonl(result.trace_dir / "agent_trace.jsonl")
     request_rows = read_jsonl(result.trace_dir / "request_dump.jsonl")
-    assert len(agent_rows) == 3
-    assert len(request_rows) == 3
+    assert len(agent_rows) == 6
+    assert len(request_rows) == 6
     assert agent_rows[0]["context_compaction_applied"] is True
-    assert agent_rows[1]["response_cache_hit"] is True
-    assert request_rows[1]["gpu_call_required"] is False
+    assert agent_rows[2]["response_cache_hit"] is True
+    assert agent_rows[2]["duplicate_request_observed"] is True
+    assert request_rows[2]["gpu_call_required"] is False
     assert request_rows[0]["payload_metadata"]["stored_prompt_text"] is False
+    assert [row["session_affinity_key"] for row in agent_rows] == [
+        "sess-gateway-smoke-a",
+        "sess-gateway-smoke-b",
+        "sess-gateway-smoke-a",
+        "sess-gateway-smoke-b",
+        "sess-gateway-smoke-a",
+        "sess-gateway-smoke-b",
+    ]
+    assert [row["session_turn_index"] for row in agent_rows] == [1, 1, 2, 2, 3, 3]
+    assert all(row["affinity_policy"] == "observe-only" for row in agent_rows)
+    assert all(row["preferred_worker_id"] == row["observed_worker_id"] for row in agent_rows)
 
 
 def test_smoke_payloads_keep_prompt_text_out_of_metadata() -> None:
     payloads = smoke.build_smoke_payloads(model="unit-model")
 
     assert [label for label, _payload in payloads] == [
-        "first-repeat",
-        "cached-repeat",
-        "session-followup",
+        "sess-a-first-repeat",
+        "sess-b-first-repeat",
+        "sess-a-cached-repeat",
+        "sess-b-cached-repeat",
+        "sess-a-session-followup",
+        "sess-b-session-followup",
     ]
     metadata = payloads[0][1]["metadata"]["gpualpha"]
     assert metadata["compact_history"] is True

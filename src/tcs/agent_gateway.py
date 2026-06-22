@@ -17,6 +17,7 @@ from typing import Any, Literal
 
 
 SUPPORTED_DEVELOPER_ROLE_MODES = ("system", "preserve")
+SUPPORTED_AFFINITY_POLICIES = ("observe-only",)
 GATEWAY_WORKFLOW_FAMILY = "agent-gpu-gateway"
 GATEWAY_USER_AGENT = "gpualpha-agent-gpu-gateway/1"
 
@@ -29,6 +30,7 @@ class GatewayConfig:
     gpu_pool: str = "local-agent-gpu-gateway"
     worker_id: str = "local-upstream-worker"
     developer_role_mode: Literal["system", "preserve"] = "system"
+    affinity_policy: Literal["observe-only"] = "observe-only"
     enable_response_cache: bool = True
     upstream_api_key: str | None = None
     request_timeout_sec: float = 300.0
@@ -39,6 +41,7 @@ class RequestTransform:
     payload: dict[str, Any]
     request_id: str
     session_id: str
+    session_affinity_key: str
     workflow_id: str
     step_id: str
     prefix_hash: str
@@ -91,6 +94,7 @@ class GatewayState:
     response_cache: dict[str, CacheEntry] = field(default_factory=dict)
     seen_prefixes: set[str] = field(default_factory=set)
     seen_response_cache_keys: set[str] = field(default_factory=set)
+    session_request_counts: dict[str, int] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -156,6 +160,10 @@ def transform_chat_payload(
         gpualpha_metadata.get("session_id"),
         "sess-" + stable_hash(str(payload.get("model", "")), length=12),
     )
+    session_affinity_key = _string_or_default(
+        gpualpha_metadata.get("session_affinity_key"),
+        session_id,
+    )
     workflow_id = _string_or_default(
         gpualpha_metadata.get("workflow_id"),
         "wf-" + stable_hash(session_id, length=12),
@@ -185,12 +193,17 @@ def transform_chat_payload(
         "stored_tool_output": False,
         "response_cache_key": response_cache_key,
         "response_cache_eligible": response_cache_key is not None,
+        "session_id": session_id,
+        "session_affinity_key": session_affinity_key,
+        "affinity_policy": config.affinity_policy,
+        "preferred_worker_id": config.worker_id,
         **compaction_metadata,
     }
     return RequestTransform(
         payload=transformed_payload,
         request_id=request_id,
         session_id=session_id,
+        session_affinity_key=session_affinity_key,
         workflow_id=workflow_id,
         step_id=step_id,
         prefix_hash=prefix_hash,
@@ -357,6 +370,12 @@ def write_gateway_trace(
         )
         if transform.response_cache_key is not None:
             state.seen_response_cache_keys.add(transform.response_cache_key)
+        previous_session_count = state.session_request_counts.get(
+            transform.session_affinity_key,
+            0,
+        )
+        session_turn_index = previous_session_count + 1
+        state.session_request_counts[transform.session_affinity_key] = session_turn_index
         agent_row = build_agent_trace_row(
             transform=transform,
             result=response.result,
@@ -364,6 +383,7 @@ def write_gateway_trace(
             cache_hit=cache_hit,
             repeated_prefix=repeated_prefix,
             duplicate_request_observed=duplicate_request_observed,
+            session_turn_index=session_turn_index,
         )
         request_row = build_engine_request_row(
             transform=transform,
@@ -372,6 +392,7 @@ def write_gateway_trace(
             cache_hit=cache_hit,
             repeated_prefix=repeated_prefix,
             duplicate_request_observed=duplicate_request_observed,
+            session_turn_index=session_turn_index,
         )
         _append_jsonl(state.config.trace_dir / "agent_trace.jsonl", agent_row)
         _append_jsonl(state.config.trace_dir / "request_dump.jsonl", request_row)
@@ -385,6 +406,7 @@ def build_agent_trace_row(
     cache_hit: bool,
     repeated_prefix: bool,
     duplicate_request_observed: bool,
+    session_turn_index: int,
 ) -> dict[str, Any]:
     return {
         "workflow_id": transform.workflow_id,
@@ -397,6 +419,12 @@ def build_agent_trace_row(
         "model": transform.payload.get("model"),
         "gpu_pool": config.gpu_pool,
         "request_id": transform.request_id,
+        "session_affinity_key": transform.session_affinity_key,
+        "session_turn_index": session_turn_index,
+        "session_request_count": session_turn_index,
+        "affinity_policy": config.affinity_policy,
+        "preferred_worker_id": config.worker_id,
+        "observed_worker_id": config.worker_id,
         "start_time": result.start_time,
         "end_time": result.end_time,
         "latency_ms": result.latency_ms,
@@ -435,6 +463,7 @@ def build_engine_request_row(
     cache_hit: bool,
     repeated_prefix: bool,
     duplicate_request_observed: bool,
+    session_turn_index: int,
 ) -> dict[str, Any]:
     return {
         "id": transform.request_id,
@@ -446,6 +475,13 @@ def build_engine_request_row(
         "instance_id": config.worker_id,
         "workload_label": GATEWAY_WORKFLOW_FAMILY,
         "gpu_pool": config.gpu_pool,
+        "session_id": transform.session_id,
+        "session_affinity_key": transform.session_affinity_key,
+        "session_turn_index": session_turn_index,
+        "session_request_count": session_turn_index,
+        "affinity_policy": config.affinity_policy,
+        "preferred_worker_id": config.worker_id,
+        "observed_worker_id": config.worker_id,
         "prefix_hash": transform.prefix_hash,
         "start_time": result.start_time,
         "end_time": result.end_time,
@@ -581,6 +617,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=SUPPORTED_DEVELOPER_ROLE_MODES,
         default="system",
     )
+    parser.add_argument("--affinity-policy", choices=SUPPORTED_AFFINITY_POLICIES, default="observe-only")
     parser.add_argument("--disable-response-cache", action="store_true")
     parser.add_argument("--api-key-env", default="")
     parser.add_argument("--timeout-sec", type=float, default=300.0)
@@ -598,6 +635,7 @@ def main(argv: list[str] | None = None) -> int:
         gpu_pool=args.gpu_pool,
         worker_id=args.worker_id,
         developer_role_mode=args.developer_role_mode,
+        affinity_policy=args.affinity_policy,
         enable_response_cache=not args.disable_response_cache,
         upstream_api_key=api_key,
         request_timeout_sec=args.timeout_sec,
@@ -922,6 +960,10 @@ def _context_metadata_for_trace(metadata: dict[str, Any]) -> dict[str, Any]:
         "context_compaction_opportunity_tokens",
         "context_compaction_ratio",
         "context_signal_basis",
+        "session_id",
+        "session_affinity_key",
+        "affinity_policy",
+        "preferred_worker_id",
     }
     return {key: metadata[key] for key in keys if key in metadata}
 

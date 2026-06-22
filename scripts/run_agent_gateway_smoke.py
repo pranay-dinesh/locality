@@ -53,6 +53,35 @@ def build_smoke_payloads(*, model: str) -> list[tuple[str, dict[str, Any]]]:
             ),
         },
     ]
+
+    session_a = build_session_smoke_payloads(
+        model=model,
+        session_label="a",
+        stable_messages=stable_messages,
+    )
+    session_b = build_session_smoke_payloads(
+        model=model,
+        session_label="b",
+        stable_messages=stable_messages,
+    )
+    return [
+        session_a[0],
+        session_b[0],
+        session_a[1],
+        session_b[1],
+        session_a[2],
+        session_b[2],
+    ]
+
+
+def build_session_smoke_payloads(
+    *,
+    model: str,
+    session_label: str,
+    stable_messages: list[dict[str, str]],
+) -> list[tuple[str, dict[str, Any]]]:
+    session_id = f"sess-gateway-smoke-{session_label}"
+    workflow_id = f"wf-gateway-smoke-{session_label}"
     compactable_history: list[dict[str, str]] = []
     for index in range(1, 7):
         compactable_history.extend(
@@ -84,14 +113,18 @@ def build_smoke_payloads(*, model: str) -> list[tuple[str, dict[str, Any]]]:
             *compactable_history,
             {
                 "role": "user",
-                "content": "Return exactly three labels: gateway, cache, trace.",
+                "content": (
+                    "Return exactly three labels: gateway, cache, trace. "
+                    f"Session label: {session_label}."
+                ),
             },
         ],
         "metadata": {
             "gpualpha": {
-                "session_id": "sess-gateway-smoke",
-                "workflow_id": "wf-gateway-smoke",
-                "step_id": "repeat-deterministic",
+                "session_id": session_id,
+                "session_affinity_key": session_id,
+                "workflow_id": workflow_id,
+                "step_id": f"{session_label}-repeat-deterministic",
                 "compact_history": True,
                 "compacted_context": (
                     "Prior sanitized repo-readiness turn resolved; keep only "
@@ -101,7 +134,7 @@ def build_smoke_payloads(*, model: str) -> list[tuple[str, dict[str, Any]]]:
         },
     }
     cached_payload = json.loads(json.dumps(repeated_payload))
-    cached_payload["metadata"]["gpualpha"]["step_id"] = "cached-repeat"
+    cached_payload["metadata"]["gpualpha"]["step_id"] = f"{session_label}-cached-repeat"
     followup_payload = {
         "model": model,
         "temperature": 0,
@@ -110,21 +143,25 @@ def build_smoke_payloads(*, model: str) -> list[tuple[str, dict[str, Any]]]:
             *stable_messages,
             {
                 "role": "user",
-                "content": "Return exactly three labels: session, prefix, ready.",
+                "content": (
+                    "Return exactly three labels: session, prefix, ready. "
+                    f"Session label: {session_label}."
+                ),
             },
         ],
         "metadata": {
             "gpualpha": {
-                "session_id": "sess-gateway-smoke",
-                "workflow_id": "wf-gateway-smoke",
-                "step_id": "session-followup",
+                "session_id": session_id,
+                "session_affinity_key": session_id,
+                "workflow_id": workflow_id,
+                "step_id": f"{session_label}-session-followup",
             }
         },
     }
     return [
-        ("first-repeat", repeated_payload),
-        ("cached-repeat", cached_payload),
-        ("session-followup", followup_payload),
+        (f"sess-{session_label}-first-repeat", repeated_payload),
+        (f"sess-{session_label}-cached-repeat", cached_payload),
+        (f"sess-{session_label}-session-followup", followup_payload),
     ]
 
 

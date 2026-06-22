@@ -443,6 +443,11 @@ def agent_gateway_cmd(
         "--developer-role-mode",
         help="Map developer messages to system for broad vLLM/SGLang compatibility.",
     ),
+    affinity_policy: Literal["observe-only"] = typer.Option(
+        "observe-only",
+        "--affinity-policy",
+        help="Session-affinity policy label. v0 records observe-only metadata, not routing.",
+    ),
     response_cache: bool = typer.Option(
         True,
         "--response-cache/--no-response-cache",
@@ -468,6 +473,7 @@ def agent_gateway_cmd(
         gpu_pool=gpu_pool,
         worker_id=worker_id,
         developer_role_mode=developer_role_mode,
+        affinity_policy=affinity_policy,
         enable_response_cache=response_cache,
         upstream_api_key=upstream_api_key,
         request_timeout_sec=timeout_sec,
