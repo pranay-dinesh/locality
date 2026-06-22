@@ -177,6 +177,19 @@ Agents can opt into safe context compaction by adding request metadata:
 }
 ```
 
+To run a reproducible gateway smoke against a local Ollama-compatible endpoint
+and validate the resulting packet:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_gateway_smoke.py
+```
+
+For vLLM, pass the upstream and model explicitly:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_gateway_smoke.py --upstream-base-url http://127.0.0.1:8000/v1 --engine vllm --model Qwen/Qwen2.5-1.5B-Instruct
+```
+
 To run a true cloud vLLM packet without installing WSL, use:
 
 ```powershell

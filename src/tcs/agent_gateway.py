@@ -90,6 +90,7 @@ class GatewayState:
     config: GatewayConfig
     response_cache: dict[str, CacheEntry] = field(default_factory=dict)
     seen_prefixes: set[str] = field(default_factory=set)
+    seen_response_cache_keys: set[str] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -267,15 +268,18 @@ def compact_messages_if_requested(
         ),
     }
     compacted_tokens = prompt_token_estimate([compacted_message])
+    saved_tokens = max(0, raw_history_tokens - compacted_tokens)
     return {
         "messages": stable + [compacted_message] + latest_turn,
+        "context_policy": "compacted",
         "context_compaction_requested": True,
         "context_compaction_applied": True,
         "raw_history_message_count": len(raw_history),
         "raw_history_tokens_estimated": raw_history_tokens,
         "compacted_context_tokens_estimated": compacted_tokens,
         "actual_history_tokens_estimated": compacted_tokens,
-        "context_compaction_saved_tokens_estimated": max(0, raw_history_tokens - compacted_tokens),
+        "context_compaction_saved_tokens_estimated": saved_tokens,
+        "context_compaction_opportunity_tokens": saved_tokens,
         "context_compaction_ratio": (
             compacted_tokens / raw_history_tokens if raw_history_tokens > 0 else None
         ),
@@ -346,12 +350,20 @@ def write_gateway_trace(
     with state.lock:
         repeated_prefix = transform.prefix_hash in state.seen_prefixes
         state.seen_prefixes.add(transform.prefix_hash)
+        duplicate_request_observed = (
+            transform.response_cache_key in state.seen_response_cache_keys
+            if transform.response_cache_key is not None
+            else False
+        )
+        if transform.response_cache_key is not None:
+            state.seen_response_cache_keys.add(transform.response_cache_key)
         agent_row = build_agent_trace_row(
             transform=transform,
             result=response.result,
             config=state.config,
             cache_hit=cache_hit,
             repeated_prefix=repeated_prefix,
+            duplicate_request_observed=duplicate_request_observed,
         )
         request_row = build_engine_request_row(
             transform=transform,
@@ -359,6 +371,7 @@ def write_gateway_trace(
             config=state.config,
             cache_hit=cache_hit,
             repeated_prefix=repeated_prefix,
+            duplicate_request_observed=duplicate_request_observed,
         )
         _append_jsonl(state.config.trace_dir / "agent_trace.jsonl", agent_row)
         _append_jsonl(state.config.trace_dir / "request_dump.jsonl", request_row)
@@ -371,6 +384,7 @@ def build_agent_trace_row(
     config: GatewayConfig,
     cache_hit: bool,
     repeated_prefix: bool,
+    duplicate_request_observed: bool,
 ) -> dict[str, Any]:
     return {
         "workflow_id": transform.workflow_id,
@@ -403,6 +417,10 @@ def build_agent_trace_row(
         "stored_completion_text": False,
         "response_cache_key": transform.response_cache_key,
         "response_cache_hit": cache_hit,
+        "response_cache_policy": (
+            "gateway-response-cache" if config.enable_response_cache else "disabled"
+        ),
+        "duplicate_request_observed": duplicate_request_observed,
         "gpu_call_required": not cache_hit,
         "cache_signal_basis": "identical_canonical_request_payload",
         **_context_metadata_for_trace(transform.metadata),
@@ -416,6 +434,7 @@ def build_engine_request_row(
     config: GatewayConfig,
     cache_hit: bool,
     repeated_prefix: bool,
+    duplicate_request_observed: bool,
 ) -> dict[str, Any]:
     return {
         "id": transform.request_id,
@@ -445,6 +464,10 @@ def build_engine_request_row(
         "prefix_cache_miss": not repeated_prefix,
         "response_cache_key": transform.response_cache_key,
         "response_cache_hit": cache_hit,
+        "response_cache_policy": (
+            "gateway-response-cache" if config.enable_response_cache else "disabled"
+        ),
+        "duplicate_request_observed": duplicate_request_observed,
         "gpu_call_required": not cache_hit,
         "status_code": result.status_code,
         "success": result.success,
@@ -890,11 +913,13 @@ def _context_metadata_for_trace(metadata: dict[str, Any]) -> dict[str, Any]:
         "context_compaction_requested",
         "context_compaction_applied",
         "context_compaction_skip_reason",
+        "context_policy",
         "raw_history_message_count",
         "raw_history_tokens_estimated",
         "compacted_context_tokens_estimated",
         "actual_history_tokens_estimated",
         "context_compaction_saved_tokens_estimated",
+        "context_compaction_opportunity_tokens",
         "context_compaction_ratio",
         "context_signal_basis",
     }
