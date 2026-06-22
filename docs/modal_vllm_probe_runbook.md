@@ -243,24 +243,35 @@ batched tokens:
 .venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode chunked-small --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-batched-tokens 512 --max-num-seqs 16 --warmup-calls 1
 ```
 
+Then test the agent-side dispatch action. This keeps the vLLM server in its
+default mode but holds long context-building requests for the same 50 ms window
+so short post-tool calls get first-token priority:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode default --dispatch-policy short-priority --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-seqs 16 --warmup-calls 1
+```
+
 Observed on Modal L4 with vLLM, `Qwen/Qwen2.5-1.5B-Instruct`, prefix caching
 disabled, 4 long requests, 8 short requests, context repetitions 64, and a 50
 ms short-request delay:
 
-| Variant | Max batched tokens | Short p50 TTFT | Short p95 TTFT | Short p50 latency | Short p95 latency | Duration |
-|---|---:|---:|---:|---:|---:|---:|
-| Default | server default | 1217.7 ms | 1219.4 ms | 1375.0 ms | 1433.4 ms | 1.539 s |
-| Chunked | 512 | 1278.1 ms | 1308.7 ms | 1425.3 ms | 1439.7 ms | 1.568 s |
-| Chunked | 256 | 1757.5 ms | 1786.4 ms | 1887.7 ms | 1919.5 ms | 2.015 s |
+| Variant | Dispatch policy | Max batched tokens | Short p50 TTFT | Short p95 TTFT | Short p50 latency | Short p95 latency | Duration |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Default | Long-first | server default | 1217.7 ms | 1219.4 ms | 1375.0 ms | 1433.4 ms | 1.539 s |
+| Chunked | Long-first | 512 | 1278.1 ms | 1308.7 ms | 1425.3 ms | 1439.7 ms | 1.568 s |
+| Chunked | Long-first | 256 | 1757.5 ms | 1786.4 ms | 1887.7 ms | 1919.5 ms | 2.015 s |
+| Default rerun | Long-first | server default | 1108.7 ms | 1109.6 ms | 1250.5 ms | 1308.9 ms | 1.415 s |
+| Default rerun | Short-priority | server default | 116.2 ms | 120.9 ms | 1202.1 ms | 1225.4 ms | 1.460 s |
 
-This is a negative optimization result, not a promoted recommendation. The
-probe did expose a real mixed-prefill interference pattern: short calls waited
-about 1.2 s for first token when launched behind long-prefill work. But the
-tested explicit chunked-prefill settings regressed short TTFT and total
-duration, so GPUalpha should not recommend this knob for the measured workload
-without a stronger A/B result. The packets are still useful evidence for
-partner conversations because they show the advisor can measure queue effects
-instead of guessing.
+The server-side chunked-prefill settings are negative guardrail results for
+this workload. The useful action is agent-side short-priority dispatch: a brief
+hold on long prefills cut short-followup p50 TTFT by about `89.5%`
+(`1108.7 ms -> 116.2 ms`) while total duration moved only about `+3.2%` on the
+matched rerun. End-to-end short latency improved modestly because the short
+responses still decode in the shared batch; the clean claim is first-token
+responsiveness for latency-sensitive post-tool calls. GPUalpha emits
+`agent_short_priority_dispatch` when traces mark short followups queued behind
+long-prefill work.
 
 ## Decode Acceleration Probe
 

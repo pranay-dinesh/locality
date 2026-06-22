@@ -103,13 +103,17 @@ To test mixed-prefill queue interference on one endpoint:
 
 ```powershell
 .venv\Scripts\python.exe scripts\run_mixed_prefill_probe.py --base-url http://127.0.0.1:8000/v1 --scheduler-variant default --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --capture-nvidia-smi
+.venv\Scripts\python.exe scripts\run_mixed_prefill_probe.py --base-url http://127.0.0.1:8000/v1 --scheduler-variant default --dispatch-policy short-priority --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --capture-nvidia-smi
 ```
 
 The script sends long-context requests and then short post-tool requests while
-the long prefills are still in flight. It writes `mixed_prefill_summary.json`
-with separate TTFT and latency percentiles for `long-prefill` and
-`short-followup` request classes. It intentionally skips `cache_events.jsonl`:
-the OpenAI-compatible stream proves request timing and prompt shape, but not
+the long prefills are still in flight. Use `--dispatch-policy short-priority`
+to hold long prefills briefly and release short post-tool calls first. It writes
+`mixed_prefill_summary.json` with separate TTFT and latency percentiles for
+`long-prefill` and `short-followup` request classes. GPUalpha emits
+`agent_short_priority_dispatch` when traces show short followups queued behind
+long-prefill work. It intentionally skips `cache_events.jsonl`: the
+OpenAI-compatible stream proves request timing and prompt shape, but not
 server-side KV artifact residency or hit/miss events.
 
 To test decode-heavy agent calls on one endpoint:

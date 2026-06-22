@@ -1383,6 +1383,87 @@ def test_advisor_recommends_parallel_fanout_for_marked_sequential_branches(
     ]
 
 
+def test_advisor_recommends_short_priority_for_mixed_prefill_interference(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events: list[dict[str, object]] = []
+    for index in range(2):
+        events.append(
+            {
+                "workflow_id": f"wf-long-{index + 1}",
+                "session_id": f"sess-long-{index + 1}",
+                "step_id": f"long-prefill-{index + 1}",
+                "span_kind": "llm",
+                "workflow_family": "mixed-prefill-default-probe",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": "2026-06-17T00:00:00Z",
+                "end_time": "2026-06-17T00:00:02Z",
+                "prompt_tokens": 3000,
+                "output_tokens": 40,
+                "request_class": "long-prefill",
+                "scheduler_probe": "mixed-prefill",
+                "scheduler_variant": "default",
+                "dispatch_policy": "long-first",
+                "scheduled_delay_sec": 0.0,
+                "competing_long_prefill_count": 0,
+                "prefill_ms": 900,
+                "decode_ms": 800,
+            }
+        )
+    for index in range(3):
+        events.append(
+            {
+                "workflow_id": f"wf-short-{index + 1}",
+                "session_id": f"sess-short-{index + 1}",
+                "step_id": f"short-followup-{index + 1}",
+                "span_kind": "llm",
+                "workflow_family": "mixed-prefill-default-probe",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": "2026-06-17T00:00:00.050Z",
+                "end_time": "2026-06-17T00:00:01.250Z",
+                "prompt_tokens": 80,
+                "output_tokens": 8,
+                "request_class": "short-followup",
+                "scheduler_probe": "mixed-prefill",
+                "scheduler_variant": "default",
+                "dispatch_policy": "long-first",
+                "scheduled_delay_sec": 0.05,
+                "competing_long_prefill_count": 2,
+                "prefill_ms": 50,
+                "decode_ms": 1150,
+            }
+        )
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["mixed_prefill_signal"] == 1.0
+    assert candidate["metrics"]["short_priority_dispatch_signal"] == 1.0
+    assert candidate["metrics"]["short_followup_competing_prefill_count"] == 3.0
+    assert candidate["config_metadata"]["dispatch_policy"] == "long-first"
+    recommendation = next(
+        item
+        for item in summary["recommendations"]
+        if item["recommendation_type"] == "agent_short_priority_dispatch"
+    )
+    assert "Prioritize short post-tool calls before long prefills" in recommendation[
+        "suggested_action"
+    ]
+    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(
+        encoding="utf-8"
+    )
+    assert "short_priority_dispatch_signal" in csv_text
+
+
 def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     tmp_path: Path,
 ) -> None:

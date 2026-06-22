@@ -71,6 +71,7 @@ app = modal.App(APP_NAME)
 def run_cloud_mixed_prefill_probe(
     model: str = MODEL_NAME,
     scheduler_mode: str = "chunked-small",
+    dispatch_policy: str = "long-first",
     long_requests: int = 4,
     short_requests: int = 8,
     short_delay_sec: float = 0.05,
@@ -97,10 +98,19 @@ def run_cloud_mixed_prefill_probe(
         raise ValueError(
             "scheduler_mode must be one of: " + ", ".join(sorted(supported_modes))
         )
+    supported_dispatch_policies = {"long-first", "short-priority"}
+    if dispatch_policy not in supported_dispatch_policies:
+        raise ValueError(
+            "dispatch_policy must be one of: "
+            + ", ".join(sorted(supported_dispatch_policies))
+        )
     repo_dir = Path(REMOTE_REPO_DIR)
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     mode_label = scheduler_mode.replace("-", "_")
-    packet_dir = repo_dir / "runs" / f"modal_vllm_mixed_prefill_{timestamp}_{mode_label}"
+    policy_label = dispatch_policy.replace("-", "_")
+    packet_dir = (
+        repo_dir / "runs" / f"modal_vllm_mixed_prefill_{timestamp}_{mode_label}_{policy_label}"
+    )
     report_dir = repo_dir / "reports" / f"{packet_dir.name}_import"
     vllm_log = repo_dir / "runs" / f"{packet_dir.name}_vllm.log"
     packet_dir.parent.mkdir(parents=True, exist_ok=True)
@@ -184,6 +194,8 @@ def run_cloud_mixed_prefill_probe(
                 model,
                 "--scheduler-variant",
                 scheduler_mode,
+                "--dispatch-policy",
+                dispatch_policy,
                 "--long-requests",
                 str(long_requests),
                 "--short-requests",
@@ -208,6 +220,7 @@ def run_cloud_mixed_prefill_probe(
                 json.dumps(
                     {
                         "scheduler_mode": scheduler_mode,
+                        "dispatch_policy": dispatch_policy,
                         "model": model,
                         "long_requests": long_requests,
                         "short_requests": short_requests,
@@ -341,6 +354,7 @@ def _log_tail(path: Path, *, line_count: int = 120) -> str:
 def main(
     model: str = MODEL_NAME,
     scheduler_mode: str = "chunked-small",
+    dispatch_policy: str = "long-first",
     long_requests: int = 4,
     short_requests: int = 8,
     short_delay_sec: float = 0.05,
@@ -357,6 +371,7 @@ def main(
     zip_bytes = run_cloud_mixed_prefill_probe.remote(
         model=model,
         scheduler_mode=scheduler_mode,
+        dispatch_policy=dispatch_policy,
         long_requests=long_requests,
         short_requests=short_requests,
         short_delay_sec=short_delay_sec,
@@ -373,7 +388,11 @@ def main(
     output_dir = Path("runs")
     output_dir.mkdir(parents=True, exist_ok=True)
     output_path = (
-        output_dir / f"modal_vllm_mixed_prefill_{scheduler_mode}_{int(time.time())}.zip"
+        output_dir
+        / (
+            f"modal_vllm_mixed_prefill_{scheduler_mode}_"
+            f"{dispatch_policy}_{int(time.time())}.zip"
+        )
     )
     output_path.write_bytes(zip_bytes)
     print(f"Wrote {output_path}")

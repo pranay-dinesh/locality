@@ -31,6 +31,7 @@ def test_build_request_plans_schedules_short_calls_after_long_prefills() -> None
         long_request_count=2,
         short_request_count=3,
         short_delay_sec=0.125,
+        dispatch_policy="long-first",
         static_context="static-safe-context",
         static_context_repetitions=4,
     )
@@ -50,6 +51,27 @@ def test_build_request_plans_schedules_short_calls_after_long_prefills() -> None
     assert len({plan.prefix_hash for plan in plans}) == 5
 
 
+def test_build_request_plans_can_prioritize_short_calls() -> None:
+    plans = probe.build_request_plans(
+        run_id="unit-run",
+        workflow_family="mixed-prefill-unit",
+        long_request_count=2,
+        short_request_count=3,
+        short_delay_sec=0.125,
+        dispatch_policy="short-priority",
+        static_context="static-safe-context",
+        static_context_repetitions=4,
+    )
+
+    long_plans = [plan for plan in plans if plan.request_class == "long-prefill"]
+    short_plans = [plan for plan in plans if plan.request_class == "short-followup"]
+
+    assert all(plan.dispatch_delay_sec == 0.125 for plan in long_plans)
+    assert all(plan.dispatch_delay_sec == 0.0 for plan in short_plans)
+    assert all(plan.tool_wait_before_request is False for plan in long_plans)
+    assert all(plan.tool_wait_before_request is True for plan in short_plans)
+
+
 def test_build_mixed_messages_only_long_requests_carry_static_context() -> None:
     plans = probe.build_request_plans(
         run_id="unit-run",
@@ -57,6 +79,7 @@ def test_build_mixed_messages_only_long_requests_carry_static_context() -> None:
         long_request_count=1,
         short_request_count=1,
         short_delay_sec=0.05,
+        dispatch_policy="long-first",
         static_context="static-safe-context",
         static_context_repetitions=4,
     )
@@ -85,6 +108,7 @@ def test_apply_plan_token_limits_sets_class_specific_max_tokens() -> None:
         long_request_count=1,
         short_request_count=1,
         short_delay_sec=0.05,
+        dispatch_policy="long-first",
         static_context="static-safe-context",
         static_context_repetitions=4,
     )
@@ -137,6 +161,7 @@ def test_summarize_probe_reports_short_tail_separately() -> None:
 
     summary = probe.summarize_probe(
         scheduler_variant="chunked-small",
+        dispatch_policy="long-first",
         rows=rows,
         long_request_count=1,
         short_request_count=2,
@@ -145,6 +170,7 @@ def test_summarize_probe_reports_short_tail_separately() -> None:
     )
 
     assert summary["short_ttft_p50_ms"] == 170.0
+    assert summary["dispatch_policy"] == "long-first"
     assert summary["short_ttft_p95_ms"] == 215.0
     assert summary["short_latency_p95_ms"] == 295.0
     assert summary["class_stats"]["long-prefill"]["prompt_tokens_p50"] == 3000.0

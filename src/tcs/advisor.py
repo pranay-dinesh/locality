@@ -77,6 +77,11 @@ _METRIC_KEYS = [
     "cacheable_prefix_tokens_estimated",
     "cache_layout_opportunity_tokens",
     "cache_layout_opportunity_ratio",
+    "mixed_prefill_signal",
+    "short_priority_dispatch_signal",
+    "long_prefill_request_count",
+    "short_followup_request_count",
+    "short_followup_competing_prefill_count",
     "session_affinity_value",
     "task_p95_ms",
     "task_p99_ms",
@@ -339,6 +344,41 @@ _AGENT_TRACE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
         "batch_window_sec",
         "agent_batch_window_sec",
         "attributes.agent.batch_window_sec",
+    ),
+    "request_class": (
+        "request_class",
+        "agent_request_class",
+        "attributes.agent.request_class",
+    ),
+    "scheduler_probe": (
+        "scheduler_probe",
+        "agent_scheduler_probe",
+        "attributes.agent.scheduler_probe",
+    ),
+    "scheduler_variant": (
+        "scheduler_variant",
+        "agent_scheduler_variant",
+        "attributes.agent.scheduler_variant",
+    ),
+    "dispatch_policy": (
+        "dispatch_policy",
+        "agent_dispatch_policy",
+        "attributes.agent.dispatch_policy",
+    ),
+    "scheduled_delay_sec": (
+        "scheduled_delay_sec",
+        "agent_scheduled_delay_sec",
+        "attributes.agent.scheduled_delay_sec",
+    ),
+    "actual_dispatch_offset_ms": (
+        "actual_dispatch_offset_ms",
+        "agent_actual_dispatch_offset_ms",
+        "attributes.agent.actual_dispatch_offset_ms",
+    ),
+    "competing_long_prefill_count": (
+        "competing_long_prefill_count",
+        "agent_competing_long_prefill_count",
+        "attributes.agent.competing_long_prefill_count",
     ),
     "prefill_ms": ("prefill_ms", "prefill_duration_ms"),
     "decode_ms": ("decode_ms", "decode_duration_ms"),
@@ -3222,6 +3262,45 @@ def _agent_trace_candidates_from_events(
             "unknown",
         )
         batch_window_sec = _max_optional_float([item["batch_window_sec"] for item in group])
+        request_classes = [str(item["request_class"]) for item in group]
+        scheduler_probe = _most_common_string(
+            [
+                item["scheduler_probe"]
+                for item in group
+                if item["scheduler_probe"] != "unknown"
+            ],
+            "unknown",
+        )
+        scheduler_variant = _most_common_string(
+            [
+                item["scheduler_variant"]
+                for item in group
+                if item["scheduler_variant"] != "unknown"
+            ],
+            "unknown",
+        )
+        dispatch_policy = _most_common_string(
+            [
+                item["dispatch_policy"]
+                for item in group
+                if item["dispatch_policy"] != "unknown"
+            ],
+            "unknown",
+        )
+        long_prefill_request_count = float(
+            sum(1 for request_class in request_classes if request_class == "long-prefill")
+        )
+        short_followup_request_count = float(
+            sum(1 for request_class in request_classes if request_class == "short-followup")
+        )
+        short_followup_competing_prefill_count = float(
+            sum(
+                1
+                for item in group
+                if item["request_class"] == "short-followup"
+                and (item["competing_long_prefill_count"] or 0.0) > 0.0
+            )
+        )
         prefill_ms = sum(float(item["prefill_ms"]) for item in group)
         decode_ms = sum(float(item["decode_ms"]) for item in group)
         cache_hits = sum(float(item["cache_hit_count"]) for item in group)
@@ -3263,6 +3342,24 @@ def _agent_trace_candidates_from_events(
             if fanout_variant == "sequential" and llm_call_count >= 4.0 and tool_wait_ms > 0.0
             else 0.0
         )
+        mixed_prefill_signal = (
+            1.0
+            if (
+                scheduler_probe == "mixed-prefill"
+                and long_prefill_request_count > 0.0
+                and short_followup_request_count > 0.0
+            )
+            else 0.0
+        )
+        short_priority_dispatch_signal = (
+            1.0
+            if (
+                mixed_prefill_signal >= 1.0
+                and dispatch_policy in {"long-first", "unknown"}
+                and short_followup_competing_prefill_count > 0.0
+            )
+            else 0.0
+        )
         task_p95_ms = _percentile(task_durations, 0.95)
         task_p99_ms = _percentile(task_durations, 0.99)
         joules_per_task = _divide(
@@ -3288,6 +3385,13 @@ def _agent_trace_candidates_from_events(
             "cache_layout_opportunity_ratio": cache_layout_opportunity_ratio,
             "fanout_sequential_signal": fanout_sequential_signal,
             "batch_window_sec": batch_window_sec,
+            "mixed_prefill_signal": mixed_prefill_signal,
+            "short_priority_dispatch_signal": short_priority_dispatch_signal,
+            "long_prefill_request_count": long_prefill_request_count,
+            "short_followup_request_count": short_followup_request_count,
+            "short_followup_competing_prefill_count": (
+                short_followup_competing_prefill_count
+            ),
             "session_affinity_value": session_affinity_value,
             "task_p95_ms": task_p95_ms,
             "task_p99_ms": task_p99_ms,
@@ -3326,6 +3430,9 @@ def _agent_trace_candidates_from_events(
                     "static_context_position": static_context_position,
                     "fanout_variant": fanout_variant,
                     "batch_window_sec": batch_window_sec,
+                    "scheduler_probe": scheduler_probe,
+                    "scheduler_variant": scheduler_variant,
+                    "dispatch_policy": dispatch_policy,
                     "trace_start_s": group_start,
                     "trace_end_s": group_end,
                     "source_filename": source.name,
@@ -3532,6 +3639,35 @@ def _normalize_agent_trace_span(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["batch_window_sec"]),
         ),
+        "request_class": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["request_class"]),
+        ),
+        "scheduler_probe": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["scheduler_probe"]),
+        ),
+        "scheduler_variant": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["scheduler_variant"]),
+        ),
+        "dispatch_policy": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["dispatch_policy"]),
+        ),
+        "scheduled_delay_sec": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["scheduled_delay_sec"]),
+        ),
+        "actual_dispatch_offset_ms": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["actual_dispatch_offset_ms"]),
+        ),
+        "competing_long_prefill_count": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["competing_long_prefill_count"]),
+        )
+        or 0.0,
         "cache_hit_count": _first_flat_metric(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["cache_hits"]),
@@ -3594,6 +3730,31 @@ def _summarize_agent_workflow(
         "unknown",
     )
     batch_window_sec = _max_optional_float([span["batch_window_sec"] for span in llm_spans])
+    request_class = _most_common_string(
+        [span["request_class"] for span in llm_spans if span["request_class"]],
+        "unknown",
+    )
+    scheduler_probe = _most_common_string(
+        [span["scheduler_probe"] for span in llm_spans if span["scheduler_probe"]],
+        "unknown",
+    )
+    scheduler_variant = _most_common_string(
+        [span["scheduler_variant"] for span in llm_spans if span["scheduler_variant"]],
+        "unknown",
+    )
+    dispatch_policy = _most_common_string(
+        [span["dispatch_policy"] for span in llm_spans if span["dispatch_policy"]],
+        "unknown",
+    )
+    scheduled_delay_sec = _max_optional_float(
+        [span["scheduled_delay_sec"] for span in llm_spans]
+    )
+    actual_dispatch_offset_ms = _max_optional_float(
+        [span["actual_dispatch_offset_ms"] for span in llm_spans]
+    )
+    competing_long_prefill_count = _max_optional_float(
+        [span["competing_long_prefill_count"] for span in llm_spans]
+    )
     cache_layout_opportunity_tokens = None
     if (
         static_context_position not in {"unknown", "stable-prefix"}
@@ -3636,6 +3797,13 @@ def _summarize_agent_workflow(
         "cache_layout_opportunity_tokens": cache_layout_opportunity_tokens,
         "fanout_variant": fanout_variant,
         "batch_window_sec": batch_window_sec,
+        "request_class": request_class,
+        "scheduler_probe": scheduler_probe,
+        "scheduler_variant": scheduler_variant,
+        "dispatch_policy": dispatch_policy,
+        "scheduled_delay_sec": scheduled_delay_sec,
+        "actual_dispatch_offset_ms": actual_dispatch_offset_ms,
+        "competing_long_prefill_count": competing_long_prefill_count,
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
         "prefill_ms": sum(float(span["prefill_ms"]) for span in llm_spans),
@@ -7642,6 +7810,12 @@ def _agent_trace_recommendations(
         tool_wait_ratio = metrics.get("tool_wait_ratio")
         prefill_decode_ratio = metrics.get("prefill_decode_ratio")
         fanout_sequential_signal = metrics.get("fanout_sequential_signal")
+        short_priority_dispatch_signal = metrics.get("short_priority_dispatch_signal")
+        long_prefill_request_count = metrics.get("long_prefill_request_count")
+        short_followup_request_count = metrics.get("short_followup_request_count")
+        short_followup_competing_prefill_count = metrics.get(
+            "short_followup_competing_prefill_count"
+        )
         llm_calls_per_workflow = metrics.get("llm_calls_per_workflow")
 
         telemetry_window_sample_count = metrics.get("telemetry_window_sample_count")
@@ -7793,6 +7967,37 @@ def _agent_trace_recommendations(
                         "sequential. Batch their release after the shared tool wait so "
                         "the serving engine can decode-batch parallel branches; verify "
                         "workflow wall time and per-request tail latency together."
+                    ),
+                )
+            )
+
+        if (
+            short_priority_dispatch_signal is not None
+            and short_priority_dispatch_signal >= 1.0
+        ):
+            recommendations.append(
+                AdvisorRecommendation(
+                    recommendation_type="agent_short_priority_dispatch",
+                    target=candidate.candidate_id,
+                    suggested_action=(
+                        f"Prioritize short post-tool calls before long prefills for "
+                        f"{candidate.workload_label}"
+                    ),
+                    expected_delta=(
+                        f"{_format_optional(short_followup_competing_prefill_count)} "
+                        "of "
+                        f"{_format_optional(short_followup_request_count)} short "
+                        "followup(s) behind "
+                        f"{_format_optional(long_prefill_request_count)} long-prefill "
+                        "request(s)"
+                    ),
+                    confidence=min(candidate.confidence, 0.78),
+                    rationale=(
+                        "The trace marks short post-tool followups competing with "
+                        "long context-building prefills. Give latency-sensitive "
+                        "short calls a brief admission head start or a reserved lane, "
+                        "then verify short TTFT, short p95 latency, and total workflow "
+                        "duration against the long-first baseline."
                     ),
                 )
             )
@@ -8825,6 +9030,11 @@ def _write_csv(out_dir: Path, candidates: list[AdvisorCandidate]) -> None:
         "cacheable_prefix_tokens_estimated",
         "cache_layout_opportunity_tokens",
         "cache_layout_opportunity_ratio",
+        "mixed_prefill_signal",
+        "short_priority_dispatch_signal",
+        "long_prefill_request_count",
+        "short_followup_request_count",
+        "short_followup_competing_prefill_count",
         "session_affinity_value",
         "task_p95_ms",
         "task_p99_ms",

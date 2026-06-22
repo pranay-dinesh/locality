@@ -35,6 +35,7 @@ from run_agent_packet_probe import (
 
 
 REQUEST_CLASSES = ("long-prefill", "short-followup")
+DISPATCH_POLICIES = ("long-first", "short-priority")
 CACHE_EVENTS_REASON = (
     "OpenAI-compatible streaming does not expose verified server-side KV cache "
     "artifact hits, misses, residency, restores, transfers, or evictions for this "
@@ -74,6 +75,7 @@ def build_request_plans(
     long_request_count: int,
     short_request_count: int,
     short_delay_sec: float,
+    dispatch_policy: str,
     static_context: str,
     static_context_repetitions: int,
 ) -> list[MixedRequestPlan]:
@@ -83,6 +85,11 @@ def build_request_plans(
         raise ValueError("short_request_count must be positive")
     if short_delay_sec < 0:
         raise ValueError("short_delay_sec must be 0 or greater")
+    if dispatch_policy not in DISPATCH_POLICIES:
+        raise ValueError("dispatch_policy must be one of: " + ", ".join(DISPATCH_POLICIES))
+
+    long_delay_sec = 0.0 if dispatch_policy == "long-first" else short_delay_sec
+    short_dispatch_delay_sec = short_delay_sec if dispatch_policy == "long-first" else 0.0
 
     plans: list[MixedRequestPlan] = []
     for index in range(long_request_count):
@@ -109,7 +116,7 @@ def build_request_plans(
                 step_id=f"long-prefill-{index + 1:02d}",
                 session_context=session_context,
                 prefix_hash=prefix_hash,
-                dispatch_delay_sec=0.0,
+                dispatch_delay_sec=long_delay_sec,
                 max_tokens=64,
                 static_context_repetitions=static_context_repetitions,
                 tool_wait_before_request=False,
@@ -140,7 +147,7 @@ def build_request_plans(
                 step_id=f"short-followup-{index + 1:02d}",
                 session_context=session_context,
                 prefix_hash=prefix_hash,
-                dispatch_delay_sec=short_delay_sec,
+                dispatch_delay_sec=short_dispatch_delay_sec,
                 max_tokens=32,
                 static_context_repetitions=0,
                 tool_wait_before_request=True,
@@ -247,6 +254,7 @@ def percentile(values: list[float], q: float) -> float | None:
 def summarize_probe(
     *,
     scheduler_variant: str,
+    dispatch_policy: str,
     rows: list[dict[str, Any]],
     long_request_count: int,
     short_request_count: int,
@@ -270,6 +278,7 @@ def summarize_probe(
     short_stats = class_stats["short-followup"]
     return {
         "scheduler_variant": scheduler_variant,
+        "dispatch_policy": dispatch_policy,
         "long_request_count": long_request_count,
         "short_request_count": short_request_count,
         "short_delay_sec": short_delay_sec,
@@ -322,6 +331,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--base-url", default=DEFAULT_VLLM_BASE_URL)
     parser.add_argument("--model", default=DEFAULT_VLLM_MODEL)
     parser.add_argument("--scheduler-variant", default="local")
+    parser.add_argument(
+        "--dispatch-policy",
+        choices=DISPATCH_POLICIES,
+        default="long-first",
+        help=(
+            "Request release order for the mixed workload. long-first models "
+            "short calls arriving behind long prefills; short-priority holds "
+            "long prefills for --short-delay-sec so short post-tool calls get "
+            "first-token priority."
+        ),
+    )
     parser.add_argument("--long-requests", type=int, default=4)
     parser.add_argument("--short-requests", type=int, default=8)
     parser.add_argument("--short-delay-sec", type=float, default=0.05)
@@ -355,7 +375,10 @@ def run_probe(args: argparse.Namespace) -> Path:
     out_dir = (
         args.out_dir
         or Path("runs")
-        / f"mixed_prefill_probe_{args.scheduler_variant}_{packet_timestamp}"
+        / (
+            f"mixed_prefill_probe_{args.scheduler_variant}_"
+            f"{args.dispatch_policy}_{packet_timestamp}"
+        )
     )
     out_dir.mkdir(parents=True, exist_ok=False)
     workflow_family = f"mixed-prefill-{args.scheduler_variant}-probe"
@@ -372,6 +395,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         long_request_count=args.long_requests,
         short_request_count=args.short_requests,
         short_delay_sec=args.short_delay_sec,
+        dispatch_policy=args.dispatch_policy,
         static_context=static_context,
         static_context_repetitions=args.static_context_repetitions,
     )
@@ -412,6 +436,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                     static_context=static_context,
                     developer_role=args.developer_role,
                     scheduler_variant=args.scheduler_variant,
+                    dispatch_policy=args.dispatch_policy,
                     long_request_count=args.long_requests,
                     short_request_count=args.short_requests,
                 )
@@ -472,6 +497,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 "request_class": plan.request_class,
                 "scheduler_probe": "mixed-prefill",
                 "scheduler_variant": args.scheduler_variant,
+                "dispatch_policy": args.dispatch_policy,
                 "scheduled_delay_sec": plan.dispatch_delay_sec,
                 "actual_dispatch_offset_ms": outcome.actual_dispatch_offset_ms,
                 "competing_long_prefill_count": (
@@ -495,6 +521,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 "request_class": plan.request_class,
                 "scheduler_probe": "mixed-prefill",
                 "scheduler_variant": args.scheduler_variant,
+                "dispatch_policy": args.dispatch_policy,
                 "scheduled_delay_sec": plan.dispatch_delay_sec,
                 "actual_dispatch_offset_ms": outcome.actual_dispatch_offset_ms,
             }
@@ -513,6 +540,7 @@ def run_probe(args: argparse.Namespace) -> Path:
             "base_url": args.base_url,
             "model": args.model,
             "scheduler_variant": args.scheduler_variant,
+            "dispatch_policy": args.dispatch_policy,
             "long_requests": args.long_requests,
             "short_requests": args.short_requests,
             "short_delay_sec": args.short_delay_sec,
@@ -529,6 +557,7 @@ def run_probe(args: argparse.Namespace) -> Path:
     )
     summary = summarize_probe(
         scheduler_variant=args.scheduler_variant,
+        dispatch_policy=args.dispatch_policy,
         rows=summary_rows,
         long_request_count=args.long_requests,
         short_request_count=args.short_requests,
@@ -564,6 +593,7 @@ def _run_scheduled_call(
     static_context: str,
     developer_role: str,
     scheduler_variant: str,
+    dispatch_policy: str,
     long_request_count: int,
     short_request_count: int,
 ) -> ScheduledCallOutcome:
@@ -592,6 +622,7 @@ def _run_scheduled_call(
         "max_tokens": plan.max_tokens,
         "scheduler_probe": "mixed-prefill",
         "scheduler_variant": scheduler_variant,
+        "dispatch_policy": dispatch_policy,
         "scheduled_delay_sec": plan.dispatch_delay_sec,
         "actual_dispatch_offset_ms": round(actual_dispatch_offset_ms, 3),
         "long_request_count": long_request_count,

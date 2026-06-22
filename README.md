@@ -207,13 +207,18 @@ vLLM worker:
 ```powershell
 .venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode default --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-seqs 16 --warmup-calls 1
 .venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode chunked-small --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-batched-tokens 512 --max-num-seqs 16 --warmup-calls 1
+.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode default --dispatch-policy short-priority --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-seqs 16 --warmup-calls 1
 ```
 
 This exposed real queue interference: short calls launched 50 ms after four
 long-prefill calls saw about `1.22 s` p50 TTFT on the default run. Explicit
 chunked prefill with `--max-num-batched-tokens 512` did not improve it, and
-`256` was worse, so this is a probe and negative tuning guardrail rather than
-a promoted advisor optimization.
+`256` was worse. The useful action was agent-side short-priority dispatch:
+hold long prefills briefly and release short post-tool calls first. On the
+same Modal L4 workload, short p50 TTFT fell from `1108.7 ms` to `116.2 ms`
+with duration moving from `1.415 s` to `1.460 s`. GPUalpha now emits
+`agent_short_priority_dispatch` for traces that show short followups queued
+behind long-prefill work.
 
 To test decode-side acceleration, compare normal vLLM with speculative decoding:
 
