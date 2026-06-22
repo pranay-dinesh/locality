@@ -23,6 +23,7 @@ import yaml
 from rich.table import Table
 
 from locality.agent_gateway import (
+    DEFAULT_AGENT_LOCALITY_LEASE_MS,
     SUPPORTED_AFFINITY_POLICIES,
     GatewayConfig,
     parse_upstream_spec,
@@ -84,6 +85,7 @@ from locality.experiments.replay import replay_control
 from locality.experiments.synthetic_experiment import run_synthetic_experiment
 from locality.experiments.webgl_experiment import WebglExperimentConfig, run_webgl_experiment
 from locality.logging_utils import console
+from locality.policy_replay import REPLAY_POLICIES, run_policy_replay_lab
 from locality.telemetry.base import TelemetryProvider
 from locality.telemetry.providers import ProviderSelectionError, select_provider
 from locality.telemetry.storage import connect, create_run, finalize_run, initialize_schema
@@ -1823,6 +1825,65 @@ def replay_control_cmd(
         f"{result.decision_count} decisions, {result.delayed_count} delayed."
     )
     console.print(f"Report: {result.out_dir}")
+
+
+@app.command("policy-replay-lab")
+def policy_replay_lab_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized gateway agent_trace.jsonl path, or a directory containing it.",
+    ),
+    out: Path = typer.Option(..., "--out", help="Output policy replay report directory."),
+    worker: Optional[list[str]] = typer.Option(
+        None,
+        "--worker",
+        help=(
+            "Repeatable worker id for replay. When omitted, workers are inferred from "
+            "sanitized upstream/worker ids in the trace."
+        ),
+    ),
+    default_lease_ms: int = typer.Option(
+        DEFAULT_AGENT_LOCALITY_LEASE_MS,
+        "--default-lease-ms",
+        help="Lease duration to use when a trace row has locality signal but no lease field.",
+    ),
+) -> None:
+    """Replay sanitized agent gateway traces across offline routing policies."""
+
+    if default_lease_ms < 0:
+        console.print("[red]Invalid lease duration:[/red] --default-lease-ms must be >= 0")
+        raise typer.Exit(code=2)
+    try:
+        report = run_policy_replay_lab(
+            trace_path=trace,
+            out_dir=out,
+            workers=worker or (),
+            default_lease_ms=default_lease_ms,
+        )
+    except Exception as exc:
+        console.print(f"[red]Policy replay failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Policy Replay Lab")
+    table.add_column("Policy")
+    table.add_column("Switches", justify="right")
+    table.add_column("Imbalance", justify="right")
+    table.add_column("Lease reuse", justify="right")
+    table.add_column("Locality/cache tokens", justify="right")
+    for policy in REPLAY_POLICIES:
+        result = report.policies[policy]
+        table.add_row(
+            policy,
+            str(result.session_worker_switch_count),
+            str(result.worker_distribution_imbalance),
+            str(result.locality_lease_reuse_count),
+            str(result.estimated_locality_cache_value_tokens),
+        )
+    console.print(table)
+    console.print(f"Recommendation: {report.recommendation['preferred_policy']}")
+    console.print(str(report.recommendation["reason"]), soft_wrap=True)
+    console.print(f"Report: {report.out_dir}")
 
 
 @app.command("compare-runs")

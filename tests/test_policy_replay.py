@@ -1,0 +1,179 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from locality.cli import app
+from locality.policy_replay import run_policy_replay_lab
+
+
+def test_policy_replay_lab_compares_routing_policies(tmp_path: Path) -> None:
+    trace_path = _write_agent_trace(tmp_path)
+    out_dir = tmp_path / "report"
+
+    report = run_policy_replay_lab(
+        trace_path=trace_path,
+        out_dir=out_dir,
+        workers=("worker-a", "worker-b"),
+    )
+
+    round_robin = report.policies["round-robin"]
+    affinity = report.policies["session-affinity"]
+    lease = report.policies["agent-locality-lease"]
+
+    assert report.request_count == 5
+    assert report.routed_request_count == 4
+    assert report.skipped_non_llm_count == 1
+    assert round_robin.worker_counts == {"worker-a": 2, "worker-b": 2}
+    assert round_robin.session_worker_switch_count == 1
+    assert round_robin.estimated_locality_cache_value_tokens == 100
+    assert round_robin.estimated_missed_locality_cache_value_tokens == 100
+    assert affinity.session_worker_switch_count == 0
+    assert affinity.estimated_locality_cache_value_tokens == 200
+    assert lease.locality_lease_reuse_count == 2
+    assert lease.estimated_locality_cache_value_tokens == 200
+    assert lease.estimated_response_cache_saved_tokens == 220
+    assert lease.estimated_compaction_saved_tokens == 50
+    assert report.recommendation["preferred_policy"] == "agent-locality-lease"
+
+    summary = json.loads((out_dir / "policy_replay_report.json").read_text(encoding="utf-8"))
+    assert summary["schema"] == "locality-policy-replay-lab-v1"
+    assert summary["privacy"]["stored_prompt_text"] is False
+
+    serialized_report = json.dumps(summary)
+    markdown_report = (out_dir / "policy_replay_report.md").read_text(encoding="utf-8")
+    assert "raw prompt text" not in serialized_report
+    assert "SECRET TOOL OUTPUT" not in serialized_report
+    assert "raw prompt text" not in markdown_report
+    assert "SECRET TOOL OUTPUT" not in markdown_report
+
+
+def test_policy_replay_lab_cli_writes_reports(tmp_path: Path) -> None:
+    trace_path = _write_agent_trace(tmp_path)
+    out_dir = tmp_path / "cli-report"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "policy-replay-lab",
+            "--trace",
+            str(trace_path),
+            "--out",
+            str(out_dir),
+            "--worker",
+            "worker-a",
+            "--worker",
+            "worker-b",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Policy Replay Lab" in result.output
+    assert "Recommendation: agent-locality-lease" in result.output
+    assert (out_dir / "policy_replay_report.json").exists()
+    assert (out_dir / "policy_replay_report.md").exists()
+
+
+def _write_agent_trace(tmp_path: Path) -> Path:
+    rows = [
+        {
+            "workflow_id": "wf-hot",
+            "session_id": "sess-hot",
+            "session_affinity_key": "sess-hot",
+            "step_id": "hot-1",
+            "span_kind": "llm",
+            "start_time": "2026-06-22T00:00:00Z",
+            "request_id": "req-hot-1",
+            "upstream_id": "worker-a",
+            "upstream_count": 2,
+            "prompt_tokens": 200,
+            "output_tokens": 20,
+            "prefix_hash": "prefix-hot",
+            "cacheable_prefix_tokens_estimated": 100,
+            "context_compaction_saved_tokens_estimated": 50,
+            "context_compaction_opportunity_tokens": 75,
+            "agent_locality_lease_ms": 1000,
+            "prompt": "raw prompt text should not be copied into reports",
+        },
+        {
+            "workflow_id": "wf-hot",
+            "session_id": "sess-hot",
+            "session_affinity_key": "sess-hot",
+            "step_id": "hot-2",
+            "span_kind": "llm",
+            "start_time": "2026-06-22T00:00:00.100Z",
+            "request_id": "req-hot-2",
+            "upstream_id": "worker-b",
+            "upstream_count": 2,
+            "prompt_tokens": 200,
+            "output_tokens": 20,
+            "prefix_hash": "prefix-hot",
+            "cacheable_prefix_tokens_estimated": 100,
+            "agent_locality_lease_ms": 1000,
+        },
+        {
+            "workflow_id": "wf-cold",
+            "session_id": "sess-cold",
+            "session_affinity_key": "sess-cold",
+            "step_id": "cold-1",
+            "span_kind": "llm",
+            "start_time": "2026-06-22T00:00:00.200Z",
+            "request_id": "req-cold-1",
+            "upstream_id": "worker-a",
+            "upstream_count": 2,
+            "prompt_tokens": 40,
+            "output_tokens": 8,
+            "cacheable_prefix_tokens_estimated": 0,
+            "agent_locality_lease_ms": 1000,
+        },
+        {
+            "workflow_id": "wf-hot",
+            "session_id": "sess-hot",
+            "session_affinity_key": "sess-hot",
+            "step_id": "hot-3",
+            "span_kind": "llm",
+            "start_time": "2026-06-22T00:00:00.300Z",
+            "request_id": "req-hot-3",
+            "upstream_id": "worker-b",
+            "upstream_count": 2,
+            "prompt_tokens": 200,
+            "output_tokens": 20,
+            "prefix_hash": "prefix-hot",
+            "cacheable_prefix_tokens_estimated": 100,
+            "agent_locality_lease_ms": 1000,
+        },
+        {
+            "workflow_id": "wf-hot",
+            "session_id": "sess-hot",
+            "session_affinity_key": "sess-hot",
+            "step_id": "hot-cache-hit",
+            "span_kind": "llm",
+            "start_time": "2026-06-22T00:00:00.400Z",
+            "request_id": "req-cache-hit",
+            "upstream_id": "worker-a",
+            "upstream_count": 2,
+            "prompt_tokens": 200,
+            "output_tokens": 20,
+            "prefix_hash": "prefix-hot",
+            "cacheable_prefix_tokens_estimated": 100,
+            "response_cache_hit": True,
+            "gpu_call_required": False,
+            "agent_locality_lease_ms": 1000,
+        },
+        {
+            "workflow_id": "wf-tool",
+            "session_id": "sess-hot",
+            "step_id": "tool",
+            "span_kind": "tool",
+            "tool_output": "SECRET TOOL OUTPUT",
+        },
+    ]
+    trace_path = tmp_path / "agent_trace.jsonl"
+    trace_path.write_text(
+        "\n".join(json.dumps(row, sort_keys=True) for row in rows) + "\n",
+        encoding="utf-8",
+    )
+    return trace_path
+

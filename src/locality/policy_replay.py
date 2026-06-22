@@ -1,0 +1,879 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Iterable, Literal
+
+from locality.agent_gateway import DEFAULT_AGENT_LOCALITY_LEASE_MS
+
+ReplayPolicy = Literal["round-robin", "session-affinity", "agent-locality-lease"]
+
+REPLAY_POLICIES: tuple[ReplayPolicy, ...] = (
+    "round-robin",
+    "session-affinity",
+    "agent-locality-lease",
+)
+
+
+@dataclass(frozen=True)
+class ReplayRequest:
+    row_index: int
+    session_key: str
+    request_id: str
+    workflow_id: str
+    step_id: str
+    routing_time_ms: int
+    source_worker_id: str | None
+    upstream_count: int | None
+    locality_key: str | None
+    cacheable_prefix_tokens: int
+    prompt_tokens: int
+    output_tokens: int
+    response_cache_hit: bool
+    gpu_call_required: bool
+    duplicate_request_observed: bool
+    compaction_saved_tokens: int
+    compaction_opportunity_tokens: int
+    lease_ms: int
+    locality_score: int
+    locality_reason: str
+
+
+@dataclass(frozen=True)
+class PolicyReplayResult:
+    policy: ReplayPolicy
+    request_count: int
+    routed_request_count: int
+    session_count: int
+    worker_count: int
+    worker_counts: dict[str, int]
+    worker_distribution_imbalance: int
+    worker_distribution_imbalance_ratio: float | None
+    session_worker_switch_count: int
+    session_worker_switches_by_session: dict[str, int]
+    locality_reuse_count: int
+    missed_locality_reuse_count: int
+    locality_lease_active_count: int
+    locality_lease_new_count: int
+    locality_lease_reuse_count: int
+    locality_lease_expired_count: int
+    locality_no_lease_count: int
+    estimated_locality_cache_value_tokens: int
+    estimated_missed_locality_cache_value_tokens: int
+    estimated_response_cache_saved_tokens: int
+    estimated_compaction_saved_tokens: int
+    estimated_compaction_opportunity_tokens: int
+    estimated_total_token_value: int
+    locality_reason_counts: dict[str, int]
+
+
+@dataclass(frozen=True)
+class PolicyReplayReport:
+    trace_path: Path
+    out_dir: Path
+    worker_ids: tuple[str, ...]
+    request_count: int
+    routed_request_count: int
+    skipped_non_llm_count: int
+    inferred_worker_count: int | None
+    worker_inference_warnings: tuple[str, ...]
+    policies: dict[ReplayPolicy, PolicyReplayResult]
+    recommendation: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class _RawReplayRow:
+    row_index: int
+    row: dict[str, Any]
+    explicit_routing_time_ms: int | None
+    start_time_ms: int | None
+
+
+@dataclass(frozen=True)
+class _LeaseState:
+    worker_id: str
+    expires_at_ms: int
+    score: int
+    reason: str
+    lease_ms: int
+
+
+def run_policy_replay_lab(
+    *,
+    trace_path: Path,
+    out_dir: Path,
+    workers: Iterable[str] = (),
+    default_lease_ms: int = DEFAULT_AGENT_LOCALITY_LEASE_MS,
+) -> PolicyReplayReport:
+    """Replay sanitized gateway agent traces through local routing policies."""
+
+    resolved_trace_path = resolve_agent_trace_path(trace_path)
+    requests, skipped_non_llm_count = load_replay_requests(
+        resolved_trace_path,
+        default_lease_ms=default_lease_ms,
+    )
+    if not requests:
+        raise ValueError("agent trace does not contain any LLM rows to replay")
+
+    worker_ids, warnings, inferred_worker_count = infer_replay_workers(requests, workers)
+    policies = {
+        policy: simulate_policy(policy=policy, requests=requests, worker_ids=worker_ids)
+        for policy in REPLAY_POLICIES
+    }
+    recommendation = recommend_policy(policies)
+    report = PolicyReplayReport(
+        trace_path=resolved_trace_path,
+        out_dir=out_dir,
+        worker_ids=worker_ids,
+        request_count=len(requests),
+        routed_request_count=sum(1 for request in requests if request.gpu_call_required),
+        skipped_non_llm_count=skipped_non_llm_count,
+        inferred_worker_count=inferred_worker_count,
+        worker_inference_warnings=tuple(warnings),
+        policies=policies,
+        recommendation=recommendation,
+    )
+    write_policy_replay_report(report)
+    return report
+
+
+def resolve_agent_trace_path(trace_path: Path) -> Path:
+    if trace_path.is_dir():
+        return trace_path / "agent_trace.jsonl"
+    return trace_path
+
+
+def load_replay_requests(
+    trace_path: Path,
+    *,
+    default_lease_ms: int = DEFAULT_AGENT_LOCALITY_LEASE_MS,
+) -> tuple[list[ReplayRequest], int]:
+    if not trace_path.exists():
+        raise FileNotFoundError(trace_path)
+
+    raw_rows = _read_raw_rows(trace_path)
+    llm_rows = [raw for raw in raw_rows if _is_llm_trace_row(raw.row)]
+    skipped_non_llm_count = len(raw_rows) - len(llm_rows)
+    base_start_ms = _base_start_time_ms(llm_rows)
+
+    requests = [
+        _coerce_replay_request(
+            raw,
+            base_start_ms=base_start_ms,
+            default_lease_ms=default_lease_ms,
+        )
+        for raw in llm_rows
+    ]
+    return (
+        sorted(requests, key=lambda request: (request.routing_time_ms, request.row_index)),
+        skipped_non_llm_count,
+    )
+
+
+def infer_replay_workers(
+    requests: Iterable[ReplayRequest],
+    workers: Iterable[str] = (),
+) -> tuple[tuple[str, ...], list[str], int | None]:
+    explicit_workers = tuple(dict.fromkeys(worker.strip() for worker in workers if worker.strip()))
+    if explicit_workers:
+        return explicit_workers, [], None
+
+    observed_workers: list[str] = []
+    inferred_worker_count: int | None = None
+    for request in requests:
+        if request.source_worker_id and request.source_worker_id not in observed_workers:
+            observed_workers.append(request.source_worker_id)
+        if request.upstream_count is not None:
+            inferred_worker_count = max(inferred_worker_count or 0, request.upstream_count)
+
+    warnings: list[str] = []
+    if not observed_workers:
+        observed_workers.append("worker-01")
+        warnings.append("No worker ids were present; using a single synthetic worker.")
+
+    if inferred_worker_count is not None and inferred_worker_count > len(observed_workers):
+        missing_count = inferred_worker_count - len(observed_workers)
+        for index in range(missing_count):
+            observed_workers.append(f"synthetic-worker-{index + 1:02d}")
+        warnings.append(
+            "Trace reported more upstream workers than were observed; "
+            "added deterministic synthetic worker ids. Pass --worker to override."
+        )
+
+    return tuple(observed_workers), warnings, inferred_worker_count
+
+
+def simulate_policy(
+    *,
+    policy: ReplayPolicy,
+    requests: list[ReplayRequest],
+    worker_ids: tuple[str, ...],
+) -> PolicyReplayResult:
+    if not worker_ids:
+        raise ValueError("at least one worker id is required")
+
+    round_robin_index = 0
+    session_workers: dict[str, str] = {}
+    leases: dict[str, _LeaseState] = {}
+    worker_seen_keys: dict[str, set[str]] = {worker_id: set() for worker_id in worker_ids}
+    globally_seen_keys: set[str] = set()
+    session_sequences: dict[str, list[str]] = {}
+    worker_counts: dict[str, int] = {worker_id: 0 for worker_id in worker_ids}
+    locality_reason_values: list[str] = []
+
+    routed_request_count = 0
+    locality_reuse_count = 0
+    missed_locality_reuse_count = 0
+    lease_active_count = 0
+    lease_new_count = 0
+    lease_reuse_count = 0
+    lease_expired_count = 0
+    no_lease_count = 0
+    estimated_locality_value = 0
+    estimated_missed_locality_value = 0
+    estimated_response_cache_savings = 0
+    estimated_compaction_savings = 0
+    estimated_compaction_opportunity = 0
+
+    for request in requests:
+        estimated_response_cache_savings += _response_cache_saved_tokens(request)
+        estimated_compaction_savings += request.compaction_saved_tokens
+        estimated_compaction_opportunity += request.compaction_opportunity_tokens
+
+        if not request.gpu_call_required:
+            continue
+
+        worker_id: str
+        lease_active = False
+        routed_request_count += 1
+        if policy == "round-robin":
+            worker_id = worker_ids[round_robin_index % len(worker_ids)]
+            round_robin_index += 1
+            no_lease_count += 1
+        elif policy == "session-affinity":
+            worker_id = session_workers.get(request.session_key, "")
+            if not worker_id:
+                worker_id = worker_ids[round_robin_index % len(worker_ids)]
+                round_robin_index += 1
+                session_workers[request.session_key] = worker_id
+            no_lease_count += 1
+        else:
+            worker_id, lease_active, lease_was_new, lease_was_reused, lease_expired = (
+                _select_lease_worker(
+                    request=request,
+                    worker_ids=worker_ids,
+                    round_robin_index=round_robin_index,
+                    leases=leases,
+                )
+            )
+            if not lease_was_reused:
+                round_robin_index += 1
+            if lease_active:
+                lease_active_count += 1
+                locality_reason_values.append(request.locality_reason)
+            else:
+                no_lease_count += 1
+            if lease_was_new:
+                lease_new_count += 1
+            if lease_was_reused:
+                lease_reuse_count += 1
+            if lease_expired:
+                lease_expired_count += 1
+
+        worker_counts[worker_id] = worker_counts.get(worker_id, 0) + 1
+        session_sequences.setdefault(request.session_key, []).append(worker_id)
+
+        if request.locality_key is None:
+            continue
+        seen_on_worker = request.locality_key in worker_seen_keys.setdefault(worker_id, set())
+        seen_globally = request.locality_key in globally_seen_keys
+        if seen_on_worker:
+            locality_reuse_count += 1
+            estimated_locality_value += request.cacheable_prefix_tokens
+        elif seen_globally:
+            missed_locality_reuse_count += 1
+            estimated_missed_locality_value += request.cacheable_prefix_tokens
+        worker_seen_keys[worker_id].add(request.locality_key)
+        globally_seen_keys.add(request.locality_key)
+
+    switches_by_session = {
+        session_key: _count_switches(sequence)
+        for session_key, sequence in sorted(session_sequences.items())
+    }
+    imbalance = _worker_distribution_imbalance(worker_counts)
+    imbalance_ratio = _worker_distribution_imbalance_ratio(worker_counts)
+    total_token_value = (
+        estimated_locality_value
+        + estimated_response_cache_savings
+        + estimated_compaction_savings
+    )
+    return PolicyReplayResult(
+        policy=policy,
+        request_count=len(requests),
+        routed_request_count=routed_request_count,
+        session_count=len({request.session_key for request in requests}),
+        worker_count=len(worker_ids),
+        worker_counts={worker_id: worker_counts.get(worker_id, 0) for worker_id in worker_ids},
+        worker_distribution_imbalance=imbalance,
+        worker_distribution_imbalance_ratio=imbalance_ratio,
+        session_worker_switch_count=sum(switches_by_session.values()),
+        session_worker_switches_by_session=switches_by_session,
+        locality_reuse_count=locality_reuse_count,
+        missed_locality_reuse_count=missed_locality_reuse_count,
+        locality_lease_active_count=lease_active_count,
+        locality_lease_new_count=lease_new_count,
+        locality_lease_reuse_count=lease_reuse_count,
+        locality_lease_expired_count=lease_expired_count,
+        locality_no_lease_count=no_lease_count,
+        estimated_locality_cache_value_tokens=estimated_locality_value,
+        estimated_missed_locality_cache_value_tokens=estimated_missed_locality_value,
+        estimated_response_cache_saved_tokens=estimated_response_cache_savings,
+        estimated_compaction_saved_tokens=estimated_compaction_savings,
+        estimated_compaction_opportunity_tokens=estimated_compaction_opportunity,
+        estimated_total_token_value=total_token_value,
+        locality_reason_counts=_count_values(locality_reason_values),
+    )
+
+
+def recommend_policy(
+    policies: dict[ReplayPolicy, PolicyReplayResult],
+) -> dict[str, Any]:
+    if set(policies) != set(REPLAY_POLICIES):
+        raise ValueError("recommendation requires all replay policies")
+
+    max_locality_value = max(
+        result.estimated_locality_cache_value_tokens for result in policies.values()
+    )
+    if max_locality_value > 0:
+        tie_order: dict[ReplayPolicy, int] = {
+            "agent-locality-lease": 0,
+            "session-affinity": 1,
+            "round-robin": 2,
+        }
+    else:
+        tie_order = {
+            "round-robin": 0,
+            "agent-locality-lease": 1,
+            "session-affinity": 2,
+        }
+
+    preferred = min(
+        policies.values(),
+        key=lambda result: (
+            -result.estimated_locality_cache_value_tokens,
+            result.worker_distribution_imbalance,
+            result.session_worker_switch_count,
+            tie_order[result.policy],
+        ),
+    )
+    runner_up = min(
+        (result for result in policies.values() if result.policy != preferred.policy),
+        key=lambda result: (
+            -result.estimated_locality_cache_value_tokens,
+            result.worker_distribution_imbalance,
+            result.session_worker_switch_count,
+            tie_order[result.policy],
+        ),
+    )
+    if max_locality_value > 0:
+        reason = (
+            f"Prefer {preferred.policy}: it preserves "
+            f"{preferred.estimated_locality_cache_value_tokens} estimated "
+            "worker-local prefix tokens while recording "
+            f"{preferred.session_worker_switch_count} session worker switches and "
+            f"{preferred.worker_distribution_imbalance} worker-count imbalance. "
+            f"Runner-up {runner_up.policy} preserves "
+            f"{runner_up.estimated_locality_cache_value_tokens} tokens."
+        )
+    else:
+        reason = (
+            f"Prefer {preferred.policy}: the trace has no reusable locality key, "
+            f"so the lowest worker-count imbalance ({preferred.worker_distribution_imbalance}) "
+            "is the safest first policy."
+        )
+
+    return {
+        "preferred_policy": preferred.policy,
+        "reason": reason,
+        "decision_basis": [
+            "maximize estimated worker-local prefix-cache token value",
+            "then minimize worker distribution imbalance",
+            "then minimize session worker switches",
+        ],
+        "runner_up_policy": runner_up.policy,
+        "policy_scores": {
+            policy: {
+                "estimated_locality_cache_value_tokens": (
+                    result.estimated_locality_cache_value_tokens
+                ),
+                "worker_distribution_imbalance": result.worker_distribution_imbalance,
+                "session_worker_switch_count": result.session_worker_switch_count,
+                "locality_lease_reuse_count": result.locality_lease_reuse_count,
+            }
+            for policy, result in sorted(policies.items())
+        },
+    }
+
+
+def write_policy_replay_report(report: PolicyReplayReport) -> None:
+    report.out_dir.mkdir(parents=True, exist_ok=True)
+    payload = policy_replay_report_to_dict(report)
+    (report.out_dir / "policy_replay_report.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (report.out_dir / "policy_replay_report.md").write_text(
+        render_policy_replay_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def policy_replay_report_to_dict(report: PolicyReplayReport) -> dict[str, Any]:
+    return {
+        "schema": "locality-policy-replay-lab-v1",
+        "trace_path": str(report.trace_path),
+        "worker_ids": list(report.worker_ids),
+        "request_count": report.request_count,
+        "routed_request_count": report.routed_request_count,
+        "skipped_non_llm_count": report.skipped_non_llm_count,
+        "inferred_worker_count": report.inferred_worker_count,
+        "worker_inference_warnings": list(report.worker_inference_warnings),
+        "recommendation": report.recommendation,
+        "policies": {
+            policy: _policy_result_to_dict(result)
+            for policy, result in sorted(report.policies.items())
+        },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": "sanitized identifiers, hashes, counts, and token estimates only",
+        },
+    }
+
+
+def render_policy_replay_markdown(report: PolicyReplayReport) -> str:
+    lines = [
+        "# Locality Policy Replay Lab",
+        "",
+        f"Input trace: `{report.trace_path}`",
+        f"LLM requests: {report.request_count}",
+        f"Routed GPU calls: {report.routed_request_count}",
+        f"Workers: {', '.join(report.worker_ids)}",
+        "",
+        "## Recommendation",
+        "",
+        str(report.recommendation["reason"]),
+        "",
+        "## Policy Metrics",
+        "",
+        (
+            "| Policy | Routed | Switches | Worker counts | Imbalance | Lease reuse | "
+            "Locality/cache tokens | Compaction saved | Response-cache saved |"
+        ),
+        "|---|---:|---:|---|---:|---:|---:|---:|---:|",
+    ]
+    for policy in REPLAY_POLICIES:
+        result = report.policies[policy]
+        worker_counts = ", ".join(
+            f"{worker_id}={count}" for worker_id, count in result.worker_counts.items()
+        )
+        lines.append(
+            f"| {policy} | {result.routed_request_count} | "
+            f"{result.session_worker_switch_count} | {worker_counts} | "
+            f"{result.worker_distribution_imbalance} | "
+            f"{result.locality_lease_reuse_count} | "
+            f"{result.estimated_locality_cache_value_tokens} | "
+            f"{result.estimated_compaction_saved_tokens} | "
+            f"{result.estimated_response_cache_saved_tokens} |"
+        )
+
+    if report.worker_inference_warnings:
+        lines.extend(["", "## Warnings", ""])
+        lines.extend(f"- {warning}" for warning in report.worker_inference_warnings)
+
+    lines.extend(
+        [
+            "",
+            "## Privacy",
+            "",
+            (
+                "This report uses sanitized identifiers, prefix hashes, counts, and token "
+                "estimates. It does not write prompts, completions, tool outputs, code, logs, "
+                "secrets, or customer text."
+            ),
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:
+    rows: list[_RawReplayRow] = []
+    for row_index, line in enumerate(trace_path.read_text(encoding="utf-8").splitlines()):
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid JSON on line {row_index + 1}: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise ValueError(f"agent trace line {row_index + 1} must be a JSON object")
+        rows.append(
+            _RawReplayRow(
+                row_index=row_index,
+                row=payload,
+                explicit_routing_time_ms=_optional_int(payload.get("agent_locality_routing_time_ms")),
+                start_time_ms=_parse_time_ms(payload.get("start_time")),
+            )
+        )
+    return rows
+
+
+def _coerce_replay_request(
+    raw: _RawReplayRow,
+    *,
+    base_start_ms: int | None,
+    default_lease_ms: int,
+) -> ReplayRequest:
+    row = raw.row
+    session_key = _first_string(
+        row,
+        ("session_affinity_key", "session_id", "workflow_id"),
+        default=f"session-row-{raw.row_index}",
+    )
+    routing_time_ms = _routing_time_ms(raw, base_start_ms=base_start_ms)
+    cacheable_prefix_tokens = _first_nonnegative_int(
+        row,
+        (
+            "cacheable_prefix_tokens_estimated",
+            "static_context_tokens_estimated",
+            "prompt_tokens",
+        ),
+        default=0,
+    )
+    prompt_tokens = _first_nonnegative_int(row, ("prompt_tokens",), default=0)
+    output_tokens = _first_nonnegative_int(row, ("output_tokens",), default=0)
+    response_cache_hit = _optional_bool(row.get("response_cache_hit")) is True
+    gpu_call_required = _optional_bool(row.get("gpu_call_required"))
+    if gpu_call_required is None:
+        gpu_call_required = not response_cache_hit
+
+    compaction_saved_tokens = _first_nonnegative_int(
+        row,
+        (
+            "agent_locality_context_compaction_saved_tokens",
+            "context_compaction_saved_tokens_estimated",
+        ),
+        default=0,
+    )
+    compaction_opportunity_tokens = _first_nonnegative_int(
+        row,
+        ("context_compaction_opportunity_tokens",),
+        default=0,
+    )
+    tool_wait_expected_ms = _first_nonnegative_int(
+        row,
+        ("agent_locality_tool_wait_expected_ms",),
+        default=0,
+    )
+    locality_score = _first_nonnegative_int(
+        row,
+        ("agent_locality_lease_score",),
+        default=0,
+    )
+    if locality_score <= 0:
+        locality_score = (
+            cacheable_prefix_tokens
+            + compaction_saved_tokens
+            + max(0, tool_wait_expected_ms // 100)
+        )
+    computed_locality_reason = _computed_locality_reason(
+        cacheable_prefix_tokens=cacheable_prefix_tokens,
+        compaction_saved_tokens=compaction_saved_tokens,
+        tool_wait_expected_ms=tool_wait_expected_ms,
+    )
+    raw_locality_reason = _optional_string(row.get("agent_locality_lease_reason"))
+    locality_reason = raw_locality_reason or computed_locality_reason
+    if locality_score > 0 and locality_reason in {
+        "not_evaluated",
+        "no_positive_locality_signal",
+    }:
+        locality_reason = computed_locality_reason
+
+    return ReplayRequest(
+        row_index=raw.row_index,
+        session_key=session_key,
+        request_id=_first_string(row, ("request_id", "id"), default=f"row-{raw.row_index}"),
+        workflow_id=_string_or_default(row.get("workflow_id"), "unknown-workflow"),
+        step_id=_string_or_default(row.get("step_id"), f"row-{raw.row_index}"),
+        routing_time_ms=routing_time_ms,
+        source_worker_id=_optional_worker_id(row),
+        upstream_count=_optional_positive_int(row.get("upstream_count")),
+        locality_key=_optional_locality_key(row),
+        cacheable_prefix_tokens=cacheable_prefix_tokens,
+        prompt_tokens=prompt_tokens,
+        output_tokens=output_tokens,
+        response_cache_hit=response_cache_hit,
+        gpu_call_required=gpu_call_required,
+        duplicate_request_observed=_optional_bool(row.get("duplicate_request_observed")) is True,
+        compaction_saved_tokens=compaction_saved_tokens,
+        compaction_opportunity_tokens=compaction_opportunity_tokens,
+        lease_ms=_first_nonnegative_int(
+            row,
+            ("agent_locality_lease_ms", "affinity_lease_ms"),
+            default=default_lease_ms,
+        ),
+        locality_score=locality_score,
+        locality_reason=locality_reason,
+    )
+
+
+def _select_lease_worker(
+    *,
+    request: ReplayRequest,
+    worker_ids: tuple[str, ...],
+    round_robin_index: int,
+    leases: dict[str, _LeaseState],
+) -> tuple[str, bool, bool, bool, bool]:
+    existing = leases.get(request.session_key)
+    if existing is not None and existing.expires_at_ms > request.routing_time_ms:
+        if request.locality_score > 0 and request.lease_ms > 0:
+            renewed = _LeaseState(
+                worker_id=existing.worker_id,
+                expires_at_ms=request.routing_time_ms + request.lease_ms,
+                score=request.locality_score,
+                reason=request.locality_reason,
+                lease_ms=request.lease_ms,
+            )
+            leases[request.session_key] = renewed
+        return existing.worker_id, True, False, True, False
+
+    lease_expired = existing is not None
+    worker_id = worker_ids[round_robin_index % len(worker_ids)]
+    if request.locality_score > 0 and request.lease_ms > 0:
+        leases[request.session_key] = _LeaseState(
+            worker_id=worker_id,
+            expires_at_ms=request.routing_time_ms + request.lease_ms,
+            score=request.locality_score,
+            reason=request.locality_reason,
+            lease_ms=request.lease_ms,
+        )
+        return worker_id, True, True, False, lease_expired
+
+    leases.pop(request.session_key, None)
+    return worker_id, False, False, False, lease_expired
+
+
+def _is_llm_trace_row(row: dict[str, Any]) -> bool:
+    span_kind = row.get("span_kind")
+    if isinstance(span_kind, str):
+        return span_kind.lower() == "llm"
+    return any(key in row for key in ("prompt_tokens", "prefix_hash", "response_cache_hit"))
+
+
+def _routing_time_ms(raw: _RawReplayRow, *, base_start_ms: int | None) -> int:
+    if raw.explicit_routing_time_ms is not None:
+        return raw.explicit_routing_time_ms
+    if raw.start_time_ms is not None and base_start_ms is not None:
+        return max(0, raw.start_time_ms - base_start_ms)
+    return raw.row_index
+
+
+def _base_start_time_ms(rows: Iterable[_RawReplayRow]) -> int | None:
+    values = [row.start_time_ms for row in rows if row.start_time_ms is not None]
+    if not values:
+        return None
+    return min(values)
+
+
+def _parse_time_ms(value: Any) -> int | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    normalized = value.strip()
+    if normalized.endswith("Z"):
+        normalized = normalized[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return int(parsed.timestamp() * 1000)
+
+
+def _optional_locality_key(row: dict[str, Any]) -> str | None:
+    for key in ("prefix_hash", "response_cache_key"):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            return f"{key}:{value.strip()}"
+    return None
+
+
+def _optional_worker_id(row: dict[str, Any]) -> str | None:
+    for key in ("upstream_id", "observed_worker_id", "preferred_worker_id", "worker_id"):
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _computed_locality_reason(
+    *,
+    cacheable_prefix_tokens: int,
+    compaction_saved_tokens: int,
+    tool_wait_expected_ms: int,
+) -> str:
+    reasons: list[str] = []
+    if cacheable_prefix_tokens > 0:
+        reasons.append("stable_prefix")
+    if compaction_saved_tokens > 0:
+        reasons.append("compaction_savings")
+    if tool_wait_expected_ms > 0:
+        reasons.append("tool_wait_expected")
+    if not reasons:
+        return "no_positive_locality_signal"
+    return "+".join(reasons)
+
+
+def _policy_result_to_dict(result: PolicyReplayResult) -> dict[str, Any]:
+    return {
+        "policy": result.policy,
+        "request_count": result.request_count,
+        "routed_request_count": result.routed_request_count,
+        "session_count": result.session_count,
+        "worker_count": result.worker_count,
+        "worker_counts": result.worker_counts,
+        "worker_distribution_imbalance": result.worker_distribution_imbalance,
+        "worker_distribution_imbalance_ratio": result.worker_distribution_imbalance_ratio,
+        "session_worker_switch_count": result.session_worker_switch_count,
+        "session_worker_switches_by_session": result.session_worker_switches_by_session,
+        "locality_reuse_count": result.locality_reuse_count,
+        "missed_locality_reuse_count": result.missed_locality_reuse_count,
+        "locality_lease_active_count": result.locality_lease_active_count,
+        "locality_lease_new_count": result.locality_lease_new_count,
+        "locality_lease_reuse_count": result.locality_lease_reuse_count,
+        "locality_lease_expired_count": result.locality_lease_expired_count,
+        "locality_no_lease_count": result.locality_no_lease_count,
+        "estimated_locality_cache_value_tokens": (
+            result.estimated_locality_cache_value_tokens
+        ),
+        "estimated_missed_locality_cache_value_tokens": (
+            result.estimated_missed_locality_cache_value_tokens
+        ),
+        "estimated_response_cache_saved_tokens": result.estimated_response_cache_saved_tokens,
+        "estimated_compaction_saved_tokens": result.estimated_compaction_saved_tokens,
+        "estimated_compaction_opportunity_tokens": (
+            result.estimated_compaction_opportunity_tokens
+        ),
+        "estimated_total_token_value": result.estimated_total_token_value,
+        "locality_reason_counts": result.locality_reason_counts,
+    }
+
+
+def _first_string(
+    row: dict[str, Any],
+    keys: Iterable[str],
+    *,
+    default: str,
+) -> str:
+    for key in keys:
+        value = row.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return default
+
+
+def _string_or_default(value: Any, default: str) -> str:
+    return _optional_string(value) or default
+
+
+def _optional_string(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _first_nonnegative_int(
+    row: dict[str, Any],
+    keys: Iterable[str],
+    *,
+    default: int,
+) -> int:
+    for key in keys:
+        value = _optional_int(row.get(key))
+        if value is not None and value >= 0:
+            return value
+    return default
+
+
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped:
+            try:
+                return int(stripped)
+            except ValueError:
+                return None
+    return None
+
+
+def _optional_positive_int(value: Any) -> int | None:
+    optional = _optional_int(value)
+    if optional is None or optional <= 0:
+        return None
+    return optional
+
+
+def _optional_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "on"}:
+            return True
+        if normalized in {"false", "0", "no", "off"}:
+            return False
+    return None
+
+
+def _response_cache_saved_tokens(request: ReplayRequest) -> int:
+    if not request.response_cache_hit:
+        return 0
+    return request.prompt_tokens + request.output_tokens
+
+
+def _count_switches(values: list[str]) -> int:
+    return sum(1 for previous, current in zip(values, values[1:]) if previous != current)
+
+
+def _count_values(values: Iterable[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for value in values:
+        counts[value] = counts.get(value, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def _worker_distribution_imbalance(worker_counts: dict[str, int]) -> int:
+    if not worker_counts:
+        return 0
+    values = list(worker_counts.values())
+    return max(values) - min(values)
+
+
+def _worker_distribution_imbalance_ratio(worker_counts: dict[str, int]) -> float | None:
+    if not worker_counts:
+        return None
+    values = list(worker_counts.values())
+    mean = sum(values) / len(values)
+    if mean <= 0:
+        return None
+    return round((max(values) - min(values)) / mean, 6)
