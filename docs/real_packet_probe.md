@@ -141,6 +141,20 @@ calls. The summary separates workflow wall time from per-request latency so the
 tradeoff is visible. GPUalpha emits `agent_parallel_fanout_batching` only when
 the trace explicitly marks independent branches as sequential.
 
+To test response-cache deduplication for deterministic repeated subcalls:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_response_cache_probe.py --base-url http://127.0.0.1:8000/v1 --variant baseline --calls 8 --unique-prompts 2 --max-tokens 128 --capture-nvidia-smi
+.venv\Scripts\python.exe scripts\run_response_cache_probe.py --base-url http://127.0.0.1:8000/v1 --variant response-cache --calls 8 --unique-prompts 2 --max-tokens 128 --capture-nvidia-smi
+```
+
+The response-cache variant sends only the first occurrence of each identical
+sanitized prompt payload to the GPU and records later exact duplicates as
+application response-cache hits. It writes `response_cache_summary.json` and,
+when hits occur, `cache_events.jsonl` with safe `agent_response_cache_entry`
+metadata. GPUalpha emits `agent_response_cache_dedup` when a baseline trace
+shows repeated response-cache keys with little or no hit rate.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

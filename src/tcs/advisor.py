@@ -82,6 +82,11 @@ _METRIC_KEYS = [
     "long_prefill_request_count",
     "short_followup_request_count",
     "short_followup_competing_prefill_count",
+    "response_cache_hit_ratio",
+    "response_cache_duplicate_key_ratio",
+    "response_cache_duplicate_observation_count",
+    "response_cache_avoided_gpu_call_count",
+    "response_cache_dedup_signal",
     "session_affinity_value",
     "task_p95_ms",
     "task_p99_ms",
@@ -379,6 +384,31 @@ _AGENT_TRACE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
         "competing_long_prefill_count",
         "agent_competing_long_prefill_count",
         "attributes.agent.competing_long_prefill_count",
+    ),
+    "response_cache_policy": (
+        "response_cache_policy",
+        "agent_response_cache_policy",
+        "attributes.agent.response_cache_policy",
+    ),
+    "response_cache_key": (
+        "response_cache_key",
+        "agent_response_cache_key",
+        "attributes.agent.response_cache_key",
+    ),
+    "response_cache_hit": (
+        "response_cache_hit",
+        "agent_response_cache_hit",
+        "attributes.agent.response_cache_hit",
+    ),
+    "gpu_call_required": (
+        "gpu_call_required",
+        "agent_gpu_call_required",
+        "attributes.agent.gpu_call_required",
+    ),
+    "duplicate_request_observed": (
+        "duplicate_request_observed",
+        "agent_duplicate_request_observed",
+        "attributes.agent.duplicate_request_observed",
     ),
     "prefill_ms": ("prefill_ms", "prefill_duration_ms"),
     "decode_ms": ("decode_ms", "decode_duration_ms"),
@@ -3301,6 +3331,44 @@ def _agent_trace_candidates_from_events(
                 and (item["competing_long_prefill_count"] or 0.0) > 0.0
             )
         )
+        response_cache_policy = _most_common_string(
+            [
+                item["response_cache_policy"]
+                for item in group
+                if item["response_cache_policy"] != "unknown"
+            ],
+            "unknown",
+        )
+        response_cache_keys = [
+            str(cache_key)
+            for item in group
+            for cache_key in item["response_cache_keys"]
+        ]
+        response_cache_observation_count = float(len(response_cache_keys))
+        response_cache_duplicate_observation_count = float(
+            _repeated_value_count(response_cache_keys)
+        )
+        response_cache_hit_count = sum(
+            float(item["response_cache_hit_count"]) for item in group
+        )
+        gpu_call_required_count = sum(
+            float(item["gpu_call_required_count"]) for item in group
+        )
+        duplicate_request_observed_count = sum(
+            float(item["duplicate_request_observed_count"]) for item in group
+        )
+        response_cache_hit_ratio = _ratio(
+            response_cache_hit_count,
+            response_cache_observation_count,
+        )
+        response_cache_duplicate_key_ratio = _ratio(
+            response_cache_duplicate_observation_count,
+            response_cache_observation_count,
+        )
+        response_cache_avoided_gpu_call_count = max(
+            0.0,
+            response_cache_observation_count - gpu_call_required_count,
+        )
         prefill_ms = sum(float(item["prefill_ms"]) for item in group)
         decode_ms = sum(float(item["decode_ms"]) for item in group)
         cache_hits = sum(float(item["cache_hit_count"]) for item in group)
@@ -3360,6 +3428,15 @@ def _agent_trace_candidates_from_events(
             )
             else 0.0
         )
+        response_cache_dedup_signal = (
+            1.0
+            if (
+                response_cache_duplicate_observation_count >= 2.0
+                and (response_cache_hit_ratio is None or response_cache_hit_ratio <= 0.25)
+                and response_cache_policy in {"baseline", "none", "no-cache", "unknown"}
+            )
+            else 0.0
+        )
         task_p95_ms = _percentile(task_durations, 0.95)
         task_p99_ms = _percentile(task_durations, 0.99)
         joules_per_task = _divide(
@@ -3392,6 +3469,13 @@ def _agent_trace_candidates_from_events(
             "short_followup_competing_prefill_count": (
                 short_followup_competing_prefill_count
             ),
+            "response_cache_hit_ratio": response_cache_hit_ratio,
+            "response_cache_duplicate_key_ratio": response_cache_duplicate_key_ratio,
+            "response_cache_duplicate_observation_count": (
+                response_cache_duplicate_observation_count
+            ),
+            "response_cache_avoided_gpu_call_count": response_cache_avoided_gpu_call_count,
+            "response_cache_dedup_signal": response_cache_dedup_signal,
             "session_affinity_value": session_affinity_value,
             "task_p95_ms": task_p95_ms,
             "task_p99_ms": task_p99_ms,
@@ -3433,6 +3517,11 @@ def _agent_trace_candidates_from_events(
                     "scheduler_probe": scheduler_probe,
                     "scheduler_variant": scheduler_variant,
                     "dispatch_policy": dispatch_policy,
+                    "response_cache_policy": response_cache_policy,
+                    "response_cache_observation_count": response_cache_observation_count,
+                    "response_cache_hit_count": response_cache_hit_count,
+                    "gpu_call_required_count": gpu_call_required_count,
+                    "duplicate_request_observed_count": duplicate_request_observed_count,
                     "trace_start_s": group_start,
                     "trace_end_s": group_end,
                     "source_filename": source.name,
@@ -3668,6 +3757,26 @@ def _normalize_agent_trace_span(
             list(_AGENT_TRACE_FIELD_ALIASES["competing_long_prefill_count"]),
         )
         or 0.0,
+        "response_cache_policy": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["response_cache_policy"]),
+        ),
+        "response_cache_key": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["response_cache_key"]),
+        ),
+        "response_cache_hit": _first_flat_bool(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["response_cache_hit"]),
+        ),
+        "gpu_call_required": _first_flat_bool(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["gpu_call_required"]),
+        ),
+        "duplicate_request_observed": _first_flat_bool(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["duplicate_request_observed"]),
+        ),
         "cache_hit_count": _first_flat_metric(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["cache_hits"]),
@@ -3755,6 +3864,28 @@ def _summarize_agent_workflow(
     competing_long_prefill_count = _max_optional_float(
         [span["competing_long_prefill_count"] for span in llm_spans]
     )
+    response_cache_policy = _most_common_string(
+        [
+            span["response_cache_policy"]
+            for span in llm_spans
+            if span["response_cache_policy"]
+        ],
+        "unknown",
+    )
+    response_cache_keys = [
+        str(span["response_cache_key"])
+        for span in llm_spans
+        if span.get("response_cache_key")
+    ]
+    response_cache_hit_count = sum(
+        1.0 for span in llm_spans if span.get("response_cache_hit") is True
+    )
+    gpu_call_required_count = sum(
+        1.0 for span in llm_spans if span.get("gpu_call_required") is True
+    )
+    duplicate_request_observed_count = sum(
+        1.0 for span in llm_spans if span.get("duplicate_request_observed") is True
+    )
     cache_layout_opportunity_tokens = None
     if (
         static_context_position not in {"unknown", "stable-prefix"}
@@ -3804,6 +3935,11 @@ def _summarize_agent_workflow(
         "scheduled_delay_sec": scheduled_delay_sec,
         "actual_dispatch_offset_ms": actual_dispatch_offset_ms,
         "competing_long_prefill_count": competing_long_prefill_count,
+        "response_cache_policy": response_cache_policy,
+        "response_cache_keys": response_cache_keys,
+        "response_cache_hit_count": response_cache_hit_count,
+        "gpu_call_required_count": gpu_call_required_count,
+        "duplicate_request_observed_count": duplicate_request_observed_count,
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
         "prefill_ms": sum(float(span["prefill_ms"]) for span in llm_spans),
@@ -7816,6 +7952,14 @@ def _agent_trace_recommendations(
         short_followup_competing_prefill_count = metrics.get(
             "short_followup_competing_prefill_count"
         )
+        response_cache_dedup_signal = metrics.get("response_cache_dedup_signal")
+        response_cache_hit_ratio = metrics.get("response_cache_hit_ratio")
+        response_cache_duplicate_observation_count = metrics.get(
+            "response_cache_duplicate_observation_count"
+        )
+        response_cache_duplicate_key_ratio = metrics.get(
+            "response_cache_duplicate_key_ratio"
+        )
         llm_calls_per_workflow = metrics.get("llm_calls_per_workflow")
 
         telemetry_window_sample_count = metrics.get("telemetry_window_sample_count")
@@ -7998,6 +8142,33 @@ def _agent_trace_recommendations(
                         "short calls a brief admission head start or a reserved lane, "
                         "then verify short TTFT, short p95 latency, and total workflow "
                         "duration against the long-first baseline."
+                    ),
+                )
+            )
+
+        if response_cache_dedup_signal is not None and response_cache_dedup_signal >= 1.0:
+            recommendations.append(
+                AdvisorRecommendation(
+                    recommendation_type="agent_response_cache_dedup",
+                    target=candidate.candidate_id,
+                    suggested_action=(
+                        f"Deduplicate identical deterministic LLM subcalls for "
+                        f"{candidate.workload_label}"
+                    ),
+                    expected_delta=(
+                        f"{_format_optional(response_cache_duplicate_observation_count)} "
+                        "duplicate observation(s), hit ratio "
+                        f"{_format_ratio(response_cache_hit_ratio)}, duplicate-key ratio "
+                        f"{_format_ratio(response_cache_duplicate_key_ratio)}"
+                    ),
+                    confidence=min(candidate.confidence, 0.80),
+                    rationale=(
+                        "The trace exposes repeated sanitized response-cache keys with "
+                        "little or no cache reuse. For deterministic classification, "
+                        "routing, validation, or planning subcalls, serve exact duplicate "
+                        "payloads from an application response cache and verify avoided "
+                        "GPU calls, wall time, and correctness guardrails against a "
+                        "no-cache baseline."
                     ),
                 )
             )
@@ -9035,6 +9206,11 @@ def _write_csv(out_dir: Path, candidates: list[AdvisorCandidate]) -> None:
         "long_prefill_request_count",
         "short_followup_request_count",
         "short_followup_competing_prefill_count",
+        "response_cache_hit_ratio",
+        "response_cache_duplicate_key_ratio",
+        "response_cache_duplicate_observation_count",
+        "response_cache_avoided_gpu_call_count",
+        "response_cache_dedup_signal",
         "session_affinity_value",
         "task_p95_ms",
         "task_p99_ms",

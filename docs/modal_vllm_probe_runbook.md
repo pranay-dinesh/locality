@@ -273,6 +273,35 @@ responsiveness for latency-sensitive post-tool calls. GPUalpha emits
 `agent_short_priority_dispatch` when traces mark short followups queued behind
 long-prefill work.
 
+## Response-Cache Dedup Probe
+
+Agent workflows sometimes ask identical deterministic subquestions more than
+once: classification, routing, validation, checklist extraction, or repeated
+planner scoring. Prefix caching can reduce prefill, but it still decodes every
+duplicate request. The response-cache probe compares sending every duplicate
+subcall to vLLM against serving exact repeated sanitized payloads from an
+application-level response cache.
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_response_cache_probe.py --variant baseline --calls 8 --unique-prompts 2 --max-tokens 128 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_response_cache_probe.py --variant response-cache --calls 8 --unique-prompts 2 --max-tokens 128 --gpu-memory-utilization 0.80 --max-num-seqs 16
+```
+
+Observed on Modal L4 with vLLM, `Qwen/Qwen2.5-1.5B-Instruct`, prefix caching
+enabled, 8 logical calls, and 2 unique sanitized prompts:
+
+| Variant | Logical calls | GPU calls | Cache hits | Avoided GPU calls | Hit ratio | Wall time | GPU prompt tokens | GPU output tokens |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Baseline | 8 | 8 | 0 | 0 | 0.0% | 4.480 s | 1240 | 264 |
+| Response cache | 8 | 2 | 6 | 6 | 75.0% | 1.981 s | 310 | 66 |
+
+This is an application-level optimization rather than a vLLM knob: do not use
+it for nondeterministic, user-visible creative generation unless correctness
+guardrails allow exact reuse. It is strong for deterministic agent subcalls
+where the prompt payload is identical and sanitized. GPUalpha emits
+`agent_response_cache_dedup` when traces expose repeated response-cache keys
+with little or no response-cache hit rate.
+
 ## Decode Acceleration Probe
 
 Once prefix/cache wins remove most TTFT, light agent calls become decode-bound.

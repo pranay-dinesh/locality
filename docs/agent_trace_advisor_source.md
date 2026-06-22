@@ -48,6 +48,10 @@ after flattening. Useful fields include:
 - `prefix_cache_hits`, `prefix_cache_misses`
 - optional `fanout_variant` and `batch_window_sec` when the trace distinguishes
   sequential versus parallel release of independent agent branches
+- optional `response_cache_policy`, `response_cache_key`,
+  `response_cache_hit`, `gpu_call_required`, and
+  `duplicate_request_observed` when the trace distinguishes deterministic
+  repeated subcalls from application response-cache hits
 - optional `energy_j` and `thermal_debt_c_s`
 
 The parser also accepts nested or dotted attribute paths commonly seen in
@@ -111,6 +115,11 @@ The advisor now writes these agent-aware fields into `suitability_matrix.csv`:
 - `prefill_decode_ratio`
 - `cache_reuse_opportunity`
 - `cache_reuse_score`
+- `response_cache_hit_ratio`
+- `response_cache_duplicate_key_ratio`
+- `response_cache_duplicate_observation_count`
+- `response_cache_avoided_gpu_call_count`
+- `response_cache_dedup_signal`
 - `session_affinity_value`
 - `task_p95_ms`
 - `task_p99_ms`
@@ -127,6 +136,13 @@ When a trace explicitly marks independent branch execution with
 conservative: it is only a prompt to test releasing known-independent post-tool
 branches together, while checking workflow wall time and per-request tail
 latency.
+
+When a trace includes repeated `response_cache_key` values with
+`response_cache_policy: "baseline"` or little observed `response_cache_hit`,
+GPUalpha can emit `agent_response_cache_dedup`. This is for deterministic
+classification, routing, validation, or planning subcalls where exact duplicate
+payload reuse is safe. Verify it against a no-cache baseline by checking
+avoided GPU calls, wall time, and correctness guardrails.
 
 When matching serving artifacts are loaded in the same source set, agent trace
 rows also receive:

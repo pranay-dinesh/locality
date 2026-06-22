@@ -1464,6 +1464,104 @@ def test_advisor_recommends_short_priority_for_mixed_prefill_interference(
     assert "short_priority_dispatch_signal" in csv_text
 
 
+def test_advisor_recommends_response_cache_dedup_for_duplicate_subcalls(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events: list[dict[str, object]] = []
+    for index in range(6):
+        key = f"resp-cache-{index % 2}"
+        events.append(
+            {
+                "workflow_id": f"wf-dedup-{index + 1}",
+                "session_id": "sess-dedup",
+                "step_id": f"duplicate-subcall-{index + 1}",
+                "span_kind": "llm",
+                "workflow_family": "response-cache-agent-probe",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": f"2026-06-17T00:00:0{index}Z",
+                "end_time": f"2026-06-17T00:00:0{index + 1}Z",
+                "prompt_tokens": 120,
+                "output_tokens": 24,
+                "response_cache_policy": "baseline",
+                "response_cache_key": key,
+                "response_cache_hit": False,
+                "gpu_call_required": True,
+                "duplicate_request_observed": index >= 2,
+            }
+        )
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["response_cache_dedup_signal"] == 1.0
+    assert candidate["metrics"]["response_cache_hit_ratio"] == 0.0
+    assert candidate["metrics"]["response_cache_duplicate_observation_count"] == 4.0
+    assert candidate["config_metadata"]["response_cache_policy"] == "baseline"
+    recommendation = next(
+        item
+        for item in summary["recommendations"]
+        if item["recommendation_type"] == "agent_response_cache_dedup"
+    )
+    assert "Deduplicate identical deterministic LLM subcalls" in recommendation[
+        "suggested_action"
+    ]
+    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(
+        encoding="utf-8"
+    )
+    assert "response_cache_dedup_signal" in csv_text
+
+
+def test_advisor_does_not_recommend_response_cache_dedup_when_hits_exist(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events: list[dict[str, object]] = []
+    for index in range(6):
+        key = f"resp-cache-{index % 2}"
+        events.append(
+            {
+                "workflow_id": f"wf-dedup-{index + 1}",
+                "session_id": "sess-dedup",
+                "step_id": f"duplicate-subcall-{index + 1}",
+                "span_kind": "llm",
+                "workflow_family": "response-cache-agent-probe",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": f"2026-06-17T00:00:0{index}Z",
+                "end_time": f"2026-06-17T00:00:0{index + 1}Z",
+                "prompt_tokens": 120,
+                "output_tokens": 24,
+                "response_cache_policy": "response-cache",
+                "response_cache_key": key,
+                "response_cache_hit": index >= 2,
+                "gpu_call_required": index < 2,
+                "duplicate_request_observed": index >= 2,
+            }
+        )
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["response_cache_dedup_signal"] == 0.0
+    assert candidate["metrics"]["response_cache_hit_ratio"] == 4 / 6
+    recommendation_types = {
+        item["recommendation_type"] for item in summary["recommendations"]
+    }
+    assert "agent_response_cache_dedup" not in recommendation_types
+
+
 def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     tmp_path: Path,
 ) -> None:

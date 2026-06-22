@@ -220,6 +220,18 @@ with duration moving from `1.415 s` to `1.460 s`. GPUalpha now emits
 `agent_short_priority_dispatch` for traces that show short followups queued
 behind long-prefill work.
 
+To test agent response deduplication for deterministic repeated subcalls:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_response_cache_probe.py --variant baseline --calls 8 --unique-prompts 2 --max-tokens 128 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_response_cache_probe.py --variant response-cache --calls 8 --unique-prompts 2 --max-tokens 128 --gpu-memory-utilization 0.80 --max-num-seqs 16
+```
+
+On Modal L4, response-cache dedup reduced GPU calls from `8` to `2`, avoided
+`6` duplicate GPU requests, and cut wall time from `4.48 s` to `1.98 s`.
+GPUalpha now emits `agent_response_cache_dedup` when traces show repeated
+sanitized response-cache keys with little or no hit rate.
+
 To test decode-side acceleration, compare normal vLLM with speculative decoding:
 
 ```powershell
