@@ -87,6 +87,12 @@ _METRIC_KEYS = [
     "response_cache_duplicate_observation_count",
     "response_cache_avoided_gpu_call_count",
     "response_cache_dedup_signal",
+    "context_raw_history_tokens_estimated",
+    "context_compacted_tokens_estimated",
+    "context_compaction_saved_tokens_estimated",
+    "context_compaction_opportunity_tokens",
+    "context_compaction_ratio",
+    "context_compaction_signal",
     "session_affinity_value",
     "task_p95_ms",
     "task_p99_ms",
@@ -409,6 +415,36 @@ _AGENT_TRACE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
         "duplicate_request_observed",
         "agent_duplicate_request_observed",
         "attributes.agent.duplicate_request_observed",
+    ),
+    "context_policy": (
+        "context_policy",
+        "agent_context_policy",
+        "history_policy",
+        "agent_history_policy",
+        "attributes.agent.context_policy",
+    ),
+    "raw_history_tokens_estimated": (
+        "raw_history_tokens_estimated",
+        "history_tokens_estimated",
+        "full_history_tokens_estimated",
+        "attributes.agent.raw_history_tokens_estimated",
+    ),
+    "compacted_context_tokens_estimated": (
+        "compacted_context_tokens_estimated",
+        "compacted_history_tokens_estimated",
+        "summary_context_tokens_estimated",
+        "attributes.agent.compacted_context_tokens_estimated",
+    ),
+    "context_compaction_ratio": (
+        "context_compaction_ratio",
+        "history_compaction_ratio",
+        "attributes.agent.context_compaction_ratio",
+    ),
+    "context_compaction_opportunity_tokens": (
+        "context_compaction_opportunity_tokens",
+        "context_waste_tokens_estimated",
+        "history_waste_tokens_estimated",
+        "attributes.agent.context_compaction_opportunity_tokens",
     ),
     "prefill_ms": ("prefill_ms", "prefill_duration_ms"),
     "decode_ms": ("decode_ms", "decode_duration_ms"),
@@ -3369,6 +3405,34 @@ def _agent_trace_candidates_from_events(
             0.0,
             response_cache_observation_count - gpu_call_required_count,
         )
+        context_policy = _most_common_string(
+            [
+                item["context_policy"]
+                for item in group
+                if item["context_policy"] != "unknown"
+            ],
+            "unknown",
+        )
+        context_raw_history_tokens_estimated = sum(
+            float(item["context_raw_history_tokens_estimated"] or 0.0)
+            for item in group
+        )
+        context_compacted_tokens_estimated = sum(
+            float(item["context_compacted_tokens_estimated"] or 0.0)
+            for item in group
+        )
+        context_compaction_saved_tokens_estimated = sum(
+            float(item["context_compaction_saved_tokens_estimated"] or 0.0)
+            for item in group
+        )
+        context_compaction_opportunity_tokens = sum(
+            float(item["context_compaction_opportunity_tokens"] or 0.0)
+            for item in group
+        )
+        context_compaction_ratio = _divide(
+            context_compacted_tokens_estimated,
+            context_raw_history_tokens_estimated,
+        )
         prefill_ms = sum(float(item["prefill_ms"]) for item in group)
         decode_ms = sum(float(item["decode_ms"]) for item in group)
         cache_hits = sum(float(item["cache_hit_count"]) for item in group)
@@ -3437,6 +3501,21 @@ def _agent_trace_candidates_from_events(
             )
             else 0.0
         )
+        context_compaction_signal = (
+            1.0
+            if (
+                context_compaction_opportunity_tokens >= 512.0
+                and context_policy in {
+                    "full-history",
+                    "raw-history",
+                    "baseline",
+                    "none",
+                    "no-compaction",
+                    "unknown",
+                }
+            )
+            else 0.0
+        )
         task_p95_ms = _percentile(task_durations, 0.95)
         task_p99_ms = _percentile(task_durations, 0.99)
         joules_per_task = _divide(
@@ -3476,6 +3555,18 @@ def _agent_trace_candidates_from_events(
             ),
             "response_cache_avoided_gpu_call_count": response_cache_avoided_gpu_call_count,
             "response_cache_dedup_signal": response_cache_dedup_signal,
+            "context_raw_history_tokens_estimated": (
+                context_raw_history_tokens_estimated
+            ),
+            "context_compacted_tokens_estimated": context_compacted_tokens_estimated,
+            "context_compaction_saved_tokens_estimated": (
+                context_compaction_saved_tokens_estimated
+            ),
+            "context_compaction_opportunity_tokens": (
+                context_compaction_opportunity_tokens
+            ),
+            "context_compaction_ratio": context_compaction_ratio,
+            "context_compaction_signal": context_compaction_signal,
             "session_affinity_value": session_affinity_value,
             "task_p95_ms": task_p95_ms,
             "task_p99_ms": task_p99_ms,
@@ -3522,6 +3613,16 @@ def _agent_trace_candidates_from_events(
                     "response_cache_hit_count": response_cache_hit_count,
                     "gpu_call_required_count": gpu_call_required_count,
                     "duplicate_request_observed_count": duplicate_request_observed_count,
+                    "context_policy": context_policy,
+                    "context_raw_history_tokens_estimated": (
+                        context_raw_history_tokens_estimated
+                    ),
+                    "context_compacted_tokens_estimated": (
+                        context_compacted_tokens_estimated
+                    ),
+                    "context_compaction_opportunity_tokens": (
+                        context_compaction_opportunity_tokens
+                    ),
                     "trace_start_s": group_start,
                     "trace_end_s": group_end,
                     "source_filename": source.name,
@@ -3777,6 +3878,27 @@ def _normalize_agent_trace_span(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["duplicate_request_observed"]),
         ),
+        "context_policy": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["context_policy"]),
+        ),
+        "raw_history_tokens_estimated": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["raw_history_tokens_estimated"]),
+        ),
+        "compacted_context_tokens_estimated": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["compacted_context_tokens_estimated"]),
+        ),
+        "context_compaction_ratio": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["context_compaction_ratio"]),
+        ),
+        "context_compaction_opportunity_tokens": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["context_compaction_opportunity_tokens"]),
+        )
+        or 0.0,
         "cache_hit_count": _first_flat_metric(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["cache_hits"]),
@@ -3886,6 +4008,47 @@ def _summarize_agent_workflow(
     duplicate_request_observed_count = sum(
         1.0 for span in llm_spans if span.get("duplicate_request_observed") is True
     )
+    context_policy = _most_common_string(
+        [span["context_policy"] for span in llm_spans if span["context_policy"]],
+        "unknown",
+    )
+    context_raw_history_tokens_estimated = sum(
+        float(span["raw_history_tokens_estimated"] or 0.0) for span in llm_spans
+    )
+    context_compacted_tokens_estimated = sum(
+        float(span["compacted_context_tokens_estimated"] or 0.0)
+        for span in llm_spans
+    )
+    explicit_context_opportunity_tokens = sum(
+        float(span["context_compaction_opportunity_tokens"] or 0.0)
+        for span in llm_spans
+    )
+    inferred_context_saved_tokens = max(
+        0.0,
+        context_raw_history_tokens_estimated - context_compacted_tokens_estimated,
+    )
+    context_compaction_saved_tokens_estimated = (
+        explicit_context_opportunity_tokens
+        if explicit_context_opportunity_tokens > 0.0
+        else inferred_context_saved_tokens
+    )
+    uncompacted_context_policy = context_policy in {
+        "full-history",
+        "raw-history",
+        "baseline",
+        "none",
+        "no-compaction",
+        "unknown",
+    }
+    context_compaction_opportunity_tokens = (
+        context_compaction_saved_tokens_estimated
+        if uncompacted_context_policy
+        else 0.0
+    )
+    context_compaction_ratio = _divide(
+        context_compacted_tokens_estimated,
+        context_raw_history_tokens_estimated,
+    )
     cache_layout_opportunity_tokens = None
     if (
         static_context_position not in {"unknown", "stable-prefix"}
@@ -3940,6 +4103,18 @@ def _summarize_agent_workflow(
         "response_cache_hit_count": response_cache_hit_count,
         "gpu_call_required_count": gpu_call_required_count,
         "duplicate_request_observed_count": duplicate_request_observed_count,
+        "context_policy": context_policy,
+        "context_raw_history_tokens_estimated": (
+            context_raw_history_tokens_estimated
+        ),
+        "context_compacted_tokens_estimated": context_compacted_tokens_estimated,
+        "context_compaction_saved_tokens_estimated": (
+            context_compaction_saved_tokens_estimated
+        ),
+        "context_compaction_opportunity_tokens": (
+            context_compaction_opportunity_tokens
+        ),
+        "context_compaction_ratio": context_compaction_ratio,
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
         "prefill_ms": sum(float(span["prefill_ms"]) for span in llm_spans),
@@ -7960,6 +8135,11 @@ def _agent_trace_recommendations(
         response_cache_duplicate_key_ratio = metrics.get(
             "response_cache_duplicate_key_ratio"
         )
+        context_compaction_signal = metrics.get("context_compaction_signal")
+        context_compaction_opportunity_tokens = metrics.get(
+            "context_compaction_opportunity_tokens"
+        )
+        context_compaction_ratio = metrics.get("context_compaction_ratio")
         llm_calls_per_workflow = metrics.get("llm_calls_per_workflow")
 
         telemetry_window_sample_count = metrics.get("telemetry_window_sample_count")
@@ -8169,6 +8349,33 @@ def _agent_trace_recommendations(
                         "payloads from an application response cache and verify avoided "
                         "GPU calls, wall time, and correctness guardrails against a "
                         "no-cache baseline."
+                    ),
+                )
+            )
+
+        if context_compaction_signal is not None and context_compaction_signal >= 1.0:
+            recommendations.append(
+                AdvisorRecommendation(
+                    recommendation_type="agent_context_compaction",
+                    target=candidate.candidate_id,
+                    suggested_action=(
+                        f"Compact carried tool/history context for "
+                        f"{candidate.workload_label}"
+                    ),
+                    expected_delta=(
+                        f"~{_format_optional(context_compaction_opportunity_tokens)} "
+                        "tokens of carried history can be removed from repeated "
+                        "LLM turns; compact/full ratio "
+                        f"{_format_ratio(context_compaction_ratio)}"
+                    ),
+                    confidence=min(candidate.confidence, 0.80),
+                    rationale=(
+                        "The trace shows agent turns carrying large sanitized "
+                        "history blocks even though a compact state would preserve "
+                        "the required working memory. Replace raw prior tool/history "
+                        "text with a bounded state summary, then verify prompt tokens, "
+                        "TTFT, latency, and task quality against the full-history "
+                        "baseline."
                     ),
                 )
             )
@@ -9211,6 +9418,12 @@ def _write_csv(out_dir: Path, candidates: list[AdvisorCandidate]) -> None:
         "response_cache_duplicate_observation_count",
         "response_cache_avoided_gpu_call_count",
         "response_cache_dedup_signal",
+        "context_raw_history_tokens_estimated",
+        "context_compacted_tokens_estimated",
+        "context_compaction_saved_tokens_estimated",
+        "context_compaction_opportunity_tokens",
+        "context_compaction_ratio",
+        "context_compaction_signal",
         "session_affinity_value",
         "task_p95_ms",
         "task_p99_ms",

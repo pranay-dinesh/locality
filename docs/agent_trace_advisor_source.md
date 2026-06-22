@@ -52,6 +52,11 @@ after flattening. Useful fields include:
   `response_cache_hit`, `gpu_call_required`, and
   `duplicate_request_observed` when the trace distinguishes deterministic
   repeated subcalls from application response-cache hits
+- optional `context_policy`, `raw_history_tokens_estimated`,
+  `compacted_context_tokens_estimated`,
+  `context_compaction_opportunity_tokens`, and
+  `context_compaction_ratio` when the trace distinguishes full carried
+  tool/history context from compacted agent state
 - optional `energy_j` and `thermal_debt_c_s`
 
 The parser also accepts nested or dotted attribute paths commonly seen in
@@ -120,6 +125,12 @@ The advisor now writes these agent-aware fields into `suitability_matrix.csv`:
 - `response_cache_duplicate_observation_count`
 - `response_cache_avoided_gpu_call_count`
 - `response_cache_dedup_signal`
+- `context_raw_history_tokens_estimated`
+- `context_compacted_tokens_estimated`
+- `context_compaction_saved_tokens_estimated`
+- `context_compaction_opportunity_tokens`
+- `context_compaction_ratio`
+- `context_compaction_signal`
 - `session_affinity_value`
 - `task_p95_ms`
 - `task_p99_ms`
@@ -143,6 +154,13 @@ GPUalpha can emit `agent_response_cache_dedup`. This is for deterministic
 classification, routing, validation, or planning subcalls where exact duplicate
 payload reuse is safe. Verify it against a no-cache baseline by checking
 avoided GPU calls, wall time, and correctness guardrails.
+
+When a trace marks `context_policy: "full-history"` and exposes large
+`context_compaction_opportunity_tokens`, GPUalpha can emit
+`agent_context_compaction`. This is for agent loops that carry raw prior
+tool/history text into later LLM turns even though a bounded state summary would
+preserve the needed working memory. Verify it by comparing prompt tokens, TTFT,
+latency, and task quality against a compacted-state run.
 
 When matching serving artifacts are loaded in the same source set, agent trace
 rows also receive:

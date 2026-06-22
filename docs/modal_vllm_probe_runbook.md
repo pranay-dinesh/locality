@@ -302,6 +302,40 @@ where the prompt payload is identical and sanitized. GPUalpha emits
 `agent_response_cache_dedup` when traces expose repeated response-cache keys
 with little or no response-cache hit rate.
 
+## Context Compaction Probe
+
+Agent loops often carry raw prior tool/history text into every later LLM turn.
+That can waste prefill work even when the real task only needs a compact state
+summary. The context-compaction probe compares the unsafe-for-performance
+pattern, `full-history`, against `compacted`, where the same sanitized history
+blocks are represented by bounded state metadata.
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_context_compaction_probe.py --variant full-history --turns 8 --history-blocks 64 --max-tokens 48 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_context_compaction_probe.py --variant compacted --turns 8 --history-blocks 64 --max-tokens 48 --gpu-memory-utilization 0.80 --max-num-seqs 16
+```
+
+Both variants use the same vLLM server. The packet records token counts and
+safe metadata such as `context_policy`, `raw_history_tokens_estimated`,
+`compacted_context_tokens_estimated`, and
+`context_compaction_opportunity_tokens`; it does not store prompt text,
+completion text, or raw tool outputs. `cache_events.jsonl` is intentionally not
+written because this probe observes prompt-shape metadata rather than engine
+KV-cache events. GPUalpha emits `agent_context_compaction` when full carried
+history creates a large token-saving opportunity.
+
+Observed on Modal L4 with vLLM, `Qwen/Qwen2.5-1.5B-Instruct`, prefix caching
+enabled, 8 turns, and 64 carried history blocks:
+
+| Variant | Prompt tokens | Actual history tokens | Output tokens | Wall time | Warm p50 TTFT | Warm p95 latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Full history | 15,744 | 13,824 | 97 | 3.378 s | 46.1 ms | 208.7 ms |
+| Compacted | 1,751 | 376 | 101 | 3.335 s | 31.7 ms | 190.7 ms |
+
+The main win is reduced prompt/prefill work: prompt tokens fell by about
+`88.9%`, carried-history tokens by about `97.3%`, warm p50 TTFT by about
+`31.1%`, and warm p95 latency by about `8.6%`.
+
 ## Decode Acceleration Probe
 
 Once prefix/cache wins remove most TTFT, light agent calls become decode-bound.

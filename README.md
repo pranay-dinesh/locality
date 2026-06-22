@@ -232,6 +232,25 @@ On Modal L4, response-cache dedup reduced GPU calls from `8` to `2`, avoided
 GPUalpha now emits `agent_response_cache_dedup` when traces show repeated
 sanitized response-cache keys with little or no hit rate.
 
+To test context compaction for agents that carry large prior tool/history
+blocks through every turn:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_context_compaction_probe.py --variant full-history --turns 8 --history-blocks 64 --max-tokens 48 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_context_compaction_probe.py --variant compacted --turns 8 --history-blocks 64 --max-tokens 48 --gpu-memory-utilization 0.80 --max-num-seqs 16
+```
+
+The local version works against any OpenAI-compatible vLLM/SGLang endpoint and
+writes `context_compaction_summary.json` plus the usual `agent_trace.jsonl` and
+request dump. GPUalpha emits `agent_context_compaction` when a trace shows full
+history being carried while a compact state would remove substantial repeated
+prompt tokens.
+
+On Modal L4, the compacted variant cut prompt tokens from `15,744` to `1,751`
+for the same 8-turn workflow, reduced carried-history tokens by about `97%`,
+cut warm p50 TTFT from `46.1 ms` to `31.7 ms`, and cut warm p95 latency from
+`208.7 ms` to `190.7 ms`.
+
 To test decode-side acceleration, compare normal vLLM with speculative decoding:
 
 ```powershell

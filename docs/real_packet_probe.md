@@ -155,6 +155,21 @@ when hits occur, `cache_events.jsonl` with safe `agent_response_cache_entry`
 metadata. GPUalpha emits `agent_response_cache_dedup` when a baseline trace
 shows repeated response-cache keys with little or no hit rate.
 
+To test context compaction for carried agent history:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_context_compaction_probe.py --base-url http://127.0.0.1:8000/v1 --variant full-history --turns 8 --history-blocks 64 --max-tokens 48 --capture-nvidia-smi
+.venv\Scripts\python.exe scripts\run_context_compaction_probe.py --base-url http://127.0.0.1:8000/v1 --variant compacted --turns 8 --history-blocks 64 --max-tokens 48 --capture-nvidia-smi
+```
+
+`full-history` carries growing sanitized prior-turn history blocks through each
+LLM call. `compacted` replaces those blocks with bounded state metadata. The
+script writes `context_compaction_summary.json`, `agent_trace.jsonl`, and the
+engine request dump. It skips `cache_events.jsonl` because the observation is
+prompt-shape and token-count evidence, not a real KV-cache event. GPUalpha
+emits `agent_context_compaction` when the full-history trace shows a large
+token-saving opportunity.
+
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell

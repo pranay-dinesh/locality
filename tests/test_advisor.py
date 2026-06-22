@@ -1562,6 +1562,100 @@ def test_advisor_does_not_recommend_response_cache_dedup_when_hits_exist(
     assert "agent_response_cache_dedup" not in recommendation_types
 
 
+def test_advisor_recommends_context_compaction_for_full_history(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events: list[dict[str, object]] = []
+    for index in range(6):
+        raw_tokens = 400 + index * 100
+        compact_tokens = 40
+        events.append(
+            {
+                "workflow_id": "wf-context-compaction",
+                "session_id": "sess-context-compaction",
+                "step_id": f"context-turn-{index + 1}",
+                "span_kind": "llm",
+                "workflow_family": "context-compaction-agent-probe",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": f"2026-06-17T00:00:0{index}Z",
+                "end_time": f"2026-06-17T00:00:0{index + 1}Z",
+                "prompt_tokens": raw_tokens + 120,
+                "output_tokens": 24,
+                "context_policy": "full-history",
+                "raw_history_tokens_estimated": raw_tokens,
+                "compacted_context_tokens_estimated": compact_tokens,
+                "context_compaction_opportunity_tokens": raw_tokens - compact_tokens,
+                "context_compaction_ratio": compact_tokens / raw_tokens,
+            }
+        )
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["context_compaction_signal"] == 1.0
+    assert candidate["metrics"]["context_compaction_opportunity_tokens"] > 512.0
+    assert candidate["config_metadata"]["context_policy"] == "full-history"
+    recommendation = next(
+        item
+        for item in summary["recommendations"]
+        if item["recommendation_type"] == "agent_context_compaction"
+    )
+    assert "Compact carried tool/history context" in recommendation["suggested_action"]
+    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(
+        encoding="utf-8"
+    )
+    assert "context_compaction_signal" in csv_text
+
+
+def test_advisor_does_not_recommend_context_compaction_when_already_compacted(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events: list[dict[str, object]] = []
+    for index in range(6):
+        events.append(
+            {
+                "workflow_id": "wf-context-compaction",
+                "session_id": "sess-context-compaction",
+                "step_id": f"context-turn-{index + 1}",
+                "span_kind": "llm",
+                "workflow_family": "context-compaction-agent-probe",
+                "engine": "vllm",
+                "model": "unit-coder",
+                "gpu_pool": "pool-a",
+                "start_time": f"2026-06-17T00:00:0{index}Z",
+                "end_time": f"2026-06-17T00:00:0{index + 1}Z",
+                "prompt_tokens": 180,
+                "output_tokens": 24,
+                "context_policy": "compacted",
+                "raw_history_tokens_estimated": 800,
+                "compacted_context_tokens_estimated": 45,
+                "context_compaction_opportunity_tokens": 0,
+                "context_compaction_ratio": 45 / 800,
+            }
+        )
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["context_compaction_signal"] == 0.0
+    recommendation_types = {
+        item["recommendation_type"] for item in summary["recommendations"]
+    }
+    assert "agent_context_compaction" not in recommendation_types
+
+
 def test_advisor_parses_cache_events_jsonl_and_writes_cache_fields(
     tmp_path: Path,
 ) -> None:
