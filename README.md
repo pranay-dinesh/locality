@@ -232,13 +232,16 @@ win:
 ```powershell
 .venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant sequential --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80 --max-num-seqs 16
 .venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --fanout-width 4 --gpu-memory-utilization 0.80 --max-num-seqs 16
 ```
 
 Fanout release cut wall time from `10.96 s` to `3.02 s` (`-72.5%`) and raised
 output tokens/sec from `68.5` to `242.0` (`+253%`). The tradeoff is worse
-per-request latency, so GPUalpha emits `agent_parallel_fanout_batching` only
-when traces explicitly mark independent branches that are safe to release
-together.
+per-request latency. Bounded fanout width `4` kept most of the wall-clock win
+(`3.74 s`, `201.8` output tok/s) while lowering p95 request latency from
+`2719.5 ms` to `2157.0 ms`. GPUalpha emits
+`agent_parallel_fanout_batching` only when traces explicitly mark independent
+branches that are safe to release together.
 
 See `docs/modal_vllm_probe_runbook.md`.
 

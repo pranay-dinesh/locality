@@ -294,22 +294,31 @@ wall time more than each individual request's standalone latency.
 ```powershell
 .venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant sequential --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80 --max-num-seqs 16
 .venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --gpu-memory-utilization 0.80 --max-num-seqs 16
+.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --fanout-width 4 --gpu-memory-utilization 0.80 --max-num-seqs 16
 ```
 
 Observed on Modal L4 with vLLM and `Qwen/Qwen2.5-1.5B-Instruct`:
 
-| Variant | Wall time | Output tok/s | p50 TPOT | p50 request latency | p95 request latency |
-|---|---:|---:|---:|---:|---:|
-| Sequential | 10.960 s | 68.52 | 13.206 ms | 1438.1 ms | 1886.0 ms |
-| Fanout | 3.017 s | 241.96 | 13.734 ms | 1913.4 ms | 2719.5 ms |
+| Variant | Fanout width | Wall time | Output tok/s | p50 TPOT | p50 request latency | p95 request latency |
+|---|---:|---:|---:|---:|---:|---:|
+| Sequential | 1 | 10.960 s | 68.52 | 13.206 ms | 1438.1 ms | 1886.0 ms |
+| Fanout | all 8 | 3.017 s | 241.96 | 13.734 ms | 1913.4 ms | 2719.5 ms |
+| Fanout | 4 | 3.742 s | 201.76 | 13.512 ms | 1475.1 ms | 2157.0 ms |
+| Fanout | 2 | 6.375 s | 117.65 | 13.398 ms | 1457.4 ms | 2188.1 ms |
 
 Fanout cut workflow wall time by about `72.5%` and raised output-token
 throughput by about `253%`. The tradeoff is visible: per-request p50 latency
 worsened by about `33%`, so this is not a generic latency optimization. It is
-an agent-orchestration optimization for parallel branches. GPUalpha emits
-`agent_parallel_fanout_batching` when traces explicitly mark independent
-branches as sequential. The two variants produced 751 versus 730 output tokens,
-so throughput is directional; wall time is the cleanest result.
+an agent-orchestration optimization for parallel branches.
+
+The bounded-width runs make the knob more practical. Width `4` preserved most
+of the wall-time gain (`10.960 s -> 3.742 s`) while reducing the unbounded
+fanout p95 request latency from `2719.5 ms` to `2157.0 ms`. Width `2` kept
+per-request latency similar to width `4`, but gave up too much workflow
+throughput for this workload. GPUalpha emits `agent_parallel_fanout_batching`
+when traces explicitly mark independent branches as sequential. The variants
+produced slightly different output token counts, so throughput is directional;
+wall time and request latency percentiles are the cleanest results.
 
 ## What Success Looks Like
 

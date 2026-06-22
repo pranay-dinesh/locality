@@ -94,11 +94,24 @@ def percentile(values: list[float], q: float) -> float | None:
     return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
 
 
+def effective_fanout_width(*, variant: str, calls: int, fanout_width: int) -> int:
+    if calls <= 0:
+        raise ValueError("calls must be positive")
+    if fanout_width < 0:
+        raise ValueError("fanout_width must be 0 or greater")
+    if variant == "sequential":
+        return 1
+    if variant == "fanout":
+        return calls if fanout_width == 0 else min(fanout_width, calls)
+    raise ValueError("variant must be one of: sequential, fanout")
+
+
 def summarize_fanout_variant(
     *,
     variant: str,
     rows: list[dict[str, Any]],
     batch_window_sec: float,
+    fanout_width: int,
     tool_wait_count: int,
 ) -> dict[str, Any]:
     ttft = [float(row["ttft_ms"]) for row in rows if row.get("ttft_ms") is not None]
@@ -120,6 +133,7 @@ def summarize_fanout_variant(
         "variant": variant,
         "call_count": len(rows),
         "batch_window_sec": batch_window_sec,
+        "fanout_width": fanout_width,
         "tool_wait_count": tool_wait_count,
         "prompt_tokens": prompt_tokens,
         "output_tokens": output_tokens,
@@ -157,6 +171,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--calls", type=int, default=8)
     parser.add_argument("--max-tokens", type=int, default=192)
     parser.add_argument("--batch-window-sec", type=float, default=0.0)
+    parser.add_argument(
+        "--fanout-width",
+        type=int,
+        default=0,
+        help="Max parallel fanout calls for --variant fanout; 0 means all calls.",
+    )
     parser.add_argument("--pre-fanout-tool-wait-sec", type=float, default=0.25)
     parser.add_argument("--timeout-sec", type=float, default=240.0)
     parser.add_argument("--gpu-pool", default="fanout-batch-probe-pool")
@@ -175,6 +195,8 @@ def run_probe(args: argparse.Namespace) -> Path:
         raise ValueError("--max-tokens must be positive")
     if args.batch_window_sec < 0:
         raise ValueError("--batch-window-sec must be 0 or greater")
+    if args.fanout_width < 0:
+        raise ValueError("--fanout-width must be 0 or greater")
     if args.pre_fanout_tool_wait_sec < 0:
         raise ValueError("--pre-fanout-tool-wait-sec must be 0 or greater")
 
@@ -219,6 +241,11 @@ def run_probe(args: argparse.Namespace) -> Path:
             )
         )
 
+        effective_width = effective_fanout_width(
+            variant=args.variant,
+            calls=args.calls,
+            fanout_width=args.fanout_width,
+        )
         if args.variant == "sequential":
             outcomes = [
                 _run_call(
@@ -237,7 +264,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         else:
             batch_start_perf = time.perf_counter()
             outcomes = []
-            with ThreadPoolExecutor(max_workers=args.calls) as executor:
+            with ThreadPoolExecutor(max_workers=effective_width) as executor:
                 futures = [
                     executor.submit(
                         _run_call,
@@ -279,6 +306,7 @@ def run_probe(args: argparse.Namespace) -> Path:
             {
                 "fanout_variant": args.variant,
                 "batch_window_sec": args.batch_window_sec,
+                "fanout_width": effective_width,
                 "dispatch_offset_ms": outcome.dispatch_offset_ms,
             }
         )
@@ -289,6 +317,7 @@ def run_probe(args: argparse.Namespace) -> Path:
             "call_index": outcome.plan.index,
             "call_count": args.calls,
             "batch_window_sec": args.batch_window_sec,
+            "fanout_width": effective_width,
             "dispatch_offset_ms": outcome.dispatch_offset_ms,
             "message_count": len(outcome.plan.messages),
             "message_roles": [message["role"] for message in outcome.plan.messages],
@@ -334,6 +363,7 @@ def run_probe(args: argparse.Namespace) -> Path:
             "variant": args.variant,
             "llm_call_count": args.calls,
             "batch_window_sec": args.batch_window_sec,
+            "fanout_width": effective_width,
             "pre_fanout_tool_wait_sec": args.pre_fanout_tool_wait_sec,
             "max_tokens": args.max_tokens,
             "stored_prompt_text": False,
@@ -344,6 +374,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         variant=args.variant,
         rows=summary_rows,
         batch_window_sec=args.batch_window_sec,
+        fanout_width=effective_width,
         tool_wait_count=1,
     )
     (out_dir / "fanout_batch_summary.json").write_text(

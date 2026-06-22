@@ -128,10 +128,12 @@ To test independent post-tool branch batching:
 ```powershell
 .venv\Scripts\python.exe scripts\run_fanout_batch_probe.py --base-url http://127.0.0.1:8000/v1 --variant sequential --calls 8 --max-tokens 192
 .venv\Scripts\python.exe scripts\run_fanout_batch_probe.py --base-url http://127.0.0.1:8000/v1 --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0
+.venv\Scripts\python.exe scripts\run_fanout_batch_probe.py --base-url http://127.0.0.1:8000/v1 --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --fanout-width 4
 ```
 
 `fanout` releases independent LLM calls together after a simulated tool wait.
-The summary separates workflow wall time from per-request latency so the
+Use `--fanout-width` to cap how many calls are released at once; `0` means all
+calls. The summary separates workflow wall time from per-request latency so the
 tradeoff is visible. GPUalpha emits `agent_parallel_fanout_batching` only when
 the trace explicitly marks independent branches as sequential.
 

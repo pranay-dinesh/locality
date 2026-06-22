@@ -47,6 +47,15 @@ def test_build_fanout_plans_assigns_batch_window_offsets() -> None:
     assert all(len(plan.messages) == 5 for plan in plans)
 
 
+def test_effective_fanout_width_caps_parallelism() -> None:
+    assert probe.effective_fanout_width(
+        variant="sequential", calls=8, fanout_width=4
+    ) == 1
+    assert probe.effective_fanout_width(variant="fanout", calls=8, fanout_width=0) == 8
+    assert probe.effective_fanout_width(variant="fanout", calls=8, fanout_width=4) == 4
+    assert probe.effective_fanout_width(variant="fanout", calls=8, fanout_width=99) == 8
+
+
 def test_summarize_fanout_variant_reports_wall_clock_throughput() -> None:
     rows = [
         {
@@ -75,11 +84,13 @@ def test_summarize_fanout_variant_reports_wall_clock_throughput() -> None:
         variant="fanout",
         rows=rows,
         batch_window_sec=0.025,
+        fanout_width=2,
         tool_wait_count=1,
     )
 
     assert summary["variant"] == "fanout"
     assert summary["call_count"] == 2
+    assert summary["fanout_width"] == 2
     assert summary["prompt_tokens"] == 190
     assert summary["output_tokens"] == 110
     assert summary["wall_duration_sec"] == 1.1

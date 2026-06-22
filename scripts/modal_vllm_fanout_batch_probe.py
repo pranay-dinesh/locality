@@ -74,6 +74,7 @@ def run_cloud_fanout_batch_probe(
     calls: int = 8,
     max_tokens: int = 192,
     batch_window_sec: float = 0.0,
+    fanout_width: int = 0,
     pre_fanout_tool_wait_sec: float = 0.25,
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.80,
@@ -89,6 +90,8 @@ def run_cloud_fanout_batch_probe(
 
     if variant not in {"sequential", "fanout"}:
         raise ValueError("variant must be one of: sequential, fanout")
+    if fanout_width < 0:
+        raise ValueError("fanout_width must be 0 or greater")
     repo_dir = Path(REMOTE_REPO_DIR)
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     packet_dir = repo_dir / "runs" / f"modal_vllm_fanout_batch_{timestamp}_{variant}"
@@ -151,6 +154,8 @@ def run_cloud_fanout_batch_probe(
                 str(max_tokens),
                 "--batch-window-sec",
                 str(batch_window_sec),
+                "--fanout-width",
+                str(fanout_width),
                 "--pre-fanout-tool-wait-sec",
                 str(pre_fanout_tool_wait_sec),
                 "--capture-nvidia-smi",
@@ -167,6 +172,7 @@ def run_cloud_fanout_batch_probe(
                         "calls": calls,
                         "max_tokens": max_tokens,
                         "batch_window_sec": batch_window_sec,
+                        "fanout_width": fanout_width,
                         "pre_fanout_tool_wait_sec": pre_fanout_tool_wait_sec,
                         "max_model_len": max_model_len,
                         "gpu_memory_utilization": gpu_memory_utilization,
@@ -251,6 +257,7 @@ def main(
     calls: int = 8,
     max_tokens: int = 192,
     batch_window_sec: float = 0.0,
+    fanout_width: int = 0,
     pre_fanout_tool_wait_sec: float = 0.25,
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.80,
@@ -262,6 +269,7 @@ def main(
         calls=calls,
         max_tokens=max_tokens,
         batch_window_sec=batch_window_sec,
+        fanout_width=fanout_width,
         pre_fanout_tool_wait_sec=pre_fanout_tool_wait_sec,
         max_model_len=max_model_len,
         gpu_memory_utilization=gpu_memory_utilization,
