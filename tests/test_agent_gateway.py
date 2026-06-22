@@ -258,6 +258,143 @@ def test_gateway_session_affinity_keeps_session_on_one_upstream(tmp_path: Path) 
         upstream_thread_b.join(timeout=5)
 
 
+def test_gateway_agent_locality_lease_sticks_within_lease_window(tmp_path: Path) -> None:
+    upstream_a, upstream_thread_a = start_fake_upstream("a")
+    upstream_b, upstream_thread_b = start_fake_upstream("b")
+    config = GatewayConfig(
+        upstream_base_url="http://unused.invalid/v1",
+        trace_dir=tmp_path,
+        engine="openai-compatible",
+        affinity_policy="agent-locality-lease",
+        enable_response_cache=False,
+        upstreams=(
+            GatewayUpstream(
+                upstream_id="worker-a",
+                base_url=f"http://127.0.0.1:{upstream_a.server_port}/v1",
+                worker_id="worker-a",
+            ),
+            GatewayUpstream(
+                upstream_id="worker-b",
+                base_url=f"http://127.0.0.1:{upstream_b.server_port}/v1",
+                worker_id="worker-b",
+            ),
+        ),
+    )
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), build_gateway_handler(config_state(config)))
+    gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+    gateway_thread.start()
+    try:
+        for index, routing_time_ms in enumerate([0, 200, 400], start=1):
+            post_json(
+                gateway.server_port,
+                build_lease_payload(
+                    session_id="sess-lease-hot",
+                    step_id=f"lease-hot-{index}",
+                    routing_time_ms=routing_time_ms,
+                    affinity_lease_ms=1_000,
+                    user_text="keep this raw user text out of packet metadata",
+                ),
+            )
+
+        request_rows = read_jsonl(tmp_path / "request_dump.jsonl")
+        agent_rows = read_jsonl(tmp_path / "agent_trace.jsonl")
+        assert [row["upstream_id"] for row in request_rows] == [
+            "worker-a",
+            "worker-a",
+            "worker-a",
+        ]
+        assert [row["payload_metadata"]["agent_locality_lease_reused"] for row in request_rows] == [
+            False,
+            True,
+            True,
+        ]
+        assert request_rows[0]["payload_metadata"]["agent_locality_lease_active"] is True
+        assert request_rows[0]["payload_metadata"]["agent_locality_lease_ms"] == 1_000
+        assert request_rows[0]["payload_metadata"]["agent_locality_lease_score"] > 0
+        assert request_rows[0]["payload_metadata"]["agent_locality_lease_reason"] == (
+            "stable_prefix"
+        )
+        assert agent_rows[1]["agent_locality_lease_reused"] is True
+        serialized_trace = json.dumps({"agent": agent_rows, "request": request_rows}).lower()
+        assert "keep this raw user text out of packet metadata" not in serialized_trace
+        assert '"content": "ok"' not in serialized_trace
+    finally:
+        gateway.shutdown()
+        gateway.server_close()
+        upstream_a.shutdown()
+        upstream_a.server_close()
+        upstream_b.shutdown()
+        upstream_b.server_close()
+        upstream_thread_a.join(timeout=5)
+        upstream_thread_b.join(timeout=5)
+
+
+def test_gateway_agent_locality_lease_reassigns_after_expiry(tmp_path: Path) -> None:
+    upstream_a, upstream_thread_a = start_fake_upstream("a")
+    upstream_b, upstream_thread_b = start_fake_upstream("b")
+    config = GatewayConfig(
+        upstream_base_url="http://unused.invalid/v1",
+        trace_dir=tmp_path,
+        engine="openai-compatible",
+        affinity_policy="agent-locality-lease",
+        enable_response_cache=False,
+        upstreams=(
+            GatewayUpstream(
+                upstream_id="worker-a",
+                base_url=f"http://127.0.0.1:{upstream_a.server_port}/v1",
+                worker_id="worker-a",
+            ),
+            GatewayUpstream(
+                upstream_id="worker-b",
+                base_url=f"http://127.0.0.1:{upstream_b.server_port}/v1",
+                worker_id="worker-b",
+            ),
+        ),
+    )
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), build_gateway_handler(config_state(config)))
+    gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+    gateway_thread.start()
+    try:
+        for index, routing_time_ms in enumerate([0, 100, 500, 600], start=1):
+            post_json(
+                gateway.server_port,
+                build_lease_payload(
+                    session_id="sess-lease-expire",
+                    step_id=f"lease-expire-{index}",
+                    routing_time_ms=routing_time_ms,
+                    affinity_lease_ms=250,
+                    user_text=f"lease expiry turn {index}",
+                ),
+            )
+
+        request_rows = read_jsonl(tmp_path / "request_dump.jsonl")
+        assert [row["upstream_id"] for row in request_rows] == [
+            "worker-a",
+            "worker-a",
+            "worker-b",
+            "worker-b",
+        ]
+        assert [
+            row["payload_metadata"]["agent_locality_lease_reused"] for row in request_rows
+        ] == [False, True, False, True]
+        assert request_rows[0]["payload_metadata"]["agent_locality_lease_expires_at_ms"] == 250
+        assert request_rows[1]["payload_metadata"]["agent_locality_lease_expires_at_ms"] == 350
+        assert request_rows[2]["payload_metadata"]["agent_locality_lease_expires_at_ms"] == 750
+        assert all(
+            row["payload_metadata"]["agent_locality_lease_reason"] == "stable_prefix"
+            for row in request_rows
+        )
+    finally:
+        gateway.shutdown()
+        gateway.server_close()
+        upstream_a.shutdown()
+        upstream_a.server_close()
+        upstream_b.shutdown()
+        upstream_b.server_close()
+        upstream_thread_a.join(timeout=5)
+        upstream_thread_b.join(timeout=5)
+
+
 def test_gateway_does_not_cache_nondeterministic_temperature(tmp_path: Path) -> None:
     FakeOpenAIHandler.requests = []
     upstream = ThreadingHTTPServer(("127.0.0.1", 0), FakeOpenAIHandler)
@@ -316,6 +453,33 @@ def build_session_payload(*, session_id: str, step_id: str) -> dict[str, Any]:
                 "session_id": session_id,
                 "session_affinity_key": session_id,
                 "step_id": step_id,
+            }
+        },
+    }
+
+
+def build_lease_payload(
+    *,
+    session_id: str,
+    step_id: str,
+    routing_time_ms: int,
+    affinity_lease_ms: int,
+    user_text: str,
+) -> dict[str, Any]:
+    return {
+        "model": "unit-model",
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": "stable cacheable lease prefix"},
+            {"role": "user", "content": user_text},
+        ],
+        "metadata": {
+            "gpualpha": {
+                "session_id": session_id,
+                "session_affinity_key": session_id,
+                "step_id": step_id,
+                "affinity_lease_ms": affinity_lease_ms,
+                "routing_time_ms": routing_time_ms,
             }
         },
     }

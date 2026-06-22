@@ -17,9 +17,15 @@ from typing import Any, Literal
 
 
 SUPPORTED_DEVELOPER_ROLE_MODES = ("system", "preserve")
-SUPPORTED_AFFINITY_POLICIES = ("observe-only", "round-robin", "session-affinity")
+SUPPORTED_AFFINITY_POLICIES = (
+    "observe-only",
+    "round-robin",
+    "session-affinity",
+    "agent-locality-lease",
+)
 GATEWAY_WORKFLOW_FAMILY = "agent-gpu-gateway"
 GATEWAY_USER_AGENT = "gpualpha-agent-gpu-gateway/1"
+DEFAULT_AGENT_LOCALITY_LEASE_MS = 30_000
 
 
 @dataclass(frozen=True)
@@ -37,9 +43,12 @@ class GatewayConfig:
     gpu_pool: str = "local-agent-gpu-gateway"
     worker_id: str = "local-upstream-worker"
     developer_role_mode: Literal["system", "preserve"] = "system"
-    affinity_policy: Literal["observe-only", "round-robin", "session-affinity"] = (
-        "observe-only"
-    )
+    affinity_policy: Literal[
+        "observe-only",
+        "round-robin",
+        "session-affinity",
+        "agent-locality-lease",
+    ] = "observe-only"
     upstreams: tuple[GatewayUpstream, ...] = ()
     enable_response_cache: bool = True
     upstream_api_key: str | None = None
@@ -100,6 +109,15 @@ class CacheEntry:
     upstream: GatewayUpstream
 
 
+@dataclass(frozen=True)
+class AgentLocalityLease:
+    upstream_id: str
+    expires_at_ms: int
+    score: int
+    reason: str
+    lease_ms: int
+
+
 @dataclass
 class GatewayState:
     config: GatewayConfig
@@ -109,6 +127,7 @@ class GatewayState:
     session_request_counts: dict[str, int] = field(default_factory=dict)
     round_robin_index: int = 0
     session_upstream_ids: dict[str, str] = field(default_factory=dict)
+    session_locality_leases: dict[str, AgentLocalityLease] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -210,6 +229,14 @@ def transform_chat_payload(
     prefix_hash = "prefix-" + stable_hash(stable_serialized, length=16)
     forwarded_prompt_tokens = prompt_token_estimate(forwarded_messages)
     response_cache_key = build_response_cache_key(transformed_payload)
+    context_compaction_saved_tokens = _optional_int(
+        compaction_metadata.get("context_compaction_saved_tokens_estimated")
+    )
+    affinity_lease_ms = _optional_nonnegative_int(gpualpha_metadata.get("affinity_lease_ms"))
+    tool_wait_expected_ms = _optional_nonnegative_int(
+        gpualpha_metadata.get("tool_wait_expected_ms")
+    )
+    routing_time_ms = _optional_nonnegative_int(gpualpha_metadata.get("routing_time_ms"))
 
     payload_metadata = {
         "schema": "gpualpha-agent-gpu-gateway-request-v1",
@@ -230,6 +257,15 @@ def transform_chat_payload(
         "session_affinity_key": session_affinity_key,
         "affinity_policy": config.affinity_policy,
         "preferred_worker_id": config.worker_id,
+        "agent_locality_lease_active": False,
+        "agent_locality_lease_reused": False,
+        "agent_locality_lease_ms": affinity_lease_ms,
+        "agent_locality_lease_expires_at_ms": None,
+        "agent_locality_lease_score": 0,
+        "agent_locality_lease_reason": "not_evaluated",
+        "agent_locality_tool_wait_expected_ms": tool_wait_expected_ms,
+        "agent_locality_routing_time_ms": routing_time_ms,
+        "agent_locality_context_compaction_saved_tokens": context_compaction_saved_tokens,
         **compaction_metadata,
     }
     return RequestTransform(
@@ -409,13 +445,30 @@ def select_upstream(
 ) -> GatewayUpstream:
     upstreams = configured_upstreams(state.config)
     if len(upstreams) == 1 or state.config.affinity_policy == "observe-only":
+        _set_agent_locality_metadata(
+            transform,
+            active=False,
+            reused=False,
+            lease_ms=None,
+            expires_at_ms=None,
+            score=0,
+            reason="not_evaluated",
+        )
         return upstreams[0]
 
     if state.config.affinity_policy == "round-robin":
         with state.lock:
-            upstream = upstreams[state.round_robin_index % len(upstreams)]
-            state.round_robin_index += 1
-            return upstream
+            upstream = _select_round_robin_locked(state, upstreams)
+        _set_agent_locality_metadata(
+            transform,
+            active=False,
+            reused=False,
+            lease_ms=None,
+            expires_at_ms=None,
+            score=0,
+            reason="not_evaluated",
+        )
+        return upstream
 
     if state.config.affinity_policy == "session-affinity":
         with state.lock:
@@ -423,13 +476,172 @@ def select_upstream(
             if existing_id is not None:
                 for upstream in upstreams:
                     if upstream.upstream_id == existing_id:
+                        _set_agent_locality_metadata(
+                            transform,
+                            active=False,
+                            reused=False,
+                            lease_ms=None,
+                            expires_at_ms=None,
+                            score=0,
+                            reason="not_evaluated",
+                        )
                         return upstream
-            upstream = upstreams[state.round_robin_index % len(upstreams)]
-            state.round_robin_index += 1
+            upstream = _select_round_robin_locked(state, upstreams)
             state.session_upstream_ids[transform.session_affinity_key] = upstream.upstream_id
+        _set_agent_locality_metadata(
+            transform,
+            active=False,
+            reused=False,
+            lease_ms=None,
+            expires_at_ms=None,
+            score=0,
+            reason="not_evaluated",
+        )
+        return upstream
+
+    if state.config.affinity_policy == "agent-locality-lease":
+        with state.lock:
+            now_ms = _routing_time_ms(transform)
+            score, reason = _agent_locality_score(transform)
+            requested_lease_ms = _metadata_int(transform, "agent_locality_lease_ms")
+            lease_ms = (
+                requested_lease_ms
+                if requested_lease_ms is not None
+                else DEFAULT_AGENT_LOCALITY_LEASE_MS
+            )
+            existing = state.session_locality_leases.get(transform.session_affinity_key)
+            if existing is not None and existing.expires_at_ms > now_ms:
+                leased_upstream = _find_upstream_by_id(upstreams, existing.upstream_id)
+                if leased_upstream is not None:
+                    active_lease = existing
+                    if score > 0 and lease_ms > 0:
+                        active_lease = AgentLocalityLease(
+                            upstream_id=existing.upstream_id,
+                            expires_at_ms=now_ms + lease_ms,
+                            score=score,
+                            reason=reason,
+                            lease_ms=lease_ms,
+                        )
+                        state.session_locality_leases[
+                            transform.session_affinity_key
+                        ] = active_lease
+                    _set_agent_locality_metadata(
+                        transform,
+                        active=True,
+                        reused=True,
+                        lease_ms=active_lease.lease_ms,
+                        expires_at_ms=active_lease.expires_at_ms,
+                        score=active_lease.score,
+                        reason=active_lease.reason,
+                    )
+                    return leased_upstream
+                state.session_locality_leases.pop(transform.session_affinity_key, None)
+
+            upstream = _select_round_robin_locked(state, upstreams)
+            if score > 0 and lease_ms > 0:
+                lease = AgentLocalityLease(
+                    upstream_id=upstream.upstream_id,
+                    expires_at_ms=now_ms + lease_ms,
+                    score=score,
+                    reason=reason,
+                    lease_ms=lease_ms,
+                )
+                state.session_locality_leases[transform.session_affinity_key] = lease
+                _set_agent_locality_metadata(
+                    transform,
+                    active=True,
+                    reused=False,
+                    lease_ms=lease.lease_ms,
+                    expires_at_ms=lease.expires_at_ms,
+                    score=lease.score,
+                    reason=lease.reason,
+                )
+            else:
+                state.session_locality_leases.pop(transform.session_affinity_key, None)
+                _set_agent_locality_metadata(
+                    transform,
+                    active=False,
+                    reused=False,
+                    lease_ms=lease_ms,
+                    expires_at_ms=None,
+                    score=score,
+                    reason=reason,
+                )
             return upstream
 
     raise ValueError(f"Unsupported affinity policy: {state.config.affinity_policy}")
+
+
+def _select_round_robin_locked(
+    state: GatewayState,
+    upstreams: tuple[GatewayUpstream, ...],
+) -> GatewayUpstream:
+    upstream = upstreams[state.round_robin_index % len(upstreams)]
+    state.round_robin_index += 1
+    return upstream
+
+
+def _find_upstream_by_id(
+    upstreams: tuple[GatewayUpstream, ...],
+    upstream_id: str,
+) -> GatewayUpstream | None:
+    for upstream in upstreams:
+        if upstream.upstream_id == upstream_id:
+            return upstream
+    return None
+
+
+def _routing_time_ms(transform: RequestTransform) -> int:
+    synthetic_time_ms = _metadata_int(transform, "agent_locality_routing_time_ms")
+    if synthetic_time_ms is not None:
+        return synthetic_time_ms
+    return int(time.time() * 1000)
+
+
+def _agent_locality_score(transform: RequestTransform) -> tuple[int, str]:
+    stable_prefix_tokens = max(0, transform.cacheable_prefix_tokens_estimated)
+    compaction_saved_tokens = max(
+        0,
+        _metadata_int(transform, "agent_locality_context_compaction_saved_tokens") or 0,
+    )
+    tool_wait_expected_ms = max(
+        0,
+        _metadata_int(transform, "agent_locality_tool_wait_expected_ms") or 0,
+    )
+    tool_wait_score = tool_wait_expected_ms // 100
+    score = stable_prefix_tokens + compaction_saved_tokens + tool_wait_score
+    reasons: list[str] = []
+    if stable_prefix_tokens > 0:
+        reasons.append("stable_prefix")
+    if compaction_saved_tokens > 0:
+        reasons.append("compaction_savings")
+    if tool_wait_expected_ms > 0:
+        reasons.append("tool_wait_expected")
+    if not reasons:
+        return 0, "no_positive_locality_signal"
+    return score, "+".join(reasons)
+
+
+def _set_agent_locality_metadata(
+    transform: RequestTransform,
+    *,
+    active: bool,
+    reused: bool,
+    lease_ms: int | None,
+    expires_at_ms: int | None,
+    score: int,
+    reason: str,
+) -> None:
+    transform.metadata["agent_locality_lease_active"] = active
+    transform.metadata["agent_locality_lease_reused"] = reused
+    transform.metadata["agent_locality_lease_ms"] = lease_ms
+    transform.metadata["agent_locality_lease_expires_at_ms"] = expires_at_ms
+    transform.metadata["agent_locality_lease_score"] = score
+    transform.metadata["agent_locality_lease_reason"] = reason
+
+
+def _metadata_int(transform: RequestTransform, key: str) -> int | None:
+    return _optional_nonnegative_int(transform.metadata.get(key))
 
 
 def write_gateway_trace(
@@ -1069,8 +1281,26 @@ def _optional_int(value: Any) -> int | None:
     return None
 
 
+def _optional_nonnegative_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    parsed = _optional_int(value)
+    if parsed is None or parsed < 0:
+        return None
+    return parsed
+
+
 def _context_metadata_for_trace(metadata: dict[str, Any]) -> dict[str, Any]:
     keys = {
+        "agent_locality_context_compaction_saved_tokens",
+        "agent_locality_lease_active",
+        "agent_locality_lease_expires_at_ms",
+        "agent_locality_lease_ms",
+        "agent_locality_lease_reason",
+        "agent_locality_lease_reused",
+        "agent_locality_lease_score",
+        "agent_locality_routing_time_ms",
+        "agent_locality_tool_wait_expected_ms",
         "context_compaction_requested",
         "context_compaction_applied",
         "context_compaction_skip_reason",

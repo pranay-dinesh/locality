@@ -163,7 +163,14 @@ engine compatibility, deduplicates deterministic repeated calls when
 `request_dump.jsonl` packet files under `runs/agent_gpu_gateway_<timestamp>/`.
 For local routing experiments, pass multiple upstreams with `--upstream
 worker-a=http://127.0.0.1:8000/v1 --upstream worker-b=http://127.0.0.1:8001/v1`
-and set `--affinity-policy round-robin` or `--affinity-policy session-affinity`.
+and set `--affinity-policy round-robin`, `--affinity-policy session-affinity`,
+or `--affinity-policy agent-locality-lease`. The lease policy keeps a session on
+one upstream while a safe, local score says cache/workflow locality is useful,
+then releases it after the lease expires instead of sticking forever. Callers can
+set `metadata.gpualpha.affinity_lease_ms`, `tool_wait_expected_ms`, and
+`routing_time_ms` for deterministic local probes; traces record only numeric
+lease facts and fixed reason labels, not raw prompts, completions, or tool
+outputs. See [Agent Locality Leases](docs/agent_locality_leases.md) for details.
 
 Agents can opt into safe context compaction by adding request metadata:
 
@@ -212,6 +219,18 @@ two distinct worker labels. To point at two real local servers:
 
 The probe writes separate packets for `round-robin` and `session-affinity`,
 then records per-session worker switches in `routing_probe_summary.json`.
+
+To compare bounded Agent Locality Leases against both baselines:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_gateway_lease_probe.py
+```
+
+The lease probe writes separate packets for `round-robin`, `session-affinity`,
+and `agent-locality-lease`, then records per-session switches, lease reuse
+counts, and fixed lease reason labels in `lease_probe_summary.json`. When both
+upstream URLs point at the same local server, this is routing and packet evidence
+only; it is not a physical multi-GPU performance result.
 
 To run a true cloud vLLM packet without installing WSL, use:
 
