@@ -58,7 +58,7 @@ are not added to packet metadata.
 
 ## Probe
 
-Run:
+For fast gateway routing evidence, run:
 
 ```powershell
 .venv\Scripts\python.exe scripts\run_agent_gateway_lease_probe.py
@@ -79,3 +79,55 @@ reuse counts, and lease reason counts.
 If both upstream URLs point to one local server, the result proves gateway
 routing behavior and sanitized packet evidence only. It should not be presented
 as physical multi-GPU performance.
+
+## Streamed vLLM Benchmark
+
+For real TTFT and request latency measurements, use the streamed vLLM benchmark:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy agent-locality-lease --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --lease-ms 300 --lease-hot-burst-turns 3
+```
+
+To run the benchmark on Modal L4 and compare all three policies with fresh
+worker-local prefix caches for each policy:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
+```
+
+The Modal runner starts two vLLM worker processes in one remote container,
+restarts them between policies, validates every packet with strict readiness,
+and downloads a zip containing:
+
+- `agent_locality_lease_summary.json` for each policy,
+- `agent_locality_lease_comparison_summary.json`,
+- `agent_trace.jsonl`, `cache_events.jsonl`, `vllm_request_dump.json`,
+- `nvidia_smi.csv`, worker logs, and advisor import reports.
+
+The default workload uses five sessions and five turns. Each session has a
+three-turn hot burst inside the lease window, then a synthetic expiry gap, then a
+two-turn renewed burst. That shape shows the intended behavior: reuse while hot,
+release after expiry, and avoid permanent stickiness.
+
+Observed on Modal L4 with two vLLM worker processes,
+`Qwen/Qwen2.5-1.5B-Instruct`, 5 sessions, 5 turns/session, context repetitions
+48, and a 300 ms lease:
+
+| Metric | Round-robin | Session affinity | Agent locality lease |
+|---|---:|---:|---:|
+| Worker-local prefix hit ratio | 60.0% | 80.0% | 60.0% |
+| Session worker switches | 20 | 0 | 5 |
+| Avg workers/session | 2.0 | 1.0 | 2.0 |
+| Lease new/reused/expired | 0 / 0 / 0 | 0 / 0 / 0 | 10 / 15 / 5 |
+| p50 TTFT | 43.0 ms | 38.0 ms | 37.2 ms |
+| p95 TTFT | 254.2 ms | 237.4 ms | 230.6 ms |
+| p50 latency | 507.3 ms | 389.6 ms | 415.8 ms |
+| p95 latency | 646.3 ms | 568.7 ms | 574.7 ms |
+| Workflow duration | 14.567 s | 11.858 s | 11.585 s |
+
+The clean mechanism result is the routing shape: round-robin alternated each
+session every turn, static affinity never moved, and leases reused each session
+for the hot burst, released after expiry, then renewed on the other worker.
+Output token counts differed across policies (`759`, `686`, and `613`), so
+throughput and wall-clock duration are directional. TTFT and switch counts are
+the better evidence for the lease mechanism.

@@ -270,6 +270,25 @@ In the first Modal L4 run, affinity doubled worker-local prefix reuse
 (`33.3% -> 66.7%`), cut p50 TTFT from about `186.2 ms` to `36.9 ms`, and cut
 p50 latency by about `23.5%`.
 
+To benchmark bounded Agent Locality Leases with the same streamed vLLM timing
+path and fresh worker caches for each policy:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
+```
+
+The runner compares `round-robin`, `session-affinity`, and
+`agent-locality-lease`, then writes `agent_locality_lease_comparison_summary.json`
+inside the downloaded zip. It starts two vLLM worker processes in one Modal L4
+container, so treat results as worker-local prefix-cache routing evidence, not a
+physical multi-GPU placement claim.
+
+Observed on Modal L4 with two vLLM workers, Qwen2.5-1.5B-Instruct, 5 sessions,
+5 turns/session, and a 300 ms lease: the lease policy reduced session worker
+switches versus round-robin (`20 -> 5`), improved p50 TTFT (`43.0 ms -> 37.2 ms`)
+and p50 latency (`507.3 ms -> 415.8 ms`), while still releasing every session
+once after expiry instead of sticking forever like static affinity.
+
 To test using tool-wait time to prewarm a stable prefix before the next real
 agent call:
 

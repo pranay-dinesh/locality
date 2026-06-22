@@ -183,6 +183,69 @@ as directional. The clean signal is the route-locality mechanism: affinity
 doubled observed worker-local prefix reuse and collapsed median TTFT by avoiding
 a second cold prefill for each session.
 
+## Agent Locality Lease Routing Experiment
+
+Static session affinity is useful for cache locality, but it never releases a
+session. Agent Locality Leases test a bounded version: reuse a worker while a
+session is in a hot cache/locality window, then release it after the lease
+expires and let round-robin rebalance.
+
+Run all three policies in one Modal job:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
+```
+
+The runner starts two vLLM OpenAI-compatible servers in one remote L4 container,
+runs one policy, validates the packet, shuts both workers down, then starts fresh
+workers for the next policy. Restarting between policies keeps worker-local
+prefix caches from leaking across variants.
+
+The default workload has five sessions and five turns. Each session has a
+three-turn hot burst inside the lease window, a synthetic expiry gap, then a
+two-turn renewed burst. The expected routing shape is:
+
+- `round-robin`: alternates sessions across workers.
+- `session-affinity`: keeps every session on one worker for all turns.
+- `agent-locality-lease`: keeps each session on one worker during the hot burst,
+  releases after expiry, then creates a new lease on the next selected worker.
+
+The downloaded zip contains per-policy `agent_locality_lease_summary.json`
+files, `agent_locality_lease_comparison_summary.json`, worker logs,
+`agent_trace.jsonl`, `cache_events.jsonl`, `vllm_request_dump.json`,
+`nvidia_smi.csv`, and strict-readiness import reports.
+
+Treat this as worker-local prefix-cache routing evidence. The default Modal
+runner uses two vLLM worker processes inside one L4 container, not two physical
+GPUs.
+
+Observed on Modal L4 with two vLLM worker processes,
+`Qwen/Qwen2.5-1.5B-Instruct`, 5 sessions, 5 turns/session, context repetitions
+48, and a 300 ms lease:
+
+| Metric | Round-robin | Session affinity | Agent locality lease |
+|---|---:|---:|---:|
+| Worker-local prefix hit ratio | 60.0% | 80.0% | 60.0% |
+| Session worker switches | 20 | 0 | 5 |
+| Avg workers/session | 2.0 | 1.0 | 2.0 |
+| Lease new/reused/expired | 0 / 0 / 0 | 0 / 0 / 0 | 10 / 15 / 5 |
+| p50 TTFT | 43.0 ms | 38.0 ms | 37.2 ms |
+| p95 TTFT | 254.2 ms | 237.4 ms | 230.6 ms |
+| Warm p50 TTFT | 38.0 ms | 37.6 ms | 36.5 ms |
+| p50 latency | 507.3 ms | 389.6 ms | 415.8 ms |
+| p95 latency | 646.3 ms | 568.7 ms | 574.7 ms |
+| Workflow duration | 14.567 s | 11.858 s | 11.585 s |
+| Useful output tokens/sec | 52.10 | 57.85 | 52.91 |
+
+The lease policy cut session worker switches by `75%` versus round-robin
+(`20 -> 5`) and improved p50 TTFT (`43.0 ms -> 37.2 ms`) plus p50 latency
+(`507.3 ms -> 415.8 ms`) on this run. Compared with static affinity, it
+intentionally gave up permanent stickiness: every session moved once after the
+lease expiry, while p50/p95 TTFT stayed roughly comparable. Output token counts
+differed (`759`, `686`, and `613`), so token throughput and total duration are
+directional; route sequence, lease reuse/expiry counts, and TTFT are the cleaner
+signals.
+
 ## Tool-Wait Prefix Prewarm Experiment
 
 Session affinity and prompt layout improve repeated turns, but the first

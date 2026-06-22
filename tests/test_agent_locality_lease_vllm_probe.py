@@ -1,0 +1,176 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+
+def _load_lease_vllm_probe() -> ModuleType:
+    repo_root = Path(__file__).resolve().parents[1]
+    scripts_dir = repo_root / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+    module_path = scripts_dir / "run_agent_locality_lease_vllm_probe.py"
+    spec = importlib.util.spec_from_file_location(
+        "run_agent_locality_lease_vllm_probe",
+        module_path,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+probe = _load_lease_vllm_probe()
+
+
+def test_routing_time_schedule_creates_hot_burst_then_expiry_gap() -> None:
+    times = [
+        probe.routing_time_ms_for_turn(
+            turn_index=turn,
+            lease_ms=300,
+            hot_burst_turns=3,
+            in_lease_gap_ms=100,
+            expiry_gap_ms=200,
+        )
+        for turn in range(5)
+    ]
+
+    assert times == [0, 100, 200, 700, 800]
+
+
+def test_agent_locality_lease_reuses_then_reassigns_after_expiry() -> None:
+    plans = probe.build_session_plans(
+        run_id="unit-run",
+        session_count=5,
+        workflow_family="lease-test",
+        static_context="static-safe-context",
+    )
+    state = probe.RoutingState()
+    sequence_by_session: dict[str, list[int]] = {plan.session_id: [] for plan in plans}
+
+    for turn_index in range(5):
+        routing_time_ms = probe.routing_time_ms_for_turn(
+            turn_index=turn_index,
+            lease_ms=300,
+            hot_burst_turns=3,
+            in_lease_gap_ms=100,
+            expiry_gap_ms=200,
+        )
+        for plan in plans:
+            decision = probe.select_endpoint(
+                policy="agent-locality-lease",
+                plan=plan,
+                turn_index=turn_index,
+                endpoint_count=2,
+                routing_state=state,
+                routing_time_ms=routing_time_ms,
+                lease_ms=300,
+                locality_score=100,
+                locality_reason="stable_prefix",
+            )
+            sequence_by_session[plan.session_id].append(decision.endpoint_index)
+
+    assert sequence_by_session[plans[0].session_id] == [0, 0, 0, 1, 1]
+    assert sequence_by_session[plans[1].session_id] == [1, 1, 1, 0, 0]
+    assert sequence_by_session[plans[4].session_id] == [0, 0, 0, 1, 1]
+
+
+def test_round_robin_and_session_affinity_baselines_stay_distinct() -> None:
+    plan = probe.build_session_plans(
+        run_id="unit-run",
+        session_count=1,
+        workflow_family="lease-test",
+        static_context="static-safe-context",
+    )[0]
+
+    round_robin = [
+        probe.select_endpoint(
+            policy="round-robin",
+            plan=plan,
+            turn_index=turn,
+            endpoint_count=2,
+            routing_state=probe.RoutingState(),
+            routing_time_ms=turn * 100,
+            lease_ms=300,
+            locality_score=100,
+            locality_reason="stable_prefix",
+        ).endpoint_index
+        for turn in range(5)
+    ]
+    affinity = [
+        probe.select_endpoint(
+            policy="session-affinity",
+            plan=plan,
+            turn_index=turn,
+            endpoint_count=2,
+            routing_state=probe.RoutingState(),
+            routing_time_ms=turn * 100,
+            lease_ms=300,
+            locality_score=100,
+            locality_reason="stable_prefix",
+        ).endpoint_index
+        for turn in range(5)
+    ]
+
+    assert round_robin == [0, 1, 0, 1, 0]
+    assert affinity == [0, 0, 0, 0, 0]
+
+
+def test_summarize_policy_counts_switches_leases_and_latency_percentiles() -> None:
+    rows: list[dict[str, Any]] = [
+        summary_row("sess-a", "worker-00", False, False, True, False, 100.0, 200.0),
+        summary_row("sess-a", "worker-00", True, True, False, False, 20.0, 120.0),
+        summary_row("sess-a", "worker-01", False, False, True, True, 90.0, 190.0),
+        summary_row("sess-a", "worker-01", True, True, False, False, 25.0, 125.0),
+    ]
+
+    summary = probe.summarize_policy(
+        policy="agent-locality-lease",
+        endpoint_count=2,
+        session_count=1,
+        turns=4,
+        lease_ms=300,
+        hot_burst_turns=2,
+        results=rows,
+    )
+
+    assert summary["session_worker_switch_count"] == 1
+    assert summary["avg_workers_per_session"] == 2
+    assert summary["expected_worker_prefix_hit_ratio"] == 0.5
+    assert summary["agent_locality_lease_new_count"] == 2
+    assert summary["agent_locality_lease_reused_count"] == 2
+    assert summary["agent_locality_lease_expired_count"] == 1
+    assert summary["ttft_p50_ms"] == 57.5
+    assert summary["warm_ttft_p50_ms"] == 22.5
+
+
+def summary_row(
+    session_id: str,
+    worker_id: str,
+    repeated: bool,
+    lease_reused: bool,
+    lease_new: bool,
+    lease_expired: bool,
+    ttft_ms: float,
+    latency_ms: float,
+) -> dict[str, Any]:
+    return {
+        "session_id": session_id,
+        "worker_id": worker_id,
+        "repeated_prefix_observed": repeated,
+        "agent_locality_lease_active": True,
+        "agent_locality_lease_reused": lease_reused,
+        "agent_locality_lease_new": lease_new,
+        "agent_locality_lease_expired": lease_expired,
+        "agent_locality_lease_reason": "stable_prefix",
+        "start_time": "2026-06-22T00:00:00.000Z",
+        "end_time": "2026-06-22T00:00:01.000Z",
+        "ttft_ms": ttft_ms,
+        "latency_ms": latency_ms,
+        "output_tokens": 10,
+    }
