@@ -22,7 +22,12 @@ import typer
 import yaml
 from rich.table import Table
 
-from tcs.agent_gateway import GatewayConfig, run_gateway_server
+from tcs.agent_gateway import (
+    SUPPORTED_AFFINITY_POLICIES,
+    GatewayConfig,
+    parse_upstream_spec,
+    run_gateway_server,
+)
 from tcs.advisor import (
     run_advisor_claim_report,
     run_advisor_dossier,
@@ -420,6 +425,11 @@ def agent_gateway_cmd(
         "--upstream-base-url",
         help="OpenAI-compatible upstream base URL, for example a local vLLM /v1 endpoint.",
     ),
+    upstream: Optional[list[str]] = typer.Option(
+        None,
+        "--upstream",
+        help="Repeatable upstream target as id=url. Replaces --upstream-base-url when set.",
+    ),
     host: str = typer.Option("127.0.0.1", "--host", help="Gateway bind host."),
     port: int = typer.Option(8088, "--port", help="Gateway bind port."),
     trace_dir: Optional[Path] = typer.Option(
@@ -443,10 +453,13 @@ def agent_gateway_cmd(
         "--developer-role-mode",
         help="Map developer messages to system for broad vLLM/SGLang compatibility.",
     ),
-    affinity_policy: Literal["observe-only"] = typer.Option(
+    affinity_policy: Literal["observe-only", "round-robin", "session-affinity"] = typer.Option(
         "observe-only",
         "--affinity-policy",
-        help="Session-affinity policy label. v0 records observe-only metadata, not routing.",
+        help=(
+            "Gateway routing policy. Use observe-only for one upstream, or "
+            "round-robin/session-affinity for multi-upstream local experiments."
+        ),
     ),
     response_cache: bool = typer.Option(
         True,
@@ -462,9 +475,17 @@ def agent_gateway_cmd(
 ) -> None:
     """Run a thin local OpenAI-compatible agent GPU gateway."""
 
+    if affinity_policy not in SUPPORTED_AFFINITY_POLICIES:
+        console.print(f"[red]Unsupported affinity policy:[/red] {affinity_policy}")
+        raise typer.Exit(code=2)
     run_dir = trace_dir or Path("runs") / (
         "agent_gpu_gateway_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     )
+    try:
+        upstreams = tuple(parse_upstream_spec(value) for value in (upstream or []))
+    except ValueError as exc:
+        console.print(f"[red]Invalid upstream:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
     upstream_api_key = os.environ.get(api_key_env) if api_key_env else None
     config = GatewayConfig(
         upstream_base_url=upstream_base_url,
@@ -474,12 +495,18 @@ def agent_gateway_cmd(
         worker_id=worker_id,
         developer_role_mode=developer_role_mode,
         affinity_policy=affinity_policy,
+        upstreams=upstreams,
         enable_response_cache=response_cache,
         upstream_api_key=upstream_api_key,
         request_timeout_sec=timeout_sec,
     )
+    upstream_label = (
+        ", ".join(f"{item.upstream_id}={item.base_url}" for item in upstreams)
+        if upstreams
+        else upstream_base_url
+    )
     console.print(
-        f"Agent GPU gateway: http://{host}:{port}/v1 -> {upstream_base_url}",
+        f"Agent GPU gateway: http://{host}:{port}/v1 -> {upstream_label}",
         soft_wrap=True,
     )
     console.print(f"Writing sanitized packet traces to {run_dir}", soft_wrap=True)

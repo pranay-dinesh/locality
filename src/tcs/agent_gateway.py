@@ -17,9 +17,16 @@ from typing import Any, Literal
 
 
 SUPPORTED_DEVELOPER_ROLE_MODES = ("system", "preserve")
-SUPPORTED_AFFINITY_POLICIES = ("observe-only",)
+SUPPORTED_AFFINITY_POLICIES = ("observe-only", "round-robin", "session-affinity")
 GATEWAY_WORKFLOW_FAMILY = "agent-gpu-gateway"
 GATEWAY_USER_AGENT = "gpualpha-agent-gpu-gateway/1"
+
+
+@dataclass(frozen=True)
+class GatewayUpstream:
+    upstream_id: str
+    base_url: str
+    worker_id: str
 
 
 @dataclass(frozen=True)
@@ -30,7 +37,10 @@ class GatewayConfig:
     gpu_pool: str = "local-agent-gpu-gateway"
     worker_id: str = "local-upstream-worker"
     developer_role_mode: Literal["system", "preserve"] = "system"
-    affinity_policy: Literal["observe-only"] = "observe-only"
+    affinity_policy: Literal["observe-only", "round-robin", "session-affinity"] = (
+        "observe-only"
+    )
+    upstreams: tuple[GatewayUpstream, ...] = ()
     enable_response_cache: bool = True
     upstream_api_key: str | None = None
     request_timeout_sec: float = 300.0
@@ -78,6 +88,7 @@ class UpstreamResponse:
     headers: dict[str, str]
     body: bytes
     result: GatewayResult
+    upstream: GatewayUpstream
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,7 @@ class CacheEntry:
     headers: dict[str, str]
     body: bytes
     result: GatewayResult
+    upstream: GatewayUpstream
 
 
 @dataclass
@@ -95,6 +107,8 @@ class GatewayState:
     seen_prefixes: set[str] = field(default_factory=set)
     seen_response_cache_keys: set[str] = field(default_factory=set)
     session_request_counts: dict[str, int] = field(default_factory=dict)
+    round_robin_index: int = 0
+    session_upstream_ids: dict[str, str] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -108,6 +122,25 @@ def utc_now_iso() -> str:
 def stable_hash(*parts: str, length: int = 16) -> str:
     joined = "\x1f".join(parts).encode("utf-8")
     return hashlib.sha256(joined).hexdigest()[:length]
+
+
+def parse_upstream_spec(value: str) -> GatewayUpstream:
+    if "=" in value:
+        upstream_id, base_url = value.split("=", 1)
+        upstream_id = upstream_id.strip()
+        base_url = base_url.strip()
+    else:
+        base_url = value.strip()
+        upstream_id = "upstream-" + stable_hash(base_url, length=8)
+    if not upstream_id:
+        raise ValueError("upstream id must be non-empty")
+    if not base_url:
+        raise ValueError("upstream base URL must be non-empty")
+    return GatewayUpstream(
+        upstream_id=upstream_id,
+        base_url=base_url,
+        worker_id=upstream_id,
+    )
 
 
 def approximate_token_count(text: str) -> int:
@@ -330,13 +363,16 @@ def forward_chat_completion(
                     headers=cached.headers,
                     body=cached.body,
                     result=result,
+                    upstream=cached.upstream,
                 ),
                 True,
             )
 
+    upstream = select_upstream(state=state, transform=transform)
     response = _call_upstream(
         payload=transform.payload,
         config=state.config,
+        upstream=upstream,
         incoming_headers=incoming_headers,
     )
     if cache_key is not None and 200 <= response.status_code < 300:
@@ -348,9 +384,52 @@ def forward_chat_completion(
                     headers=response.headers,
                     body=response.body,
                     result=response.result,
+                    upstream=response.upstream,
                 ),
             )
     return response, False
+
+
+def configured_upstreams(config: GatewayConfig) -> tuple[GatewayUpstream, ...]:
+    if config.upstreams:
+        return config.upstreams
+    return (
+        GatewayUpstream(
+            upstream_id=config.worker_id,
+            base_url=config.upstream_base_url,
+            worker_id=config.worker_id,
+        ),
+    )
+
+
+def select_upstream(
+    *,
+    state: GatewayState,
+    transform: RequestTransform,
+) -> GatewayUpstream:
+    upstreams = configured_upstreams(state.config)
+    if len(upstreams) == 1 or state.config.affinity_policy == "observe-only":
+        return upstreams[0]
+
+    if state.config.affinity_policy == "round-robin":
+        with state.lock:
+            upstream = upstreams[state.round_robin_index % len(upstreams)]
+            state.round_robin_index += 1
+            return upstream
+
+    if state.config.affinity_policy == "session-affinity":
+        with state.lock:
+            existing_id = state.session_upstream_ids.get(transform.session_affinity_key)
+            if existing_id is not None:
+                for upstream in upstreams:
+                    if upstream.upstream_id == existing_id:
+                        return upstream
+            upstream = upstreams[state.round_robin_index % len(upstreams)]
+            state.round_robin_index += 1
+            state.session_upstream_ids[transform.session_affinity_key] = upstream.upstream_id
+            return upstream
+
+    raise ValueError(f"Unsupported affinity policy: {state.config.affinity_policy}")
 
 
 def write_gateway_trace(
@@ -380,6 +459,7 @@ def write_gateway_trace(
             transform=transform,
             result=response.result,
             config=state.config,
+            upstream=response.upstream,
             cache_hit=cache_hit,
             repeated_prefix=repeated_prefix,
             duplicate_request_observed=duplicate_request_observed,
@@ -389,6 +469,7 @@ def write_gateway_trace(
             transform=transform,
             result=response.result,
             config=state.config,
+            upstream=response.upstream,
             cache_hit=cache_hit,
             repeated_prefix=repeated_prefix,
             duplicate_request_observed=duplicate_request_observed,
@@ -403,6 +484,7 @@ def build_agent_trace_row(
     transform: RequestTransform,
     result: GatewayResult,
     config: GatewayConfig,
+    upstream: GatewayUpstream,
     cache_hit: bool,
     repeated_prefix: bool,
     duplicate_request_observed: bool,
@@ -419,12 +501,15 @@ def build_agent_trace_row(
         "model": transform.payload.get("model"),
         "gpu_pool": config.gpu_pool,
         "request_id": transform.request_id,
+        "upstream_id": upstream.upstream_id,
+        "upstream_count": len(configured_upstreams(config)),
         "session_affinity_key": transform.session_affinity_key,
         "session_turn_index": session_turn_index,
         "session_request_count": session_turn_index,
         "affinity_policy": config.affinity_policy,
-        "preferred_worker_id": config.worker_id,
-        "observed_worker_id": config.worker_id,
+        "routing_policy": config.affinity_policy,
+        "preferred_worker_id": upstream.worker_id,
+        "observed_worker_id": upstream.worker_id,
         "start_time": result.start_time,
         "end_time": result.end_time,
         "latency_ms": result.latency_ms,
@@ -460,6 +545,7 @@ def build_engine_request_row(
     transform: RequestTransform,
     result: GatewayResult,
     config: GatewayConfig,
+    upstream: GatewayUpstream,
     cache_hit: bool,
     repeated_prefix: bool,
     duplicate_request_observed: bool,
@@ -472,16 +558,19 @@ def build_engine_request_row(
         "server": config.engine,
         "engine": config.engine,
         "model_id": transform.payload.get("model"),
-        "instance_id": config.worker_id,
+        "instance_id": upstream.worker_id,
         "workload_label": GATEWAY_WORKFLOW_FAMILY,
         "gpu_pool": config.gpu_pool,
+        "upstream_id": upstream.upstream_id,
+        "upstream_count": len(configured_upstreams(config)),
         "session_id": transform.session_id,
         "session_affinity_key": transform.session_affinity_key,
         "session_turn_index": session_turn_index,
         "session_request_count": session_turn_index,
         "affinity_policy": config.affinity_policy,
-        "preferred_worker_id": config.worker_id,
-        "observed_worker_id": config.worker_id,
+        "routing_policy": config.affinity_policy,
+        "preferred_worker_id": upstream.worker_id,
+        "observed_worker_id": upstream.worker_id,
         "prefix_hash": transform.prefix_hash,
         "start_time": result.start_time,
         "end_time": result.end_time,
@@ -530,7 +619,22 @@ def build_gateway_handler(state: GatewayState) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             if self.path.rstrip("/") == "/health":
-                self._send_json(200, {"status": "ok", "upstream": state.config.upstream_base_url})
+                self._send_json(
+                    200,
+                    {
+                        "status": "ok",
+                        "upstream": state.config.upstream_base_url,
+                        "upstreams": [
+                            {
+                                "upstream_id": upstream.upstream_id,
+                                "base_url": upstream.base_url,
+                                "worker_id": upstream.worker_id,
+                            }
+                            for upstream in configured_upstreams(state.config)
+                        ],
+                        "affinity_policy": state.config.affinity_policy,
+                    },
+                )
                 return
             self._send_json(404, {"error": "not_found"})
 
@@ -597,6 +701,9 @@ def build_gateway_handler(state: GatewayState) -> type[BaseHTTPRequestHandler]:
                 self.send_header(key, value)
             self.send_header("Content-Length", str(len(response.body)))
             self.send_header("X-GPUalpha-Cache", "hit" if cache_hit else "miss")
+            self.send_header("X-GPUalpha-Upstream", response.upstream.upstream_id)
+            self.send_header("X-GPUalpha-Worker", response.upstream.worker_id)
+            self.send_header("X-GPUalpha-Affinity-Policy", state.config.affinity_policy)
             self.end_headers()
             self.wfile.write(response.body)
 
@@ -608,6 +715,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8088)
     parser.add_argument("--upstream-base-url", default="http://127.0.0.1:8000/v1")
+    parser.add_argument(
+        "--upstream",
+        action="append",
+        default=[],
+        help=(
+            "Repeatable upstream target as id=url. When set, these replace "
+            "--upstream-base-url for routing."
+        ),
+    )
     parser.add_argument("--trace-dir", type=Path, default=None)
     parser.add_argument("--engine", default="openai-compatible")
     parser.add_argument("--gpu-pool", default="local-agent-gpu-gateway")
@@ -617,7 +733,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         choices=SUPPORTED_DEVELOPER_ROLE_MODES,
         default="system",
     )
-    parser.add_argument("--affinity-policy", choices=SUPPORTED_AFFINITY_POLICIES, default="observe-only")
+    parser.add_argument(
+        "--affinity-policy",
+        choices=SUPPORTED_AFFINITY_POLICIES,
+        default="observe-only",
+    )
     parser.add_argument("--disable-response-cache", action="store_true")
     parser.add_argument("--api-key-env", default="")
     parser.add_argument("--timeout-sec", type=float, default=300.0)
@@ -636,6 +756,7 @@ def main(argv: list[str] | None = None) -> int:
         worker_id=args.worker_id,
         developer_role_mode=args.developer_role_mode,
         affinity_policy=args.affinity_policy,
+        upstreams=tuple(parse_upstream_spec(value) for value in args.upstream),
         enable_response_cache=not args.disable_response_cache,
         upstream_api_key=api_key,
         request_timeout_sec=args.timeout_sec,
@@ -653,6 +774,7 @@ def _call_upstream(
     *,
     payload: dict[str, Any],
     config: GatewayConfig,
+    upstream: GatewayUpstream,
     incoming_headers: dict[str, str],
 ) -> UpstreamResponse:
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
@@ -667,7 +789,7 @@ def _call_upstream(
     elif auth_header:
         headers["Authorization"] = auth_header
     request = urllib.request.Request(
-        f"{config.upstream_base_url.rstrip('/')}/chat/completions",
+        f"{upstream.base_url.rstrip('/')}/chat/completions",
         data=body,
         headers=headers,
         method="POST",
@@ -709,6 +831,7 @@ def _call_upstream(
         headers=response_headers,
         body=response_body,
         result=result,
+        upstream=upstream,
     )
 
 

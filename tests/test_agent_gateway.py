@@ -9,6 +9,7 @@ from typing import Any
 
 from tcs.agent_gateway import (
     GatewayConfig,
+    GatewayUpstream,
     build_gateway_handler,
     transform_chat_payload,
 )
@@ -16,14 +17,16 @@ from tcs.agent_gateway import (
 
 class FakeOpenAIHandler(BaseHTTPRequestHandler):
     requests: list[dict[str, Any]] = []
+    server_label = "fake"
 
     def do_POST(self) -> None:
         content_length = int(self.headers.get("Content-Length", "0"))
         body = self.rfile.read(content_length)
         payload = json.loads(body.decode("utf-8"))
         self.requests.append(payload)
+        label = str(getattr(self.server, "server_label", self.server_label))
         response = {
-            "id": f"chatcmpl-{len(self.requests)}",
+            "id": f"chatcmpl-{label}-{len(self.requests)}",
             "object": "chat.completion",
             "choices": [
                 {
@@ -143,6 +146,7 @@ def test_gateway_forwards_canonical_payload_caches_and_traces(tmp_path: Path) ->
         assert agent_rows[0]["response_cache_hit"] is False
         assert agent_rows[1]["response_cache_hit"] is True
         assert request_rows[1]["gpu_call_required"] is False
+        assert request_rows[0]["upstream_id"] == "unit-worker"
         assert request_rows[0]["payload_metadata"]["stored_prompt_text"] is False
         assert "messages" not in json.dumps(request_rows[0]["payload_metadata"]).lower()
     finally:
@@ -150,6 +154,108 @@ def test_gateway_forwards_canonical_payload_caches_and_traces(tmp_path: Path) ->
         gateway.server_close()
         upstream.shutdown()
         upstream.server_close()
+
+
+def test_gateway_round_robin_routes_cache_misses_across_upstreams(tmp_path: Path) -> None:
+    upstream_a, upstream_thread_a = start_fake_upstream("a")
+    upstream_b, upstream_thread_b = start_fake_upstream("b")
+    config = GatewayConfig(
+        upstream_base_url="http://unused.invalid/v1",
+        trace_dir=tmp_path,
+        engine="openai-compatible",
+        affinity_policy="round-robin",
+        enable_response_cache=False,
+        upstreams=(
+            GatewayUpstream(
+                upstream_id="worker-a",
+                base_url=f"http://127.0.0.1:{upstream_a.server_port}/v1",
+                worker_id="worker-a",
+            ),
+            GatewayUpstream(
+                upstream_id="worker-b",
+                base_url=f"http://127.0.0.1:{upstream_b.server_port}/v1",
+                worker_id="worker-b",
+            ),
+        ),
+    )
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), build_gateway_handler(config_state(config)))
+    gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+    gateway_thread.start()
+    try:
+        for index in range(4):
+            post_json(
+                gateway.server_port,
+                build_session_payload(session_id=f"sess-{index}", step_id=f"step-{index}"),
+            )
+
+        request_rows = read_jsonl(tmp_path / "request_dump.jsonl")
+        assert [row["upstream_id"] for row in request_rows] == [
+            "worker-a",
+            "worker-b",
+            "worker-a",
+            "worker-b",
+        ]
+        assert all(row["affinity_policy"] == "round-robin" for row in request_rows)
+        assert all(row["upstream_count"] == 2 for row in request_rows)
+    finally:
+        gateway.shutdown()
+        gateway.server_close()
+        upstream_a.shutdown()
+        upstream_a.server_close()
+        upstream_b.shutdown()
+        upstream_b.server_close()
+        upstream_thread_a.join(timeout=5)
+        upstream_thread_b.join(timeout=5)
+
+
+def test_gateway_session_affinity_keeps_session_on_one_upstream(tmp_path: Path) -> None:
+    upstream_a, upstream_thread_a = start_fake_upstream("a")
+    upstream_b, upstream_thread_b = start_fake_upstream("b")
+    config = GatewayConfig(
+        upstream_base_url="http://unused.invalid/v1",
+        trace_dir=tmp_path,
+        engine="openai-compatible",
+        affinity_policy="session-affinity",
+        enable_response_cache=False,
+        upstreams=(
+            GatewayUpstream(
+                upstream_id="worker-a",
+                base_url=f"http://127.0.0.1:{upstream_a.server_port}/v1",
+                worker_id="worker-a",
+            ),
+            GatewayUpstream(
+                upstream_id="worker-b",
+                base_url=f"http://127.0.0.1:{upstream_b.server_port}/v1",
+                worker_id="worker-b",
+            ),
+        ),
+    )
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), build_gateway_handler(config_state(config)))
+    gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+    gateway_thread.start()
+    try:
+        for session_id in ["sess-a", "sess-b", "sess-b", "sess-a", "sess-a", "sess-b"]:
+            post_json(
+                gateway.server_port,
+                build_session_payload(session_id=session_id, step_id=f"{session_id}-turn"),
+            )
+
+        request_rows = read_jsonl(tmp_path / "request_dump.jsonl")
+        assignments: dict[str, set[str]] = {}
+        for row in request_rows:
+            assignments.setdefault(str(row["session_id"]), set()).add(str(row["upstream_id"]))
+        assert all(len(upstreams) == 1 for upstreams in assignments.values())
+        assert [row["session_turn_index"] for row in request_rows] == [1, 1, 2, 2, 3, 3]
+        assert all(row["affinity_policy"] == "session-affinity" for row in request_rows)
+    finally:
+        gateway.shutdown()
+        gateway.server_close()
+        upstream_a.shutdown()
+        upstream_a.server_close()
+        upstream_b.shutdown()
+        upstream_b.server_close()
+        upstream_thread_a.join(timeout=5)
+        upstream_thread_b.join(timeout=5)
 
 
 def test_gateway_does_not_cache_nondeterministic_temperature(tmp_path: Path) -> None:
@@ -187,6 +293,32 @@ def config_state(config: GatewayConfig) -> Any:
     from tcs.agent_gateway import GatewayState
 
     return GatewayState(config=config)
+
+
+def start_fake_upstream(label: str) -> tuple[ThreadingHTTPServer, threading.Thread]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeOpenAIHandler)
+    server.server_label = label  # type: ignore[attr-defined]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
+def build_session_payload(*, session_id: str, step_id: str) -> dict[str, Any]:
+    return {
+        "model": "unit-model",
+        "temperature": 0,
+        "messages": [
+            {"role": "system", "content": "stable"},
+            {"role": "user", "content": f"say ok for {session_id}"},
+        ],
+        "metadata": {
+            "gpualpha": {
+                "session_id": session_id,
+                "session_affinity_key": session_id,
+                "step_id": step_id,
+            }
+        },
+    }
 
 
 def post_json(port: int, payload: dict[str, Any]) -> dict[str, Any]:

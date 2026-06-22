@@ -161,6 +161,9 @@ dynamic turns, maps `developer` messages to `system` by default for broad local
 engine compatibility, deduplicates deterministic repeated calls when
 `temperature` is `0`, and writes sanitized `agent_trace.jsonl` plus
 `request_dump.jsonl` packet files under `runs/agent_gpu_gateway_<timestamp>/`.
+For local routing experiments, pass multiple upstreams with `--upstream
+worker-a=http://127.0.0.1:8000/v1 --upstream worker-b=http://127.0.0.1:8001/v1`
+and set `--affinity-policy round-robin` or `--affinity-policy session-affinity`.
 
 Agents can opt into safe context compaction by adding request metadata:
 
@@ -193,6 +196,22 @@ For vLLM, pass the upstream and model explicitly:
 ```powershell
 .venv\Scripts\python.exe scripts\run_agent_gateway_smoke.py --upstream-base-url http://127.0.0.1:8000/v1 --engine vllm --model Qwen/Qwen2.5-1.5B-Instruct
 ```
+
+To compare two-upstream routing labels locally, run:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_gateway_routing_probe.py
+```
+
+By default this uses the local Ollama OpenAI-compatible endpoint twice, with
+two distinct worker labels. To point at two real local servers:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_gateway_routing_probe.py --upstream-a-base-url http://127.0.0.1:8000/v1 --upstream-b-base-url http://127.0.0.1:8001/v1 --engine vllm --model Qwen/Qwen2.5-1.5B-Instruct
+```
+
+The probe writes separate packets for `round-robin` and `session-affinity`,
+then records per-session worker switches in `routing_probe_summary.json`.
 
 To run a true cloud vLLM packet without installing WSL, use:
 
