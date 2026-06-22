@@ -288,6 +288,8 @@ Observed on Modal L4 with two vLLM workers, Qwen2.5-1.5B-Instruct, 5 sessions,
 switches versus round-robin (`20 -> 5`), improved p50 TTFT (`43.0 ms -> 37.2 ms`)
 and p50 latency (`507.3 ms -> 415.8 ms`), while still releasing every session
 once after expiry instead of sticking forever like static affinity.
+Packets with safe lease counters or worker-switch evidence now produce the
+`agent_locality_lease_routing` advisor recommendation.
 
 To test using tool-wait time to prewarm a stable prefix before the next real
 agent call:

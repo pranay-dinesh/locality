@@ -94,6 +94,19 @@ _METRIC_KEYS = [
     "context_compaction_ratio",
     "context_compaction_signal",
     "session_affinity_value",
+    "agent_locality_lease_observation_count",
+    "agent_locality_lease_active_count",
+    "agent_locality_lease_new_count",
+    "agent_locality_lease_reused_count",
+    "agent_locality_lease_expired_count",
+    "agent_locality_lease_active_ratio",
+    "agent_locality_lease_reuse_ratio",
+    "agent_locality_lease_score_mean",
+    "agent_locality_lease_ms_median",
+    "agent_locality_session_worker_switch_count",
+    "agent_locality_avg_workers_per_session",
+    "agent_locality_worker_count",
+    "agent_locality_candidate_signal",
     "task_p95_ms",
     "task_p99_ms",
     "joules_per_task",
@@ -390,6 +403,74 @@ _AGENT_TRACE_FIELD_ALIASES: dict[str, tuple[str, ...]] = {
         "competing_long_prefill_count",
         "agent_competing_long_prefill_count",
         "attributes.agent.competing_long_prefill_count",
+    ),
+    "routing_policy": (
+        "routing_policy",
+        "affinity_policy",
+        "agent_routing_policy",
+        "agent_affinity_policy",
+        "attributes.agent.routing_policy",
+        "attributes.agent.affinity_policy",
+    ),
+    "upstream_id": (
+        "upstream_id",
+        "selected_upstream_id",
+        "agent_upstream_id",
+        "attributes.agent.upstream_id",
+    ),
+    "observed_worker_id": (
+        "observed_worker_id",
+        "worker_id",
+        "agent_observed_worker_id",
+        "attributes.agent.observed_worker_id",
+    ),
+    "agent_locality_lease_active": (
+        "agent_locality_lease_active",
+        "attributes.agent.locality_lease.active",
+    ),
+    "agent_locality_lease_reused": (
+        "agent_locality_lease_reused",
+        "attributes.agent.locality_lease.reused",
+    ),
+    "agent_locality_lease_new": (
+        "agent_locality_lease_new",
+        "attributes.agent.locality_lease.new",
+    ),
+    "agent_locality_lease_expired": (
+        "agent_locality_lease_expired",
+        "attributes.agent.locality_lease.expired",
+    ),
+    "agent_locality_lease_ms": (
+        "agent_locality_lease_ms",
+        "affinity_lease_ms",
+        "attributes.agent.locality_lease.ms",
+    ),
+    "agent_locality_lease_expires_at_ms": (
+        "agent_locality_lease_expires_at_ms",
+        "attributes.agent.locality_lease.expires_at_ms",
+    ),
+    "agent_locality_lease_score": (
+        "agent_locality_lease_score",
+        "attributes.agent.locality_lease.score",
+    ),
+    "agent_locality_lease_reason": (
+        "agent_locality_lease_reason",
+        "attributes.agent.locality_lease.reason",
+    ),
+    "agent_locality_routing_time_ms": (
+        "agent_locality_routing_time_ms",
+        "routing_time_ms",
+        "attributes.agent.locality_routing_time_ms",
+    ),
+    "agent_locality_tool_wait_expected_ms": (
+        "agent_locality_tool_wait_expected_ms",
+        "tool_wait_expected_ms",
+        "attributes.agent.locality_tool_wait_expected_ms",
+    ),
+    "agent_locality_context_compaction_saved_tokens": (
+        "agent_locality_context_compaction_saved_tokens",
+        "context_compaction_saved_tokens_estimated",
+        "attributes.agent.locality_context_compaction_saved_tokens",
     ),
     "response_cache_policy": (
         "response_cache_policy",
@@ -3353,6 +3434,82 @@ def _agent_trace_candidates_from_events(
             ],
             "unknown",
         )
+        routing_policy = _most_common_string(
+            [
+                item["routing_policy"]
+                for item in group
+                if item["routing_policy"] != "unknown"
+            ],
+            "unknown",
+        )
+        session_worker_observations = [
+            observation
+            for item in group
+            for observation in item["session_worker_observations"]
+        ]
+        agent_locality_session_worker_switch_count = float(
+            _agent_session_worker_switch_count(session_worker_observations)
+        )
+        agent_locality_avg_workers_per_session = _agent_avg_workers_per_session(
+            session_worker_observations
+        )
+        agent_locality_worker_count = float(
+            len(
+                {
+                    str(observation["worker_id"])
+                    for observation in session_worker_observations
+                    if observation.get("worker_id")
+                }
+            )
+        )
+        agent_locality_lease_observation_count = sum(
+            float(item["agent_locality_lease_observation_count"]) for item in group
+        )
+        agent_locality_lease_active_count = sum(
+            float(item["agent_locality_lease_active_count"]) for item in group
+        )
+        agent_locality_lease_new_count = sum(
+            float(item["agent_locality_lease_new_count"]) for item in group
+        )
+        agent_locality_lease_reused_count = sum(
+            float(item["agent_locality_lease_reused_count"]) for item in group
+        )
+        agent_locality_lease_expired_count = sum(
+            float(item["agent_locality_lease_expired_count"]) for item in group
+        )
+        agent_locality_lease_scores = [
+            float(score)
+            for item in group
+            for score in item["agent_locality_lease_scores"]
+        ]
+        agent_locality_lease_ms_values = [
+            float(value)
+            for item in group
+            for value in item["agent_locality_lease_ms_values"]
+        ]
+        agent_locality_lease_reasons = [
+            str(reason)
+            for item in group
+            for reason in item["agent_locality_lease_reasons"]
+        ]
+        agent_locality_lease_score_mean = (
+            sum(agent_locality_lease_scores) / len(agent_locality_lease_scores)
+            if agent_locality_lease_scores
+            else None
+        )
+        agent_locality_lease_ms_median = (
+            float(median(agent_locality_lease_ms_values))
+            if agent_locality_lease_ms_values
+            else None
+        )
+        agent_locality_lease_active_ratio = _ratio(
+            agent_locality_lease_active_count,
+            agent_locality_lease_observation_count,
+        )
+        agent_locality_lease_reuse_ratio = _ratio(
+            agent_locality_lease_reused_count,
+            agent_locality_lease_active_count,
+        )
         long_prefill_request_count = float(
             sum(1 for request_class in request_classes if request_class == "long-prefill")
         )
@@ -3458,6 +3615,23 @@ def _agent_trace_candidates_from_events(
                 cache_reuse_score,
                 multi_workflow_session_ratio,
             ]
+        )
+        agent_locality_value_signal = (
+            (session_affinity_value or 0.0) >= 0.35
+            or (repeated_prefix_ratio or 0.0) >= 0.25
+            or (cacheable_prefix_tokens_estimated or 0.0) >= 256.0
+            or context_compaction_saved_tokens_estimated >= 256.0
+        )
+        agent_locality_candidate_signal = (
+            1.0
+            if (
+                agent_locality_lease_active_count > 0.0
+                or (
+                    agent_locality_session_worker_switch_count > 0.0
+                    and agent_locality_value_signal
+                )
+            )
+            else 0.0
         )
         prefill_decode_ratio = (
             _divide(prefill_ms, decode_ms)
@@ -3568,6 +3742,25 @@ def _agent_trace_candidates_from_events(
             "context_compaction_ratio": context_compaction_ratio,
             "context_compaction_signal": context_compaction_signal,
             "session_affinity_value": session_affinity_value,
+            "agent_locality_lease_observation_count": (
+                agent_locality_lease_observation_count
+            ),
+            "agent_locality_lease_active_count": agent_locality_lease_active_count,
+            "agent_locality_lease_new_count": agent_locality_lease_new_count,
+            "agent_locality_lease_reused_count": agent_locality_lease_reused_count,
+            "agent_locality_lease_expired_count": agent_locality_lease_expired_count,
+            "agent_locality_lease_active_ratio": agent_locality_lease_active_ratio,
+            "agent_locality_lease_reuse_ratio": agent_locality_lease_reuse_ratio,
+            "agent_locality_lease_score_mean": agent_locality_lease_score_mean,
+            "agent_locality_lease_ms_median": agent_locality_lease_ms_median,
+            "agent_locality_session_worker_switch_count": (
+                agent_locality_session_worker_switch_count
+            ),
+            "agent_locality_avg_workers_per_session": (
+                agent_locality_avg_workers_per_session
+            ),
+            "agent_locality_worker_count": agent_locality_worker_count,
+            "agent_locality_candidate_signal": agent_locality_candidate_signal,
             "task_p95_ms": task_p95_ms,
             "task_p99_ms": task_p99_ms,
             "p95_latency_ms": task_p95_ms,
@@ -3608,6 +3801,10 @@ def _agent_trace_candidates_from_events(
                     "scheduler_probe": scheduler_probe,
                     "scheduler_variant": scheduler_variant,
                     "dispatch_policy": dispatch_policy,
+                    "routing_policy": routing_policy,
+                    "agent_locality_lease_reason_counts": _count_strings(
+                        agent_locality_lease_reasons
+                    ),
                     "response_cache_policy": response_cache_policy,
                     "response_cache_observation_count": response_cache_observation_count,
                     "response_cache_hit_count": response_cache_hit_count,
@@ -3772,6 +3969,7 @@ def _normalize_agent_trace_span(
         "workflow_id": workflow_id,
         "session_id": session_id,
         "step_id": step_id,
+        "source_index": index,
         "parent_step_id": _first_flat_string(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["parent_step_id"]),
@@ -3858,6 +4056,66 @@ def _normalize_agent_trace_span(
             list(_AGENT_TRACE_FIELD_ALIASES["competing_long_prefill_count"]),
         )
         or 0.0,
+        "routing_policy": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["routing_policy"]),
+        ),
+        "upstream_id": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["upstream_id"]),
+        ),
+        "observed_worker_id": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["observed_worker_id"]),
+        ),
+        "agent_locality_lease_active": _first_flat_bool(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_active"]),
+        ),
+        "agent_locality_lease_reused": _first_flat_bool(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_reused"]),
+        ),
+        "agent_locality_lease_new": _first_flat_bool(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_new"]),
+        ),
+        "agent_locality_lease_expired": _first_flat_bool(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_expired"]),
+        ),
+        "agent_locality_lease_ms": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_ms"]),
+        ),
+        "agent_locality_lease_expires_at_ms": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_expires_at_ms"]),
+        ),
+        "agent_locality_lease_score": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_score"]),
+        ),
+        "agent_locality_lease_reason": _first_flat_string(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_lease_reason"]),
+        ),
+        "agent_locality_routing_time_ms": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_routing_time_ms"]),
+        ),
+        "agent_locality_tool_wait_expected_ms": _first_flat_metric(
+            flat,
+            list(_AGENT_TRACE_FIELD_ALIASES["agent_locality_tool_wait_expected_ms"]),
+        ),
+        "agent_locality_context_compaction_saved_tokens": _first_flat_metric(
+            flat,
+            list(
+                _AGENT_TRACE_FIELD_ALIASES[
+                    "agent_locality_context_compaction_saved_tokens"
+                ]
+            ),
+        ),
         "response_cache_policy": _first_flat_string(
             flat,
             list(_AGENT_TRACE_FIELD_ALIASES["response_cache_policy"]),
@@ -3986,6 +4244,53 @@ def _summarize_agent_workflow(
     competing_long_prefill_count = _max_optional_float(
         [span["competing_long_prefill_count"] for span in llm_spans]
     )
+    routing_policy = _most_common_string(
+        [span["routing_policy"] for span in llm_spans if span["routing_policy"]],
+        "unknown",
+    )
+    session_worker_observations = [
+        {
+            "session_id": span["session_id"],
+            "worker_id": span.get("observed_worker_id") or span.get("upstream_id"),
+            "start_s": span["start_s"],
+            "source_index": span["source_index"],
+            "step_id": span["step_id"],
+        }
+        for span in llm_spans
+        if span.get("observed_worker_id") or span.get("upstream_id")
+    ]
+    agent_locality_lease_observation_count = sum(
+        1.0
+        for span in llm_spans
+        if _agent_locality_lease_observed(span)
+    )
+    agent_locality_lease_active_count = sum(
+        1.0 for span in llm_spans if span.get("agent_locality_lease_active") is True
+    )
+    agent_locality_lease_new_count = sum(
+        1.0 for span in llm_spans if span.get("agent_locality_lease_new") is True
+    )
+    agent_locality_lease_reused_count = sum(
+        1.0 for span in llm_spans if span.get("agent_locality_lease_reused") is True
+    )
+    agent_locality_lease_expired_count = sum(
+        1.0 for span in llm_spans if span.get("agent_locality_lease_expired") is True
+    )
+    agent_locality_lease_scores = [
+        float(span["agent_locality_lease_score"])
+        for span in llm_spans
+        if span.get("agent_locality_lease_score") is not None
+    ]
+    agent_locality_lease_ms_values = [
+        float(span["agent_locality_lease_ms"])
+        for span in llm_spans
+        if span.get("agent_locality_lease_ms") is not None
+    ]
+    agent_locality_lease_reasons = [
+        str(span["agent_locality_lease_reason"])
+        for span in llm_spans
+        if span.get("agent_locality_lease_reason")
+    ]
     response_cache_policy = _most_common_string(
         [
             span["response_cache_policy"]
@@ -4098,6 +4403,18 @@ def _summarize_agent_workflow(
         "scheduled_delay_sec": scheduled_delay_sec,
         "actual_dispatch_offset_ms": actual_dispatch_offset_ms,
         "competing_long_prefill_count": competing_long_prefill_count,
+        "routing_policy": routing_policy,
+        "session_worker_observations": session_worker_observations,
+        "agent_locality_lease_observation_count": (
+            agent_locality_lease_observation_count
+        ),
+        "agent_locality_lease_active_count": agent_locality_lease_active_count,
+        "agent_locality_lease_new_count": agent_locality_lease_new_count,
+        "agent_locality_lease_reused_count": agent_locality_lease_reused_count,
+        "agent_locality_lease_expired_count": agent_locality_lease_expired_count,
+        "agent_locality_lease_scores": agent_locality_lease_scores,
+        "agent_locality_lease_ms_values": agent_locality_lease_ms_values,
+        "agent_locality_lease_reasons": agent_locality_lease_reasons,
         "response_cache_policy": response_cache_policy,
         "response_cache_keys": response_cache_keys,
         "response_cache_hit_count": response_cache_hit_count,
@@ -4237,6 +4554,72 @@ def _agent_multi_workflow_session_ratio(group: list[dict[str, Any]]) -> float | 
         if len(session_workflows.get(str(workflow["session_id"]), set())) > 1
     )
     return multi_workflow_count / len(group)
+
+
+def _agent_locality_lease_observed(span: dict[str, Any]) -> bool:
+    return any(
+        span.get(key) is not None
+        for key in (
+            "agent_locality_lease_active",
+            "agent_locality_lease_reused",
+            "agent_locality_lease_new",
+            "agent_locality_lease_expired",
+            "agent_locality_lease_ms",
+            "agent_locality_lease_expires_at_ms",
+            "agent_locality_lease_score",
+            "agent_locality_lease_reason",
+        )
+    )
+
+
+def _agent_session_worker_switch_count(observations: list[dict[str, Any]]) -> int:
+    previous_by_session: dict[str, str] = {}
+    switch_count = 0
+    for observation in sorted(observations, key=_agent_worker_observation_sort_key):
+        session_id = str(observation.get("session_id") or "unknown-session")
+        worker_id = str(observation.get("worker_id") or "")
+        if not worker_id:
+            continue
+        previous_worker = previous_by_session.get(session_id)
+        if previous_worker is not None and previous_worker != worker_id:
+            switch_count += 1
+        previous_by_session[session_id] = worker_id
+    return switch_count
+
+
+def _agent_avg_workers_per_session(observations: list[dict[str, Any]]) -> float | None:
+    workers_by_session: dict[str, set[str]] = {}
+    for observation in observations:
+        session_id = str(observation.get("session_id") or "unknown-session")
+        worker_id = str(observation.get("worker_id") or "")
+        if worker_id:
+            workers_by_session.setdefault(session_id, set()).add(worker_id)
+    if not workers_by_session:
+        return None
+    return sum(len(workers) for workers in workers_by_session.values()) / len(
+        workers_by_session
+    )
+
+
+def _agent_worker_observation_sort_key(
+    observation: dict[str, Any],
+) -> tuple[float, int, str]:
+    start_s = _float_value(observation.get("start_s"))
+    source_index = _float_value(observation.get("source_index"))
+    return (
+        start_s if start_s is not None else math.inf,
+        int(source_index or 0),
+        str(observation.get("step_id") or ""),
+    )
+
+
+def _count_strings(values: list[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for value in values:
+        if not value:
+            continue
+        counts[value] = counts.get(value, 0) + 1
+    return dict(sorted(counts.items()))
 
 
 def _repeated_value_count(values: list[str]) -> int:
@@ -8118,6 +8501,25 @@ def _agent_trace_recommendations(
         cache_layout_opportunity_ratio = metrics.get("cache_layout_opportunity_ratio")
         static_context_tokens_estimated = metrics.get("static_context_tokens_estimated")
         session_affinity_value = metrics.get("session_affinity_value")
+        agent_locality_candidate_signal = metrics.get("agent_locality_candidate_signal")
+        agent_locality_session_worker_switch_count = metrics.get(
+            "agent_locality_session_worker_switch_count"
+        )
+        agent_locality_lease_reused_count = metrics.get(
+            "agent_locality_lease_reused_count"
+        )
+        agent_locality_lease_expired_count = metrics.get(
+            "agent_locality_lease_expired_count"
+        )
+        agent_locality_lease_active_ratio = metrics.get(
+            "agent_locality_lease_active_ratio"
+        )
+        agent_locality_lease_reuse_ratio = metrics.get(
+            "agent_locality_lease_reuse_ratio"
+        )
+        agent_locality_lease_ms_median = metrics.get(
+            "agent_locality_lease_ms_median"
+        )
         tool_wait_ratio = metrics.get("tool_wait_ratio")
         prefill_decode_ratio = metrics.get("prefill_decode_ratio")
         fanout_sequential_signal = metrics.get("fanout_sequential_signal")
@@ -8231,6 +8633,50 @@ def _agent_trace_recommendations(
                         "Trace shows repeated prefix/cache keys across the workflow family. "
                         "Keep related agent steps near their KV cache before testing "
                         "cross-pool load balancing."
+                    ),
+                )
+            )
+
+        if (
+            agent_locality_candidate_signal is not None
+            and agent_locality_candidate_signal >= 1.0
+        ):
+            routing_policy = str(
+                candidate.config_metadata.get("routing_policy") or "unknown"
+            )
+            if routing_policy == "agent-locality-lease":
+                suggested_action = (
+                    f"Keep Agent Locality Leases in the routing comparison for "
+                    f"{candidate.workload_label}"
+                )
+            else:
+                suggested_action = (
+                    f"Benchmark bounded Agent Locality Leases for "
+                    f"{candidate.workload_label}"
+                )
+            recommendations.append(
+                AdvisorRecommendation(
+                    recommendation_type="agent_locality_lease_routing",
+                    target=candidate.candidate_id,
+                    suggested_action=suggested_action,
+                    expected_delta=(
+                        f"{_format_optional(agent_locality_session_worker_switch_count)} "
+                        "session worker switch(es), "
+                        f"{_format_optional(agent_locality_lease_reused_count)} lease "
+                        "reuse(s), "
+                        f"{_format_optional(agent_locality_lease_expired_count)} "
+                        "expiry event(s), active ratio "
+                        f"{_format_ratio(agent_locality_lease_active_ratio)}, reuse ratio "
+                        f"{_format_ratio(agent_locality_lease_reuse_ratio)}, median lease "
+                        f"{_format_optional(agent_locality_lease_ms_median)} ms"
+                    ),
+                    confidence=min(candidate.confidence, 0.81),
+                    rationale=(
+                        "The trace has safe worker-locality evidence for an agent "
+                        "workflow. A bounded lease can preserve hot prefix locality "
+                        "during high-value turns while releasing the session after "
+                        "expiry, so compare it against round-robin and static session "
+                        "affinity before making routing changes."
                     ),
                 )
             )
@@ -9425,6 +9871,19 @@ def _write_csv(out_dir: Path, candidates: list[AdvisorCandidate]) -> None:
         "context_compaction_ratio",
         "context_compaction_signal",
         "session_affinity_value",
+        "agent_locality_lease_observation_count",
+        "agent_locality_lease_active_count",
+        "agent_locality_lease_new_count",
+        "agent_locality_lease_reused_count",
+        "agent_locality_lease_expired_count",
+        "agent_locality_lease_active_ratio",
+        "agent_locality_lease_reuse_ratio",
+        "agent_locality_lease_score_mean",
+        "agent_locality_lease_ms_median",
+        "agent_locality_session_worker_switch_count",
+        "agent_locality_avg_workers_per_session",
+        "agent_locality_worker_count",
+        "agent_locality_candidate_signal",
         "task_p95_ms",
         "task_p99_ms",
         "serving_context_count",

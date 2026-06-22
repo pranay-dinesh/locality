@@ -56,6 +56,15 @@ worker labels, and fixed reason strings:
 Raw prompts, completions, tool outputs, secrets, logs, code, and customer data
 are not added to packet metadata.
 
+## Advisor Recommendation
+
+When an agent trace includes safe lease counters or worker-switch evidence for
+a locality-heavy workflow, the advisor can emit
+`agent_locality_lease_routing`. Treat it as a benchmarking recommendation: run
+bounded leases against `round-robin` and static `session-affinity`, then compare
+session switches, TTFT, lease reuse, and expiry behavior before changing
+routing defaults.
+
 ## Probe
 
 For fast gateway routing evidence, run:

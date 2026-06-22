@@ -1104,6 +1104,131 @@ def test_advisor_parses_openinference_nested_attributes(
     assert "attributes.gen_ai.request.model" in model_aliases
 
 
+def test_advisor_recommends_agent_locality_leases_from_routing_trace(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "agent_trace.jsonl"
+    events = [
+        {
+            "workflow_id": "wf-lease-1",
+            "session_id": "sess-lease",
+            "step_id": "turn-1",
+            "span_kind": "llm",
+            "workflow_family": "agent-locality-lease-probe",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:00Z",
+            "end_time": "2026-06-17T00:00:01Z",
+            "prompt_tokens": 1200,
+            "output_tokens": 64,
+            "prefix_hash": "stable-prefix-lease",
+            "cacheable_prefix_tokens_estimated": 1100,
+            "routing_policy": "agent-locality-lease",
+            "upstream_id": "worker-a",
+            "observed_worker_id": "worker-a",
+            "agent_locality_lease_active": True,
+            "agent_locality_lease_new": True,
+            "agent_locality_lease_reused": False,
+            "agent_locality_lease_expired": False,
+            "agent_locality_lease_ms": 300,
+            "agent_locality_lease_expires_at_ms": 300,
+            "agent_locality_lease_score": 1100,
+            "agent_locality_lease_reason": "stable_prefix_tokens",
+        },
+        {
+            "workflow_id": "wf-lease-1",
+            "session_id": "sess-lease",
+            "step_id": "turn-2",
+            "span_kind": "llm",
+            "workflow_family": "agent-locality-lease-probe",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:01Z",
+            "end_time": "2026-06-17T00:00:02Z",
+            "prompt_tokens": 1200,
+            "output_tokens": 64,
+            "prefix_hash": "stable-prefix-lease",
+            "cacheable_prefix_tokens_estimated": 1100,
+            "routing_policy": "agent-locality-lease",
+            "upstream_id": "worker-a",
+            "observed_worker_id": "worker-a",
+            "agent_locality_lease_active": True,
+            "agent_locality_lease_new": False,
+            "agent_locality_lease_reused": True,
+            "agent_locality_lease_expired": False,
+            "agent_locality_lease_ms": 300,
+            "agent_locality_lease_expires_at_ms": 300,
+            "agent_locality_lease_score": 1100,
+            "agent_locality_lease_reason": "stable_prefix_tokens",
+        },
+        {
+            "workflow_id": "wf-lease-2",
+            "session_id": "sess-lease",
+            "step_id": "turn-3",
+            "span_kind": "llm",
+            "workflow_family": "agent-locality-lease-probe",
+            "engine": "vllm",
+            "model": "unit-coder",
+            "gpu_pool": "pool-a",
+            "start_time": "2026-06-17T00:00:04Z",
+            "end_time": "2026-06-17T00:00:05Z",
+            "prompt_tokens": 1200,
+            "output_tokens": 64,
+            "prefix_hash": "stable-prefix-lease",
+            "cacheable_prefix_tokens_estimated": 1100,
+            "routing_policy": "agent-locality-lease",
+            "upstream_id": "worker-b",
+            "observed_worker_id": "worker-b",
+            "agent_locality_lease_active": True,
+            "agent_locality_lease_new": True,
+            "agent_locality_lease_reused": False,
+            "agent_locality_lease_expired": True,
+            "agent_locality_lease_ms": 300,
+            "agent_locality_lease_expires_at_ms": 4300,
+            "agent_locality_lease_score": 1100,
+            "agent_locality_lease_reason": "stable_prefix_tokens",
+        },
+    ]
+    source.write_text(
+        "\n".join(json.dumps(event) for event in events),
+        encoding="utf-8",
+    )
+
+    summary = run_advisor_report(AdvisorConfig(sources=[source], out_dir=tmp_path / "advisor"))
+
+    candidate = summary["candidates"][0]
+    assert candidate["metrics"]["agent_locality_lease_observation_count"] == 3.0
+    assert candidate["metrics"]["agent_locality_lease_active_count"] == 3.0
+    assert candidate["metrics"]["agent_locality_lease_new_count"] == 2.0
+    assert candidate["metrics"]["agent_locality_lease_reused_count"] == 1.0
+    assert candidate["metrics"]["agent_locality_lease_expired_count"] == 1.0
+    assert candidate["metrics"]["agent_locality_lease_active_ratio"] == 1.0
+    assert candidate["metrics"]["agent_locality_lease_reuse_ratio"] == 1 / 3
+    assert candidate["metrics"]["agent_locality_lease_ms_median"] == 300.0
+    assert candidate["metrics"]["agent_locality_session_worker_switch_count"] == 1.0
+    assert candidate["metrics"]["agent_locality_avg_workers_per_session"] == 2.0
+    assert candidate["metrics"]["agent_locality_candidate_signal"] == 1.0
+    assert candidate["config_metadata"]["routing_policy"] == "agent-locality-lease"
+    assert candidate["config_metadata"]["agent_locality_lease_reason_counts"] == {
+        "stable_prefix_tokens": 3
+    }
+
+    recommendation = next(
+        item
+        for item in summary["recommendations"]
+        if item["recommendation_type"] == "agent_locality_lease_routing"
+    )
+    assert "Agent Locality Leases" in recommendation["suggested_action"]
+    assert "session worker switch" in recommendation["expected_delta"]
+
+    csv_text = (tmp_path / "advisor" / "suitability_matrix.csv").read_text(encoding="utf-8")
+    assert "agent_locality_lease_reuse_ratio" in csv_text
+    markdown = (tmp_path / "advisor" / "advisor_summary.md").read_text(encoding="utf-8")
+    assert "agent_locality_lease_routing" in markdown
+
+
 def test_advisor_recommends_prompt_layout_canonicalization_for_cache_hostile_context(
     tmp_path: Path,
 ) -> None:
