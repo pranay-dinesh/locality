@@ -30,7 +30,7 @@ WHITE = "#ffffff"
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Render LinkedIn-ready PNG cards from a GPUalpha public demo packet.",
+        description="Render LinkedIn-ready PNG cards from a Locality public demo packet.",
     )
     parser.add_argument(
         "--packet-dir",
@@ -157,7 +157,7 @@ def _render_readiness_card(rows: list[dict[str, str]], path: Path) -> None:
         if index == 2:
             ax.plot([0.09, 0.91], [y + 0.015, y + 0.015], color=LINE, lw=1.0)
 
-    _footer(ax, "GPUalpha | read-only agent-aware GPU fleet advisor")
+    _footer(ax, "Locality | read-only agent-aware GPU fleet advisor")
     _save(fig, path)
 
 
@@ -171,7 +171,7 @@ def _render_diagnostics_card(rows: list[dict[str, str]], path: Path) -> None:
     _header(
         ax,
         "Trace import diagnostics",
-        "GPUalpha reports what it recognized, inferred, and still needs.",
+        "Locality reports what it recognized, inferred, and still needs.",
     )
     metrics = [
         ("events", row.get("event_count", "")),
@@ -187,7 +187,7 @@ def _render_diagnostics_card(rows: list[dict[str, str]], path: Path) -> None:
 
     sections = [
         ("Recognized examples", recognized, TEAL),
-        ("Inferred by GPUalpha", inferred, AMBER),
+        ("Inferred by Locality", inferred, AMBER),
         ("Missing recommended", missing, ROSE if missing_count else GREEN),
     ]
     x = 0.075
@@ -319,7 +319,7 @@ def _new_card() -> tuple[plt.Figure, plt.Axes]:
 
 
 def _header(ax: plt.Axes, title: str, subtitle: str) -> None:
-    ax.text(0.075, 0.925, "GPUalpha", ha="left", va="center", fontsize=15, color=TEAL)
+    ax.text(0.075, 0.925, "Locality", ha="left", va="center", fontsize=15, color=TEAL)
     ax.text(
         0.075,
         0.865,
@@ -406,7 +406,7 @@ def _save(fig: plt.Figure, path: Path) -> None:
 
 
 def _asset_index(assets: list[Path]) -> str:
-    lines = ["# GPUalpha Public Demo Visual Assets", ""]
+    lines = ["# Locality Public Demo Visual Assets", ""]
     for asset in assets:
         lines.append(f"![{asset.stem}]({asset.name})")
         lines.append("")

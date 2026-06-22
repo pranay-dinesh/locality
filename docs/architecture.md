@@ -1,6 +1,6 @@
-# GPUalpha Architecture
+# Locality Architecture
 
-GPUalpha is a local-first, OpenAI-compatible gateway plus an offline advisor for
+Locality is a local-first, OpenAI-compatible gateway plus an offline advisor for
 agent-aware LLM serving evidence. It is not an inference engine, Kubernetes
 stack, GPU cloud, or production autopilot.
 
@@ -48,7 +48,7 @@ control action.
 
 ## Current Policy Experiments
 
-GPUalpha currently carries small reproducible probes for:
+Locality currently carries small reproducible probes for:
 
 - prompt layout canonicalization,
 - session affinity,
@@ -65,7 +65,7 @@ Physical multi-GPU claims require distinct hardware evidence.
 
 ## Non-Goals
 
-GPUalpha should stay thin at this stage:
+Locality should stay thin at this stage:
 
 - no custom CUDA kernels,
 - no replacement scheduler inside vLLM/SGLang,

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from tcs.cli import app
+from locality.cli import app
 
 
 SCRIPT_PATH = Path(__file__).resolve().parents[1] / "scripts" / "run_stable44_chunked_matrix.py"
@@ -69,7 +69,7 @@ def test_stable44_runner_builds_compare_command_includes_all_legs(tmp_path) -> N
     command = runner.build_compare_command(options, list(runner.LEGS))
     command_text = runner.command_text(command)
 
-    assert command[:4] == [r".\.venv\Scripts\python.exe", "-m", "tcs.cli", "compare-runs"]
+    assert command[:4] == [r".\.venv\Scripts\python.exe", "-m", "locality.cli", "compare-runs"]
     for leg in runner.LEGS:
         assert f"{leg.label}=" in command_text
     assert "unit_exact44_comparison" in command_text

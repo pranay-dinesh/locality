@@ -5,8 +5,8 @@ import json
 import yaml
 from typer.testing import CliRunner
 
-from tcs.cli import app
-from tcs.workloads.external_serving_plan import (
+from locality.cli import app
+from locality.workloads.external_serving_plan import (
     ExternalServingPlanGeneratorConfig,
     generate_external_serving_plan_payload,
 )

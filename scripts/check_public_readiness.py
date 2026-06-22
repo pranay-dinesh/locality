@@ -57,7 +57,7 @@ REQUIRED_OPEN_SOURCE_FILES = (
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Check whether the GPUalpha public demo packet is ready to share.",
+        description="Check whether the Locality public demo packet is ready to share.",
     )
     parser.add_argument(
         "--packet-dir",
@@ -281,9 +281,9 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
     classifiers = project.get("classifiers") if isinstance(project.get("classifiers"), list) else []
     classifier_text = " ".join(str(item) for item in classifiers)
     if (
-        name != "gpualpha"
+        name != "locality"
         or "read-only advisor" not in description.lower()
-        or "gpualpha" not in scripts
+        or "locality" not in scripts
         or "MIT" not in license_text
         or "MIT License" not in classifier_text
     ):
@@ -291,12 +291,12 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
             "project_metadata_pivoted",
             "fail",
             f"name={name}, description={description}, license={license_text}",
-            "Keep package metadata aligned with the GPUalpha advisor pivot and license.",
+            "Keep package metadata aligned with the Locality advisor pivot and license.",
         )
     return _check(
         "project_metadata_pivoted",
         "pass",
-        "gpualpha / MIT",
+        "locality / MIT",
         "Project metadata matches the public product framing and license.",
     )
 
@@ -371,7 +371,7 @@ def _resolve_path(packet_dir: Path, raw: Any) -> Path | None:
 
 def _readiness_markdown(report: dict[str, Any]) -> str:
     lines = [
-        "# GPUalpha Public Readiness Check",
+        "# Locality Public Readiness Check",
         "",
         f"Status: `{report['status']}`",
         "",

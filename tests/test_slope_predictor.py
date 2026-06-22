@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tcs.models.slope_predictor import predict_temperature_from_samples
+from locality.models.slope_predictor import predict_temperature_from_samples
 
 
 def test_slope_predictor_projects_linear_temperature_rise() -> None:

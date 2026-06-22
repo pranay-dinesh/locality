@@ -6,12 +6,12 @@ import time
 import pytest
 import yaml
 
-from tcs.control.policy_base import JobDescriptor, SystemState
-from tcs.control.thermal_credit_policy import ThermalCreditPolicy
-from tcs.control.thermal_headroom_mpc_policy import ThermalHeadroomMpcPolicy
-from tcs.experiments.replay import build_policy, replay_control, state_at_event
-from tcs.telemetry.schema import GpuSample, WorkloadEvent
-from tcs.telemetry.storage import (
+from locality.control.policy_base import JobDescriptor, SystemState
+from locality.control.thermal_credit_policy import ThermalCreditPolicy
+from locality.control.thermal_headroom_mpc_policy import ThermalHeadroomMpcPolicy
+from locality.experiments.replay import build_policy, replay_control, state_at_event
+from locality.telemetry.schema import GpuSample, WorkloadEvent
+from locality.telemetry.storage import (
     connect,
     create_run,
     fetch_controller_decisions,

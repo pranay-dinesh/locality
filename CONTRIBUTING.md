@@ -1,6 +1,6 @@
-# Contributing To GPUalpha
+# Contributing To Locality
 
-Thanks for taking a look. GPUalpha is an early read-only advisor and benchmark
+Thanks for taking a look. Locality is an early read-only advisor and benchmark
 lab for agent-aware LLM serving policies. The most useful contributions improve
 trace ingestion, evidence quality, reproducible probes, and careful
 documentation.
@@ -45,7 +45,7 @@ Good first areas:
 - advisor metrics that are traceable to sanitized evidence,
 - documentation that helps operators reproduce or falsify a claim.
 
-Please keep GPUalpha local-first and read-only unless a change explicitly says
+Please keep Locality local-first and read-only unless a change explicitly says
 otherwise. Avoid adding Kubernetes control loops, cloud orchestration, custom
 CUDA kernels, or backend inference-engine behavior here.
 
@@ -58,7 +58,7 @@ latency fields, and telemetry summaries.
 
 ## Claim Boundaries
 
-It is fine to say GPUalpha parses traces, creates evidence packets, and suggests
+It is fine to say Locality parses traces, creates evidence packets, and suggests
 manual recommendations. Avoid claiming that it is a production autopilot, beats
 vLLM/SGLang/Dynamo, or proves production cost/latency wins without a
 reproducible benchmark packet.

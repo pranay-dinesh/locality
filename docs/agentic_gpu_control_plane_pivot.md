@@ -216,7 +216,7 @@ J/task, thermal-debt/task, cache artifact metadata, residency changes,
 evictions, restores, transfers, and restore/transfer latency can flow into
 suitability rows.
 
-GPUalpha does not import raw KV tensors. It imports cache/session events and
+Locality does not import raw KV tensors. It imports cache/session events and
 artifact metadata so the advisor can detect lost locality, eviction pressure,
 restore cost, and tool-wait parking opportunities without live actuation.
 
@@ -669,7 +669,7 @@ Do not build autopilot until advisor mode repeatedly shows:
 Create this doc and later update the README top section to say:
 
 ```text
-GPUalpha is becoming an agent-aware GPU fleet advisor. Its current thermal
+Locality is becoming an agent-aware GPU fleet advisor. Its current thermal
 scheduler research becomes the power/thermal prediction layer behind the advisor.
 ```
 
@@ -792,7 +792,7 @@ Do not apply them automatically until evidence exists.
 
 Possible project names:
 
-- GPUalpha,
+- Locality,
 - AgentGPU,
 - AgentFleet,
 - InferenceFleet,
@@ -803,7 +803,7 @@ Possible project names:
 Recommended short-term repo name:
 
 ```text
-GPUalpha
+Locality
 ```
 
 Do not rename the repo yet. Rename the product concept in docs first.
@@ -811,7 +811,7 @@ Do not rename the repo yet. Rename the product concept in docs first.
 Recommended one-liner:
 
 ```text
-GPUalpha is a read-only advisor for agentic LLM fleets. It ranks
+Locality is a read-only advisor for agentic LLM fleets. It ranks
 model-engine-GPU-pool settings using request traces, KV locality, serving
 metrics, and live GPU telemetry, then recommends better routing, batching,
 power caps, and placements before users trust autopilot.
@@ -825,7 +825,7 @@ Use this:
 Your agent does not use GPUs like a chatbot.
 
 Agents create repeated prefixes, tool waits, branching sessions, cache reuse,
-and prefill/decode bursts. GPUalpha observes those workflows plus GPU telemetry
+and prefill/decode bursts. Locality observes those workflows plus GPU telemetry
 and tells you where each workload should run, how it should be batched, and
 when power/thermal limits are silently hurting p95 and cost.
 ```
@@ -987,11 +987,11 @@ Do not scrap:
 Done:
 
 - Add `docs/agentic_gpu_control_plane_pivot.md`.
-- Update the README opening to describe GPUalpha as an agent-aware GPU fleet
+- Update the README opening to describe Locality as an agent-aware GPU fleet
   advisor, with thermal scheduling as the internal research layer.
 - Add `data/agent_trace_examples/` with synthetic agent traces, joined serving
   context, normalized request traces, and an OpenInference-shaped fixture.
-- Add an `agent_trace` source type to `tcs advisor report`.
+- Add an `agent_trace` source type to `locality advisor report`.
 - Add normalized `serving_request_trace` support for TTFT/TPOT/cache context.
 - Add workload-family summary metrics:
    - LLM calls per workflow,

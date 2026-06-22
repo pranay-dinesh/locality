@@ -6,7 +6,7 @@ server.
 
 The probe is read-only. It sends a tiny synthetic agent workflow to the serving
 endpoint, streams responses, measures request timing, and writes sanitized
-GPUalpha import artifacts. It does not store raw prompts, completions, tool
+Locality import artifacts. It does not store raw prompts, completions, tool
 outputs, customer data, secrets, routing decisions, Kubernetes state, or power
 control actions.
 
@@ -58,7 +58,7 @@ For a cache-sensitive long-prefix vLLM run:
 
 `--static-context-repetitions` appends repeated sanitized context blocks to every
 request. The prompt text is sent to the local server but is not stored in
-GPUalpha's output artifacts. Use it when validating prefix-cache or session
+Locality's output artifacts. Use it when validating prefix-cache or session
 locality recommendations; keep it at `0` for a light smoke packet.
 
 Use `--static-context-position stable-prefix` to place repeated static context
@@ -70,7 +70,7 @@ large shared instructions, policies, or retrieved context.
 
 The probe records only safe prompt-layout metadata in `agent_trace.jsonl`:
 `static_context_position`, `static_context_tokens_estimated`, and
-`cacheable_prefix_tokens_estimated`. GPUalpha uses those fields to emit
+`cacheable_prefix_tokens_estimated`. Locality uses those fields to emit
 `agent_prompt_layout_canonicalization` when a packet shows large repeated static
 context that could be moved into the cacheable prefix.
 
@@ -95,7 +95,7 @@ To test prefix prewarming during tool waits on one endpoint:
 
 Run the same command with `--variant baseline` from a fresh server/cache state.
 The prewarm variant sends a tiny sanitized prefix-only request during each
-simulated tool wait, then measures the next real post-tool call. GPUalpha uses
+simulated tool wait, then measures the next real post-tool call. Locality uses
 the resulting cache/session evidence to emit `agent_prefix_prewarm_candidate`
 when long stable context and tool waits exist but real calls are still cold.
 
@@ -110,7 +110,7 @@ The script sends long-context requests and then short post-tool requests while
 the long prefills are still in flight. Use `--dispatch-policy short-priority`
 to hold long prefills briefly and release short post-tool calls first. It writes
 `mixed_prefill_summary.json` with separate TTFT and latency percentiles for
-`long-prefill` and `short-followup` request classes. GPUalpha emits
+`long-prefill` and `short-followup` request classes. Locality emits
 `agent_short_priority_dispatch` when traces show short followups queued behind
 long-prefill work. It intentionally skips `cache_events.jsonl`: the
 OpenAI-compatible stream proves request timing and prompt shape, but not
@@ -138,7 +138,7 @@ To test independent post-tool branch batching:
 `fanout` releases independent LLM calls together after a simulated tool wait.
 Use `--fanout-width` to cap how many calls are released at once; `0` means all
 calls. The summary separates workflow wall time from per-request latency so the
-tradeoff is visible. GPUalpha emits `agent_parallel_fanout_batching` only when
+tradeoff is visible. Locality emits `agent_parallel_fanout_batching` only when
 the trace explicitly marks independent branches as sequential.
 
 To test response-cache deduplication for deterministic repeated subcalls:
@@ -152,7 +152,7 @@ The response-cache variant sends only the first occurrence of each identical
 sanitized prompt payload to the GPU and records later exact duplicates as
 application response-cache hits. It writes `response_cache_summary.json` and,
 when hits occur, `cache_events.jsonl` with safe `agent_response_cache_entry`
-metadata. GPUalpha emits `agent_response_cache_dedup` when a baseline trace
+metadata. Locality emits `agent_response_cache_dedup` when a baseline trace
 shows repeated response-cache keys with little or no hit rate.
 
 To test context compaction for carried agent history:
@@ -166,7 +166,7 @@ To test context compaction for carried agent history:
 LLM call. `compacted` replaces those blocks with bounded state metadata. The
 script writes `context_compaction_summary.json`, `agent_trace.jsonl`, and the
 engine request dump. It skips `cache_events.jsonl` because the observation is
-prompt-shape and token-count evidence, not a real KV-cache event. GPUalpha
+prompt-shape and token-count evidence, not a real KV-cache event. Locality
 emits `agent_context_compaction` when the full-history trace shows a large
 token-saving opportunity.
 
@@ -227,7 +227,7 @@ verified engine cache trace.
 At the end of a successful run, the script prints the exact command:
 
 ```powershell
-.venv\Scripts\tcs.exe advisor import-check --source runs\agent_packet_probe_<timestamp> --strict-readiness --out reports\agent_packet_probe_<timestamp>_import
+.venv\Scripts\locality.exe advisor import-check --source runs\agent_packet_probe_<timestamp> --strict-readiness --out reports\agent_packet_probe_<timestamp>_import
 ```
 
 Run that command from the repo root. Start with:

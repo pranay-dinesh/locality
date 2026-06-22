@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tcs.workloads.webgl_stress import WEBGL_STRESS_HTML, write_webgl_stress_html
+from locality.workloads.webgl_stress import WEBGL_STRESS_HTML, write_webgl_stress_html
 
 
 def test_write_webgl_stress_html(tmp_path) -> None:

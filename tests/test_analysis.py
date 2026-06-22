@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import json
 
-from tcs.analysis.report import analyze_run
-from tcs.collector import collect_to_sqlite
-from tcs.telemetry.mock_provider import MockTelemetryProvider
-from tcs.telemetry.schema import ControllerDecisionRecord, GpuSample, WorkloadEvent
-from tcs.telemetry.storage import (
+from locality.analysis.report import analyze_run
+from locality.collector import collect_to_sqlite
+from locality.telemetry.mock_provider import MockTelemetryProvider
+from locality.telemetry.schema import ControllerDecisionRecord, GpuSample, WorkloadEvent
+from locality.telemetry.storage import (
     connect,
     create_run,
     finalize_run,

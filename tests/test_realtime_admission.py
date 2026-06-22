@@ -4,11 +4,11 @@ import json
 import time
 from typing import Any
 
-from tcs.control.policy_base import ControlDecision, JobDescriptor, SystemState
-from tcs.control.reactive_threshold_policy import ReactiveThresholdConfig, ReactiveThresholdPolicy
-from tcs.control.realtime_admission import RealtimeAdmissionController
-from tcs.telemetry.schema import GpuSample
-from tcs.telemetry.storage import (
+from locality.control.policy_base import ControlDecision, JobDescriptor, SystemState
+from locality.control.reactive_threshold_policy import ReactiveThresholdConfig, ReactiveThresholdPolicy
+from locality.control.realtime_admission import RealtimeAdmissionController
+from locality.telemetry.schema import GpuSample
+from locality.telemetry.storage import (
     connect,
     create_run,
     fetch_controller_decisions,

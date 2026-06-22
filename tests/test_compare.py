@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tcs.analysis.compare import compare_summaries
+from locality.analysis.compare import compare_summaries
 
 
 def _summary(

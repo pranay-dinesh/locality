@@ -174,7 +174,7 @@ function Run-ExternalControlled {
     $startGateArgs = Get-StartGateArgs
     if ($Plan) {
         $pythonArgs = @(
-            "-m", "tcs.cli", "experiment", "controlled-external-plan",
+            "-m", "locality.cli", "experiment", "controlled-external-plan",
             "--plan", $Plan,
             "--policy", $Policy,
             "--policy-config", $PolicyConfig,
@@ -192,7 +192,7 @@ function Run-ExternalControlled {
     } else {
         $jobCommand = "$Python .\scripts\external_cuda_job.py --mode $Mode --duration-sec $JobDurationSec --matrix-size $MatrixSize --precision $Precision"
         $pythonArgs = @(
-            "-m", "tcs.cli", "experiment", "controlled-external",
+            "-m", "locality.cli", "experiment", "controlled-external",
             "--command", $jobCommand,
             "--policy", $Policy,
             "--policy-config", $PolicyConfig,
@@ -265,7 +265,7 @@ for ($i = 1; $i -le $Repeats; $i++) {
     }
 }
 
-$compareArgs = @("-m", "tcs.cli", "compare-runs") + $summaryArgs + @(
+$compareArgs = @("-m", "locality.cli", "compare-runs") + $summaryArgs + @(
     "--reference-label", $ReferenceLabel,
     "--out", "reports/${Prefix}_compare"
 )

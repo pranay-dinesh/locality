@@ -27,7 +27,7 @@ SUPPORTED_SCENARIOS = ("smoke", "coding-agent")
 SUPPORTED_STATIC_CONTEXT_POSITIONS = ("stable-prefix", "dynamic-before-static")
 
 SYSTEM_CONTEXT = (
-    "You are running a local GPUalpha packet probe. Keep answers short, generic, "
+    "You are running a local Locality packet probe. Keep answers short, generic, "
     "and free of secrets or customer data."
 )
 DEVELOPER_CONTEXT = (
@@ -442,7 +442,7 @@ def stream_chat_completion(
     headers = {
         "Accept": "text/event-stream",
         "Content-Type": "application/json",
-        "User-Agent": "gpualpha-agent-packet-probe/1",
+        "User-Agent": "locality-agent-packet-probe/1",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -742,7 +742,7 @@ def validation_command(out_dir: Path) -> str:
     packet_name = out_dir.name
     report_dir = Path("reports") / f"{packet_name}_import"
     return (
-        ".venv\\Scripts\\tcs.exe advisor import-check "
+        ".venv\\Scripts\\locality.exe advisor import-check "
         f"--source {powershell_quote(out_dir)} "
         "--strict-readiness "
         f"--out {powershell_quote(report_dir)}"
@@ -1022,7 +1022,7 @@ def run_probe(args: argparse.Namespace) -> Path:
 
     write_jsonl(out_dir / "agent_trace.jsonl", agent_rows)
     metadata = {
-        "schema": "gpualpha-agent-packet-probe-v1",
+        "schema": "locality-agent-packet-probe-v1",
         "engine": engine,
         "base_url": base_url,
         "model": model,

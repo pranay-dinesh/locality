@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from tcs.analysis.metrics import (
+from locality.analysis.metrics import (
     recent_temperature_change_c,
     recent_thermal_debt_c_s,
     thermal_debt_c_s,

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tcs.telemetry.mock_provider import MockTelemetryProvider
+from locality.telemetry.mock_provider import MockTelemetryProvider
 
 
 def test_mock_provider_produces_valid_gpu_sample() -> None:

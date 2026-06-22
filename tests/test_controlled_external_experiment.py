@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-import tcs.experiments.controlled_external_experiment as controlled_external
-from tcs.experiments.controlled_external_experiment import (
+import locality.experiments.controlled_external_experiment as controlled_external
+from locality.experiments.controlled_external_experiment import (
     ControlledExternalExperimentConfig,
     ControlledExternalServingExperimentConfig,
     ExperimentSafetyAbort,
@@ -21,8 +21,8 @@ from tcs.experiments.controlled_external_experiment import (
     run_controlled_external_experiment,
     run_controlled_external_serving_experiment,
 )
-from tcs.telemetry.schema import GpuSample
-from tcs.telemetry.storage import (
+from locality.telemetry.schema import GpuSample
+from locality.telemetry.storage import (
     connect,
     create_run,
     fetch_controller_decisions,
@@ -31,7 +31,7 @@ from tcs.telemetry.storage import (
     get_run,
     initialize_schema,
 )
-from tcs.workloads.external_serving import (
+from locality.workloads.external_serving import (
     ExternalServingConfig,
     ExternalServingPhaseSpec,
     ExternalServingRequestSpec,
@@ -788,7 +788,7 @@ def test_controlled_external_serving_safety_abort_writes_partial_report(
     out_dir = tmp_path / "serving_safety_abort_report"
     provider = SequenceTelemetryProvider([63.0])
     monkeypatch.setattr(
-        "tcs.experiments.controlled_external_experiment.select_provider",
+        "locality.experiments.controlled_external_experiment.select_provider",
         lambda _name: SimpleNamespace(provider=provider, notice=None),
     )
 

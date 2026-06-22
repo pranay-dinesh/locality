@@ -1,5 +1,5 @@
 {
-  "project": "gpualpha-design-partner-import",
+  "project": "locality-design-partner-import",
   "redaction_status": "sanitized-no-prompts-no-completions-no-secrets",
   "source_directory_layout": {
     "agent_trace": "agent_trace.jsonl",

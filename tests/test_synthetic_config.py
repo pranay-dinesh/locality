@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from tcs.config import SyntheticExperimentConfig
-from tcs.experiments.synthetic_experiment import _workload_config
-from tcs.workloads.synthetic_torch import (
+from locality.config import SyntheticExperimentConfig
+from locality.experiments.synthetic_experiment import _workload_config
+from locality.workloads.synthetic_torch import (
     SyntheticWorkloadConfig,
     _mixed_phase_plan,
     _stochastic_phase_plan,

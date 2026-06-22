@@ -3,9 +3,9 @@ from __future__ import annotations
 import json
 import sys
 
-from tcs.control.policy_base import ControlDecision
-from tcs.telemetry.storage import connect, create_run, fetch_workload_events, initialize_schema
-from tcs.workloads.external import ExternalJobSpec, ExternalWorkloadConfig, run_external_workload
+from locality.control.policy_base import ControlDecision
+from locality.telemetry.storage import connect, create_run, fetch_workload_events, initialize_schema
+from locality.workloads.external import ExternalJobSpec, ExternalWorkloadConfig, run_external_workload
 
 
 class DummyAdmissionController:

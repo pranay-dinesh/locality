@@ -1,8 +1,8 @@
-# GPUalpha Project Brief
+# Locality Project Brief
 
 ## What It Is
 
-GPUalpha is an early read-only advisor for agentic LLM fleets.
+Locality is an early read-only advisor for agentic LLM fleets.
 
 It ingests agent workflow traces, serving metrics, cache/locality signals, and
 GPU telemetry, then produces a suitability matrix for model-engine-GPU-pool
@@ -67,7 +67,7 @@ sanitized bring-your-own-trace import path.
 The bring-your-own-trace check is:
 
 ```powershell
-tcs advisor import-check --source <sanitized_source_dir>
+locality advisor import-check --source <sanitized_source_dir>
 ```
 
 The joined demo shows two workflow families:
@@ -83,7 +83,7 @@ throttle counts.
 
 ## Current Recommendation Classes
 
-GPUalpha can currently emit read-only recommendations such as:
+Locality can currently emit read-only recommendations such as:
 
 - preserve session affinity when repeated-prefix/cache evidence is high,
 - audit prefix/KV cache retention before changing routing,
@@ -118,7 +118,7 @@ accept more agent work.
 
 Safe to claim:
 
-- GPUalpha is an early read-only advisor prototype.
+- Locality is an early read-only advisor prototype.
 - It can ingest agent traces and serving artifacts into a joined suitability
   matrix.
 - It can produce workflow-aware recommendations from observed evidence.

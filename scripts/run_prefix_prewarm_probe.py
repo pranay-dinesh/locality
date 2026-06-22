@@ -473,7 +473,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         engine=args.engine,
         request_rows=request_rows,
         metadata={
-            "schema": "gpualpha-prefix-prewarm-probe-v1",
+            "schema": "locality-prefix-prewarm-probe-v1",
             "variant": args.variant,
             "engine": args.engine,
             "base_url": args.base_url,
@@ -504,7 +504,7 @@ def run_probe(args: argparse.Namespace) -> Path:
     print(f"Wrote summary: {out_dir / 'prefix_prewarm_summary.json'}")
     print("Validate with:")
     print(
-        ".venv\\Scripts\\tcs.exe advisor import-check "
+        ".venv\\Scripts\\locality.exe advisor import-check "
         f"--source {out_dir} --strict-readiness --out reports/{packet_name}_import"
     )
     return out_dir

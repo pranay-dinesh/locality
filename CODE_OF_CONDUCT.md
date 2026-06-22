@@ -1,6 +1,6 @@
 # Code Of Conduct
 
-GPUalpha aims to be a useful technical project for people working on LLM
+Locality aims to be a useful technical project for people working on LLM
 serving, agent systems, and GPU infrastructure.
 
 Be respectful, concrete, and evidence-minded. Good disagreement is welcome:

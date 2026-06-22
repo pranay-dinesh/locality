@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from tcs.telemetry.storage import (
+from locality.telemetry.storage import (
     connect,
     create_run,
     fetch_workload_events,
     finalize_run,
     initialize_schema,
 )
-from tcs.workloads.synthetic_torch import SyntheticWorkloadConfig, run_synthetic_workload
+from locality.workloads.synthetic_torch import SyntheticWorkloadConfig, run_synthetic_workload
 
 
 def test_synthetic_idle_logs_events_without_torch(tmp_path) -> None:

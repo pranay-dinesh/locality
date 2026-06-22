@@ -6,7 +6,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from tcs.advisor import (
+from locality.advisor import (
     _sample_in_window,
     _select_available_serving_robustness,
     _select_supported_serving_robustness,
@@ -22,8 +22,8 @@ from tcs.advisor import (
     run_advisor_serving_study,
     run_advisor_study_brief,
 )
-from tcs.cli import app
-from tcs.config import (
+from locality.cli import app
+from locality.config import (
     AdvisorClaimReportConfig,
     AdvisorConfig,
     AdvisorDossierConfig,
@@ -41,8 +41,8 @@ from tcs.config import (
     LlmServingThermalConfig,
     LlmServingTokenMixConfig,
 )
-from tcs.telemetry.schema import GpuSample
-from tcs.telemetry.storage import (
+from locality.telemetry.schema import GpuSample
+from locality.telemetry.storage import (
     connect,
     create_run,
     initialize_schema,
@@ -3270,7 +3270,7 @@ def test_advisor_bundle_cli_writes_evidence_bundle(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Evidence Bundle" in result.output
+    assert "Locality Evidence Bundle" in result.output
     bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
     assert bundle["title"] == "CLI Bundle"
     assert bundle["advisor"]["candidate_count"] == 1
@@ -3369,7 +3369,7 @@ def test_advisor_import_check_cli_writes_design_partner_bundle(tmp_path: Path) -
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Design-Partner Import" in result.output
+    assert "Locality Design-Partner Import" in result.output
     assert "Check" in result.output
     assert "Agent trace rows" in result.output
     assert "Cache event rows" in result.output
@@ -3381,7 +3381,7 @@ def test_advisor_import_check_cli_writes_design_partner_bundle(tmp_path: Path) -
     assert "serving_context_rows_present" in result.output
     assert "gpu_telemetry_evidence_present" in result.output
     bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
-    assert bundle["title"] == "GPUalpha Design-Partner Import Evidence"
+    assert bundle["title"] == "Locality Design-Partner Import Evidence"
     assert bundle["advisor"]["source_type_counts"]["agent_trace"] == 1
     assert bundle["advisor"]["source_type_counts"]["cache_events"] == 1
     assert bundle["advisor"]["source_type_counts"]["serving_request_trace"] == 1
@@ -3662,7 +3662,7 @@ def test_advisor_local_bundle_cli_writes_local_evidence(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Local Evidence Bundle" in result.output
+    assert "Locality Local Evidence Bundle" in result.output
     bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
     assert bundle["title"] == "Local CLI Bundle"
     assert bundle["local_context"]["provider_used"] == "mock"
@@ -3783,7 +3783,7 @@ def test_advisor_matrix_bundle_cli_runs_tiny_config(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Matrix Evidence Bundle" in result.output
+    assert "Locality Matrix Evidence Bundle" in result.output
     bundle = json.loads((out_dir / "evidence_bundle.json").read_text(encoding="utf-8"))
     assert bundle["title"] == "Matrix CLI Bundle"
     assert bundle["matrix_context"]["run_count"] == 2
@@ -4160,7 +4160,7 @@ def test_advisor_serving_study_cli_writes_packet(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Serving Study" in result.output
+    assert "Locality Serving Study" in result.output
     summary = json.loads((out_dir / "serving_study_summary.json").read_text(encoding="utf-8"))
     assert summary["title"] == "CLI Serving Study"
     assert summary["comparison_count"] == 2
@@ -4342,7 +4342,7 @@ def test_advisor_brief_cli_writes_summary(tmp_path: Path) -> None:
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Study Brief" in result.output
+    assert "Locality Study Brief" in result.output
     brief = json.loads((out_dir / "study_brief.json").read_text(encoding="utf-8"))
     assert brief["title"] == "CLI Study Brief"
     assert brief["evidence_status"]["comparison_count"] == 2
@@ -4385,7 +4385,7 @@ def test_advisor_claim_report_cli_accepts_repeated_bundles(tmp_path: Path) -> No
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Claim Report" in result.output
+    assert "Locality Claim Report" in result.output
     report = json.loads((out_dir / "claim_report.json").read_text(encoding="utf-8"))
     assert report["title"] == "CLI Claim Report"
     assert report["bundle_count"] == 2
@@ -4476,7 +4476,7 @@ def test_advisor_dossier_cli_infers_bundles_from_claim_report(
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Evidence Dossier" in result.output
+    assert "Locality Evidence Dossier" in result.output
     dossier = json.loads((out_dir / "dossier_summary.json").read_text(encoding="utf-8"))
     assert dossier["title"] == "CLI Dossier"
     assert dossier["dossier_verdict"] == "bounded-evidence-ready"
@@ -4692,7 +4692,7 @@ def test_advisor_evidence_suite_cli_runs_without_local_when_disabled(
     )
 
     assert result.exit_code == 0, result.output
-    assert "GPUalpha Evidence Suite" in result.output
+    assert "Locality Evidence Suite" in result.output
     suite = json.loads((out_dir / "suite_summary.json").read_text(encoding="utf-8"))
     assert suite["title"] == "CLI Evidence Suite"
     assert len(suite["claim_bundles"]) == 1

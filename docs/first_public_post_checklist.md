@@ -1,4 +1,4 @@
-# GPUalpha First Public Post Checklist
+# Locality First Public Post Checklist
 
 Status: practical posting checklist
 Audience: project owner before posting on LinkedIn
@@ -39,7 +39,7 @@ Use the PNG cards in this order:
 2. `02_trace_import_diagnostics.png`
 3. `03_workflow_signals.png`
 
-The cards are meant to show that GPUalpha has a reproducible read-only evidence
+The cards are meant to show that Locality has a reproducible read-only evidence
 packet. They are not benchmark proof.
 
 ## Keep The Caption Honest

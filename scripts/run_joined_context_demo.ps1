@@ -11,9 +11,9 @@ if (-not (Test-Path $Python)) {
     $Python = "python"
 }
 
-$Tcs = ".venv\Scripts\tcs.exe"
+$Tcs = ".venv\Scripts\locality.exe"
 if (-not (Test-Path $Tcs)) {
-    $Tcs = "tcs"
+    $Tcs = "locality"
 }
 
 $GeneratedRunId = "agent-trace-joined-context-telemetry"

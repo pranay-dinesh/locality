@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gpualpha"
+name = "locality"
 version = "0.1.0"
 description = "Read-only advisor prototype for agentic LLM GPU fleets"
 readme = "README.md"
@@ -59,8 +59,7 @@ cloud = [
 ]
 
 [project.scripts]
-gpualpha = "tcs.cli:app"
-tcs = "tcs.cli:app"
+locality = "locality.cli:app"
 
 [tool.setuptools.packages.find]
 where = ["src"]

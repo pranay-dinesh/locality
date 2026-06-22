@@ -5,12 +5,12 @@ import json
 import yaml
 from typer.testing import CliRunner
 
-from tcs.analysis.mpc_calibration import (
+from locality.analysis.mpc_calibration import (
     MpcCalibrationConfig,
     calibrate_thermal_headroom_mpc,
     write_thermal_headroom_mpc_calibration,
 )
-from tcs.cli import app
+from locality.cli import app
 
 
 def _summary(path):

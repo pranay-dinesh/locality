@@ -239,11 +239,11 @@ light lead.
 
 The repo now has a controlled external workload path:
 
-- `tcs experiment external` can repeat an arbitrary subprocess command and log each run as a
+- `locality experiment external` can repeat an arbitrary subprocess command and log each run as a
   workload job,
-- `tcs experiment controlled-external` runs the same repeated subprocess loop through the live
+- `locality experiment controlled-external` runs the same repeated subprocess loop through the live
   admission controller,
-- `tcs experiment controlled-external-plan` runs a YAML sequence of external subprocess jobs, each
+- `locality experiment controlled-external-plan` runs a YAML sequence of external subprocess jobs, each
   with its own workload class, through the same live admission controller,
 - each external job records admission decision metadata, latency, return code, stdout/stderr tails,
   and controller decisions in SQLite,
@@ -828,7 +828,7 @@ reading before failing the start gate, fixing one matched-start harness bug, but
 showed a deeper lifecycle issue: the old PowerShell gate warmed the GPU before launching the Python
 controlled-experiment process, so startup time could cool the GPU before the first controlled job.
 
-The active-start gate has now moved into `tcs experiment controlled-external` and
+The active-start gate has now moved into `locality experiment controlled-external` and
 `controlled-external-plan` via `--start-temp-target-c`, `--start-temp-tolerance-c`,
 `--start-temp-warmup-command`, `--start-temp-fine-warmup-command`,
 `--start-temp-poll-sec`, `--start-temp-overshoot-poll-sec`, and
@@ -901,7 +901,7 @@ The comparison robustness ledger now makes this order-sensitivity easier to see 
 reading every report. New CLI command:
 
 ```powershell
-tcs summarize-comparisons --comparison <report-or-comparison.json> --out <out-dir>
+locality summarize-comparisons --comparison <report-or-comparison.json> --out <out-dir>
 ```
 
 It writes `comparison_robustness.md`/`.json`, grouping existing `comparison.json` files by policy
@@ -1110,7 +1110,7 @@ SARATHI/vLLM mechanism; the chunk size has to be chosen by a serving scheduler t
 co-schedule decode work during the gap.
 
 A request-aware external serving runner now exists for that next step. The new CLI path,
-`tcs experiment controlled-external-serving`, reads
+`locality experiment controlled-external-serving`, reads
 `configs/external_serving_plan.llm_prefill_decode_hot_probe_nowarm.yaml` as logical
 requests with arrival times, prefill phase lists, and decode phase lists. Unlike the old
 fixed-order `controlled-external-plan`, it maintains a ready queue and can run `fifo`,
@@ -1133,7 +1133,7 @@ comparisons from hiding whether a candidate actually used phase-aware scheduling
 freedom or prefill-starvation budget.
 
 The calibration bridge from measured external phase peaks to predictive MPC config now
-exists too. `tcs calibrate-mpc --summary ...` reads `summary.json`/`phase_fingerprints`
+exists too. `locality calibrate-mpc --summary ...` reads `summary.json`/`phase_fingerprints`
 artifacts and writes `thermal_headroom_mpc_calibrated.yaml`, `calibration.json`, and
 `calibration.md`, using `max_peak_temp_rise_c` plus a safety margin as the action-rise
 estimate. Future serving traces also use the phase label in the job id when available,
@@ -1344,7 +1344,7 @@ Next, run validation that is harder to accidentally optimize than any synthetic 
 - do not treat the no-warmup active-start nomemresp probes as a repair; the pre-fix N=5 kept a
   small throughput edge but had invalid cold report starts, and the corrected in-process-gate N=1
   was only +0.134% with worse J/job,
-- use `tcs summarize-comparisons` after each small batch of comparison reports; the focused hot-7x2
+- use `locality summarize-comparisons` after each small batch of comparison reports; the focused hot-7x2
   ledger currently says ct150 is throughput-positive but thermally/order fragile, while the
   all-report ledger says `tc_hot_debtcurve5` remains the strongest broad throughput family but still
   lacks debt/max-temperature robustness,

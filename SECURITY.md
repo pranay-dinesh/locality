@@ -1,6 +1,6 @@
 # Security Policy
 
-GPUalpha is an early research/prototype project. Please treat all trace and
+Locality is an early research/prototype project. Please treat all trace and
 benchmark artifacts as potentially sensitive.
 
 ## Supported Versions
@@ -20,7 +20,7 @@ share only the minimum information needed to reproduce the issue.
 
 ## Data Handling Expectations
 
-GPUalpha should not require raw prompts, completions, customer text, secrets,
+Locality should not require raw prompts, completions, customer text, secrets,
 raw tool outputs, raw logs, raw code, or raw KV tensors. Reports and examples
 should use sanitized IDs, hashes, counters, timestamps, latency fields, and
 telemetry summaries.

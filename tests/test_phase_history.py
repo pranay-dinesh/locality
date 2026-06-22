@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tcs.control.phase_history import PhaseHistoryTracker
+from locality.control.phase_history import PhaseHistoryTracker
 
 
 def test_phase_history_tracks_previous_phase_class() -> None:

@@ -535,7 +535,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         engine=args.engine,
         request_rows=request_rows,
         metadata={
-            "schema": "gpualpha-mixed-prefill-probe-v1",
+            "schema": "locality-mixed-prefill-probe-v1",
             "engine": args.engine,
             "base_url": args.base_url,
             "model": args.model,
@@ -576,7 +576,7 @@ def run_probe(args: argparse.Namespace) -> Path:
     print(f"Skipped cache_events.jsonl: {CACHE_EVENTS_REASON}")
     print("Validate with:")
     print(
-        ".venv\\Scripts\\tcs.exe advisor import-check "
+        ".venv\\Scripts\\locality.exe advisor import-check "
         f"--source {out_dir} --strict-readiness --out reports/{packet_name}_import"
     )
     return out_dir

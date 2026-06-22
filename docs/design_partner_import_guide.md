@@ -1,11 +1,11 @@
-# GPUalpha Design-Partner Import Guide
+# Locality Design-Partner Import Guide
 
 Status: first read-only import path
 Audience: teams willing to share sanitized agent-serving evidence
 
-## What GPUalpha Needs
+## What Locality Needs
 
-GPUalpha works best when a source directory contains a small evidence packet:
+Locality works best when a source directory contains a small evidence packet:
 
 ```text
 partner_source/
@@ -43,7 +43,7 @@ Instead, share stable hashes or coarse labels:
   `support-agent`, `tool-heavy-agent`,
 - `gpu_pool`: coarse label such as `pool-a`, `h100-east`, `l4-batch`.
 
-Keep timestamps if you can. Time-window overlap is what lets GPUalpha join agent
+Keep timestamps if you can. Time-window overlap is what lets Locality join agent
 spans, serving requests, and GPU telemetry without seeing sensitive text.
 
 ## Required: Agent Trace
@@ -96,7 +96,7 @@ request_dump.jsonl / request_dump.json
 serving_requests.jsonl / serving_requests.json
 ```
 
-For `.json` files, GPUalpha accepts a top-level array or an object with a list
+For `.json` files, Locality accepts a top-level array or an object with a list
 under keys such as `requests`, `request_logs`, `traces`, `events`, or
 `records`.
 
@@ -133,7 +133,7 @@ prompts or completions.
 
 ## Optional But Valuable: Cache Events
 
-Use `cache_events.jsonl` for cache/session/memory artifact events. GPUalpha does
+Use `cache_events.jsonl` for cache/session/memory artifact events. Locality does
 not import raw KV tensors. It imports cache/session events and artifact metadata.
 The advisor uses those events to detect lost locality, eviction pressure,
 restore cost, and tool-wait parking opportunities.
@@ -206,7 +206,7 @@ times.
 
 If you can provide GPU telemetry, use either:
 
-- a GPUalpha SQLite telemetry DB passed with `--telemetry-db`, or
+- a Locality SQLite telemetry DB passed with `--telemetry-db`, or
 - a file artifact in the source directory.
 
 Accepted file names include:
@@ -249,7 +249,7 @@ DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-example-0",Hostname="node-a"} 180 1781
 DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{gpu="0",UUID="GPU-example-0",Hostname="node-a"} 250000 1781654400000
 ```
 
-Timestamps are strongly preferred. Without timestamps, GPUalpha can say that
+Timestamps are strongly preferred. Without timestamps, Locality can say that
 hardware telemetry exists, but it cannot prove overlap with the agent workflow
 window.
 
@@ -258,20 +258,20 @@ window.
 Use the first-class advisor command:
 
 ```powershell
-tcs advisor import-check --source data/agent_trace_examples/joined_context
+locality advisor import-check --source data/agent_trace_examples/joined_context
 ```
 
 With telemetry:
 
 ```powershell
-tcs advisor import-check --source data/agent_trace_examples/joined_context --telemetry-db runs/agent_trace_joined_context_telemetry.sqlite
+locality advisor import-check --source data/agent_trace_examples/joined_context --telemetry-db runs/agent_trace_joined_context_telemetry.sqlite
 ```
 
 With telemetry as a file artifact, put it inside the source directory and omit
 `--telemetry-db`:
 
 ```powershell
-tcs advisor import-check --source data/agent_trace_examples/joined_context
+locality advisor import-check --source data/agent_trace_examples/joined_context
 ```
 
 Use strict readiness once you expect a complete packet. It still writes the
@@ -280,7 +280,7 @@ serving-cache evidence checks warn or fail. Missing `cache_events.jsonl` stays a
 warning because cache/session events are optional:
 
 ```powershell
-tcs advisor import-check --source data/agent_trace_examples/joined_context --telemetry-db runs/agent_trace_joined_context_telemetry.sqlite --strict-readiness
+locality advisor import-check --source data/agent_trace_examples/joined_context --telemetry-db runs/agent_trace_joined_context_telemetry.sqlite --strict-readiness
 ```
 
 On Windows, this wrapper runs the same command and uses the local `.venv` if
@@ -385,7 +385,7 @@ The generated evidence bundle includes import-readiness checks:
 - `agent_gpu_telemetry_window_present`
 
 It also includes an `Agent Trace Import Diagnostics` table. Use that table to
-confirm which trace fields GPUalpha recognized, which fields it inferred, and
+confirm which trace fields Locality recognized, which fields it inferred, and
 which recommended fields are still missing. This is especially useful for
 OpenTelemetry/OpenInference exports where useful data may be nested under
 `attributes.*` paths.
@@ -399,7 +399,7 @@ Warnings do not mean the import failed unless `--strict-readiness` is set. They
 identify which evidence is missing before treating recommendations as more than
 exploratory.
 
-## What GPUalpha Will Return
+## What Locality Will Return
 
 Expect an evidence packet, not an autopilot config:
 

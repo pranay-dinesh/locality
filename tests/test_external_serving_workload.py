@@ -6,9 +6,9 @@ from typing import Any, Mapping
 
 import pytest
 
-from tcs.control.policy_base import ControlDecision
-from tcs.telemetry.storage import connect, create_run, fetch_workload_events, initialize_schema
-from tcs.workloads.external_serving import (
+from locality.control.policy_base import ControlDecision
+from locality.telemetry.storage import connect, create_run, fetch_workload_events, initialize_schema
+from locality.workloads.external_serving import (
     ExternalServingConfig,
     ExternalServingPhaseSpec,
     ExternalServingRequestSpec,

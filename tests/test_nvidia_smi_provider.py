@@ -3,7 +3,7 @@ from __future__ import annotations
 import subprocess
 from collections.abc import Sequence
 
-from tcs.telemetry.nvidia_smi_provider import FIELD_CANDIDATES, NvidiaSmiProvider
+from locality.telemetry.nvidia_smi_provider import FIELD_CANDIDATES, NvidiaSmiProvider
 
 
 def test_nvidia_smi_provider_parses_supported_csv_fields() -> None:

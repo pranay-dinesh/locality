@@ -5,14 +5,14 @@ import math
 from dataclasses import replace
 from pathlib import Path
 
-from tcs.config import (
+from locality.config import (
     LlmServingExperimentConfig,
     LlmServingRequestConfig,
     LlmServingSchedulerConfig,
     LlmServingThermalConfig,
 )
-from tcs.control.policy_base import ControlDecision, SystemState
-from tcs.experiments.llm_serving_sim import (
+from locality.control.policy_base import ControlDecision, SystemState
+from locality.experiments.llm_serving_sim import (
     PhaseWorkItem,
     RequestSpec,
     ScheduledPhase,
@@ -20,7 +20,7 @@ from tcs.experiments.llm_serving_sim import (
     generate_request_trace,
     run_llm_serving_experiment,
 )
-from tcs.telemetry.storage import (
+from locality.telemetry.storage import (
     connect,
     fetch_controller_decisions,
     fetch_gpu_samples,

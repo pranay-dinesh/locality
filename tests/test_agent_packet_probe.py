@@ -311,7 +311,7 @@ def test_validation_command_matches_import_check_contract() -> None:
     command = probe.validation_command(Path("runs") / "agent_packet_probe_20260619T000000Z")
 
     assert command == (
-        ".venv\\Scripts\\tcs.exe advisor import-check "
+        ".venv\\Scripts\\locality.exe advisor import-check "
         "--source runs\\agent_packet_probe_20260619T000000Z "
         "--strict-readiness "
         "--out reports\\agent_packet_probe_20260619T000000Z_import"

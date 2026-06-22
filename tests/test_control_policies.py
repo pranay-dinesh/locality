@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from tcs.control.policy_base import JobDescriptor, SystemState
-from tcs.control.reactive_threshold_policy import ReactiveThresholdConfig, ReactiveThresholdPolicy
-from tcs.control.thermal_credit_policy import (
+from locality.control.policy_base import JobDescriptor, SystemState
+from locality.control.reactive_threshold_policy import ReactiveThresholdConfig, ReactiveThresholdPolicy
+from locality.control.thermal_credit_policy import (
     ThermalCreditConfig,
     ThermalCreditPhaseGuardConfig,
     ThermalCreditPolicy,

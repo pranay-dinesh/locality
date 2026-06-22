@@ -59,7 +59,7 @@ function Run-Controlled {
         return "${Label}=${summary}"
     }
     Invoke-Python -PythonArgs @(
-        "-m", "tcs.cli", "experiment", "controlled-synthetic",
+        "-m", "locality.cli", "experiment", "controlled-synthetic",
         "--config", $Config,
         "--policy", $Policy,
         "--policy-config", $PolicyConfig,
@@ -68,7 +68,7 @@ function Run-Controlled {
         "--out", $report
     )
     Invoke-Python -PythonArgs @(
-        "-m", "tcs.cli", "analyze",
+        "-m", "locality.cli", "analyze",
         "--db", $db,
         "--run-id", "latest",
         "--out", $debtReport,
@@ -115,7 +115,7 @@ for ($i = 1; $i -le $Repeats; $i++) {
     }
 }
 
-$compareArgs = @("-m", "tcs.cli", "compare-runs") + $summaryArgs + @(
+$compareArgs = @("-m", "locality.cli", "compare-runs") + $summaryArgs + @(
     "--reference-label", "reactive60",
     "--out", "reports/${Prefix}_compare"
 )

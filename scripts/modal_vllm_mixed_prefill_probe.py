@@ -6,14 +6,14 @@ from pathlib import Path
 import modal
 
 
-APP_NAME = "gpualpha-vllm-mixed-prefill-probe"
+APP_NAME = "locality-vllm-mixed-prefill-probe"
 MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct"
-REMOTE_REPO_DIR = "/root/gpualpha"
+REMOTE_REPO_DIR = "/root/locality"
 VLLM_PORT = 8000
 MINUTES = 60
 
-hf_cache_vol = modal.Volume.from_name("gpualpha-huggingface-cache", create_if_missing=True)
-vllm_cache_vol = modal.Volume.from_name("gpualpha-vllm-cache", create_if_missing=True)
+hf_cache_vol = modal.Volume.from_name("locality-huggingface-cache", create_if_missing=True)
+vllm_cache_vol = modal.Volume.from_name("locality-vllm-cache", create_if_missing=True)
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.9.0-devel-ubuntu22.04", add_python="3.12")
@@ -248,7 +248,7 @@ def run_cloud_mixed_prefill_probe(
             import_cmd = [
                 "python",
                 "-m",
-                "tcs.cli",
+                "locality.cli",
                 "advisor",
                 "import-check",
                 "--source",

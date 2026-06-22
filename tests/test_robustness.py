@@ -6,8 +6,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from tcs.analysis.robustness import summarize_comparisons
-from tcs.cli import app
+from locality.analysis.robustness import summarize_comparisons
+from locality.cli import app
 
 
 def _comparison(

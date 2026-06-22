@@ -1,9 +1,9 @@
-# GPUalpha
+# Locality
 
-[![CI](https://github.com/pranay-dinesh/gpuALPHA/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/gpuALPHA/actions/workflows/ci.yml)
+[![CI](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-GPUalpha is a read-only advisor prototype for agentic LLM GPU fleets.
+Locality is a read-only advisor prototype for agentic LLM GPU fleets.
 
 It ingests agent traces, serving metrics, cache/session events, and GPU
 telemetry, then produces a suitability matrix that explains which
@@ -13,10 +13,10 @@ The project started as thermal scheduling research. That work is still useful,
 but it now sits underneath the bigger product thesis: agent workloads use GPUs
 differently than ordinary single-turn LLM serving. Agents create repeated
 prefixes, tool waits, long-lived sessions, cache reuse, prefill/decode bursts,
-and multi-step workflows. GPUalpha tries to reason about that full workflow
+and multi-step workflows. Locality tries to reason about that full workflow
 before anyone trusts automatic routing or control.
 
-GPUalpha is not an inference engine, GPU cloud, Kubernetes controller, or
+Locality is not an inference engine, GPU cloud, Kubernetes controller, or
 production autopilot. Today it is an offline advisor.
 
 ## Start Here
@@ -73,7 +73,7 @@ more synthetic scheduler tuning.
 
 ## Open Source Status
 
-GPUalpha is licensed under the [MIT License](LICENSE). The project is
+Locality is licensed under the [MIT License](LICENSE). The project is
 alpha-stage: useful for local experiments, trace import validation, and
 reproducible benchmark packets, but not a production control plane.
 
@@ -85,8 +85,7 @@ Requires Python 3.11 or newer.
 pip install -e ".[dev]"
 ```
 
-The CLI is exposed as both `gpualpha` and the legacy `tcs` command. Older docs
-and scripts may still use `tcs`; product-facing usage can prefer `gpualpha`.
+The CLI is exposed as `locality`.
 
 Optional torch workloads require:
 
@@ -133,7 +132,7 @@ source-directory/
   dcgm_telemetry.csv or dcgm_metrics.prom   # optional GPU telemetry artifact
 ```
 
-GPUalpha does not need prompts, completions, customer text, raw KV tensors, or
+Locality does not need prompts, completions, customer text, raw KV tensors, or
 secrets. It works best with redacted identifiers, timestamps, model/engine/GPU
 labels, token counts, cache keys or hashes, latency fields, and telemetry
 windows.
@@ -141,10 +140,10 @@ windows.
 Validate an import packet with:
 
 ```powershell
-gpualpha advisor import-check --source data/agent_trace_examples/joined_context
+locality advisor import-check --source data/agent_trace_examples/joined_context
 ```
 
-`--telemetry-db` is still supported for GPUalpha SQLite telemetry runs. Design
+`--telemetry-db` is still supported for Locality SQLite telemetry runs. Design
 partners can also include small DCGM/NVML CSV or DCGM/OpenMetrics files in the
 source directory.
 
@@ -185,7 +184,7 @@ For a longer local RTX 5060 pressure run:
 To put a thin agent-aware gateway in front of a local OpenAI-compatible server:
 
 ```powershell
-gpualpha agent-gateway --upstream-base-url http://127.0.0.1:8000/v1 --port 8088
+locality agent-gateway --upstream-base-url http://127.0.0.1:8000/v1 --port 8088
 ```
 
 Point an agent SDK at `http://127.0.0.1:8088/v1`. The gateway forwards
@@ -193,14 +192,14 @@ Point an agent SDK at `http://127.0.0.1:8088/v1`. The gateway forwards
 dynamic turns, maps `developer` messages to `system` by default for broad local
 engine compatibility, deduplicates deterministic repeated calls when
 `temperature` is `0`, and writes sanitized `agent_trace.jsonl` plus
-`request_dump.jsonl` packet files under `runs/agent_gpu_gateway_<timestamp>/`.
+`request_dump.jsonl` packet files under `runs/locality_gateway_<timestamp>/`.
 For local routing experiments, pass multiple upstreams with `--upstream
 worker-a=http://127.0.0.1:8000/v1 --upstream worker-b=http://127.0.0.1:8001/v1`
 and set `--affinity-policy round-robin`, `--affinity-policy session-affinity`,
 or `--affinity-policy agent-locality-lease`. The lease policy keeps a session on
 one upstream while a safe, local score says cache/workflow locality is useful,
 then releases it after the lease expires instead of sticking forever. Callers can
-set `metadata.gpualpha.affinity_lease_ms`, `tool_wait_expected_ms`, and
+set `metadata.locality.affinity_lease_ms`, `tool_wait_expected_ms`, and
 `routing_time_ms` for deterministic local probes; traces record only numeric
 lease facts and fixed reason labels, not raw prompts, completions, or tool
 outputs. See [Agent Locality Leases](docs/agent_locality_leases.md) for details.
@@ -210,7 +209,7 @@ Agents can opt into safe context compaction by adding request metadata:
 ```json
 {
   "metadata": {
-    "gpualpha": {
+    "locality": {
       "compact_history": true,
       "compacted_context": "safe summary of prior history; no raw tool output",
       "session_id": "sess-local",
@@ -334,7 +333,7 @@ agent call:
 
 On Modal L4, prewarm raised real-call prefix hits from `0%` to `100%`, cut
 post-tool p50 TTFT from about `189.7 ms` to `35.9 ms`, and cut p50 real-call
-latency by about `37.4%`. GPUalpha now emits
+latency by about `37.4%`. Locality now emits
 `agent_prefix_prewarm_candidate` for traces with tool waits, long stable
 context, and low cache reuse.
 
@@ -353,7 +352,7 @@ chunked prefill with `--max-num-batched-tokens 512` did not improve it, and
 `256` was worse. The useful action was agent-side short-priority dispatch:
 hold long prefills briefly and release short post-tool calls first. On the
 same Modal L4 workload, short p50 TTFT fell from `1108.7 ms` to `116.2 ms`
-with duration moving from `1.415 s` to `1.460 s`. GPUalpha now emits
+with duration moving from `1.415 s` to `1.460 s`. Locality now emits
 `agent_short_priority_dispatch` for traces that show short followups queued
 behind long-prefill work.
 
@@ -366,7 +365,7 @@ To test agent response deduplication for deterministic repeated subcalls:
 
 On Modal L4, response-cache dedup reduced GPU calls from `8` to `2`, avoided
 `6` duplicate GPU requests, and cut wall time from `4.48 s` to `1.98 s`.
-GPUalpha now emits `agent_response_cache_dedup` when traces show repeated
+Locality now emits `agent_response_cache_dedup` when traces show repeated
 sanitized response-cache keys with little or no hit rate.
 
 To test context compaction for agents that carry large prior tool/history
@@ -379,7 +378,7 @@ blocks through every turn:
 
 The local version works against any OpenAI-compatible vLLM/SGLang endpoint and
 writes `context_compaction_summary.json` plus the usual `agent_trace.jsonl` and
-request dump. GPUalpha emits `agent_context_compaction` when a trace shows full
+request dump. Locality emits `agent_context_compaction` when a trace shows full
 history being carried while a compact state would remove substantial repeated
 prompt tokens.
 
@@ -396,7 +395,7 @@ To test decode-side acceleration, compare normal vLLM with speculative decoding:
 ```
 
 On this Modal L4 workload, draft-model speculative decoding regressed p50 TPOT
-from `13.2 ms` to `19.0 ms`, so GPUalpha treats it as a guardrail result, not
+from `13.2 ms` to `19.0 ms`, so Locality treats it as a guardrail result, not
 an optimization to promote.
 
 For independent post-tool branches, fanout release is the strong decode-side
@@ -412,7 +411,7 @@ Fanout release cut wall time from `10.96 s` to `3.02 s` (`-72.5%`) and raised
 output tokens/sec from `68.5` to `242.0` (`+253%`). The tradeoff is worse
 per-request latency. Bounded fanout width `4` kept most of the wall-clock win
 (`3.74 s`, `201.8` output tok/s) while lowering p95 request latency from
-`2719.5 ms` to `2157.0 ms`. GPUalpha emits
+`2719.5 ms` to `2157.0 ms`. Locality emits
 `agent_parallel_fanout_batching` only when traces explicitly mark independent
 branches that are safe to release together.
 
@@ -423,25 +422,25 @@ See `docs/modal_vllm_probe_runbook.md`.
 Hardware-free smoke test:
 
 ```bash
-gpualpha doctor
-gpualpha collect --provider mock --duration-sec 10 --db runs/mock.sqlite
-gpualpha analyze --db runs/mock.sqlite --run-id latest --out reports/mock
+locality doctor
+locality collect --provider mock --duration-sec 10 --db runs/mock.sqlite
+locality analyze --db runs/mock.sqlite --run-id latest --out reports/mock
 pytest
 ```
 
 Local NVIDIA telemetry:
 
 ```bash
-gpualpha collect --provider auto --duration-sec 60 --interval-sec 1 --db runs/gpu_smoke.sqlite
-gpualpha analyze --db runs/gpu_smoke.sqlite --run-id latest --out reports/gpu_smoke
+locality collect --provider auto --duration-sec 60 --interval-sec 1 --db runs/gpu_smoke.sqlite
+locality analyze --db runs/gpu_smoke.sqlite --run-id latest --out reports/gpu_smoke
 ```
 
 ## Repository Map
 
 ```text
-src/tcs/
+src/locality/
   advisor.py                 Advisor parser, scoring, reports, bundles
-  cli.py                     CLI commands exposed as gpualpha and tcs
+  cli.py                     CLI commands exposed as locality
   telemetry/                 Mock/NVIDIA telemetry providers and SQLite storage
   workloads/                 Synthetic, external, and serving workload helpers
   experiments/               Experiment runners and serving simulators
@@ -481,19 +480,19 @@ per task, telemetry overlap, and concrete read-only recommendations.
 
 ## Claim Discipline
 
-GPUalpha should be described as an advisor, not an autopilot.
+Locality should be described as an advisor, not an autopilot.
 
 Good current claim:
 
 ```text
-GPUalpha imports agent workflow traces, serving metrics, cache/session events,
+Locality imports agent workflow traces, serving metrics, cache/session events,
 and GPU telemetry to produce read-only GPU placement and routing recommendations.
 ```
 
 Avoid:
 
 ```text
-GPUalpha automatically optimizes GPU fleets in production.
+Locality automatically optimizes GPU fleets in production.
 ```
 
 That is the future direction, not the current product.

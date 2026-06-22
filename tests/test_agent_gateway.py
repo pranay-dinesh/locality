@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from tcs.agent_gateway import (
+from locality.agent_gateway import (
     GatewayConfig,
     GatewayUpstream,
     build_gateway_handler,
@@ -68,7 +68,7 @@ def test_transform_canonicalizes_and_compacts_safe_history(tmp_path: Path) -> No
             {"role": "user", "content": "latest question"},
         ],
         "metadata": {
-            "gpualpha": {
+            "locality": {
                 "compact_history": True,
                 "compacted_context": "old exchange resolved; keep repo-ready label",
                 "session_id": "sess-unit",
@@ -121,7 +121,7 @@ def test_gateway_forwards_canonical_payload_caches_and_traces(tmp_path: Path) ->
                 {"role": "developer", "content": "developer stable"},
                 {"role": "user", "content": "say ok"},
             ],
-            "metadata": {"gpualpha": {"session_id": "sess-cache", "step_id": "step-cache"}},
+            "metadata": {"locality": {"session_id": "sess-cache", "step_id": "step-cache"}},
         }
 
         first = post_json(gateway.server_port, payload)
@@ -129,8 +129,8 @@ def test_gateway_forwards_canonical_payload_caches_and_traces(tmp_path: Path) ->
 
         assert first["status"] == 200
         assert second["status"] == 200
-        assert first["headers"]["X-GPUalpha-Cache"] == "miss"
-        assert second["headers"]["X-GPUalpha-Cache"] == "hit"
+        assert first["headers"]["X-Locality-Cache"] == "miss"
+        assert second["headers"]["X-Locality-Cache"] == "hit"
         assert len(FakeOpenAIHandler.requests) == 1
         forwarded = FakeOpenAIHandler.requests[0]
         assert [message["role"] for message in forwarded["messages"][:2]] == [
@@ -427,7 +427,7 @@ def test_gateway_does_not_cache_nondeterministic_temperature(tmp_path: Path) -> 
 
 
 def config_state(config: GatewayConfig) -> Any:
-    from tcs.agent_gateway import GatewayState
+    from locality.agent_gateway import GatewayState
 
     return GatewayState(config=config)
 
@@ -449,7 +449,7 @@ def build_session_payload(*, session_id: str, step_id: str) -> dict[str, Any]:
             {"role": "user", "content": f"say ok for {session_id}"},
         ],
         "metadata": {
-            "gpualpha": {
+            "locality": {
                 "session_id": session_id,
                 "session_affinity_key": session_id,
                 "step_id": step_id,
@@ -474,7 +474,7 @@ def build_lease_payload(
             {"role": "user", "content": user_text},
         ],
         "metadata": {
-            "gpualpha": {
+            "locality": {
                 "session_id": session_id,
                 "session_affinity_key": session_id,
                 "step_id": step_id,

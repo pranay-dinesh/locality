@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable, Literal
 
-from tcs.agent_gateway import (
+from locality.agent_gateway import (
     GatewayConfig,
     GatewayState,
     GatewayUpstream,
@@ -69,7 +69,7 @@ def build_session_payloads(
         {
             "role": "system",
             "content": (
-                "You are serving a GPUalpha local routing probe. Return short, "
+                "You are serving a Locality local routing probe. Return short, "
                 "generic labels only."
             ),
         },
@@ -105,7 +105,7 @@ def build_session_payloads(
                         },
                     ],
                     "metadata": {
-                        "gpualpha": {
+                        "locality": {
                             "session_id": session_id,
                             "session_affinity_key": session_id,
                             "workflow_id": f"wf-routing-{session_label}",
@@ -182,7 +182,7 @@ def run_routing_policy(
             [
                 sys.executable,
                 "-m",
-                "tcs.cli",
+                "locality.cli",
                 "advisor",
                 "import-check",
                 "--source",
@@ -224,14 +224,14 @@ def post_chat_completion(
     try:
         with urllib.request.urlopen(request, timeout=timeout_sec) as response:
             response.read()
-            gpualpha = payload.get("metadata", {}).get("gpualpha", {})
-            session_id = gpualpha.get("session_id") if isinstance(gpualpha, dict) else None
+            locality = payload.get("metadata", {}).get("locality", {})
+            session_id = locality.get("session_id") if isinstance(locality, dict) else None
             return RoutingCallResult(
                 label=label,
                 session_id=session_id if isinstance(session_id, str) else "unknown-session",
                 status_code=int(response.status),
-                upstream_id=response.headers.get("X-GPUalpha-Upstream", "unknown"),
-                worker_id=response.headers.get("X-GPUalpha-Worker", "unknown"),
+                upstream_id=response.headers.get("X-Locality-Upstream", "unknown"),
+                worker_id=response.headers.get("X-Locality-Worker", "unknown"),
             )
     except urllib.error.URLError as exc:
         raise RuntimeError(
@@ -285,7 +285,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Compare round-robin and session-affinity routing labels through "
-            "the local GPUalpha Agent GPU Gateway."
+            "the local Locality Gateway."
         )
     )
     parser.add_argument("--upstream-a-base-url", default=DEFAULT_OLLAMA_BASE_URL)

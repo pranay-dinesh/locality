@@ -423,7 +423,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         engine=args.engine,
         request_rows=request_rows,
         metadata={
-            "schema": "gpualpha-response-cache-probe-v1",
+            "schema": "locality-response-cache-probe-v1",
             "engine": args.engine,
             "base_url": args.base_url,
             "model": args.model,

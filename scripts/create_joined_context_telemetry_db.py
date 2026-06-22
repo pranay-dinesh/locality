@@ -4,8 +4,8 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from tcs.telemetry.schema import GpuSample
-from tcs.telemetry.storage import (
+from locality.telemetry.schema import GpuSample
+from locality.telemetry.storage import (
     connect,
     create_run,
     finalize_run,

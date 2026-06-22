@@ -51,7 +51,7 @@ READINESS_FIELDS = ("check", "status", "value", "rationale")
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="Generate a public-safe GPUalpha demo packet from an evidence bundle.",
+        description="Generate a public-safe Locality demo packet from an evidence bundle.",
     )
     parser.add_argument(
         "--bundle",
@@ -265,7 +265,7 @@ def _packet_markdown(
 ) -> str:
     advisor = _advisor(bundle)
     lines = [
-        "# GPUalpha Public Demo Packet",
+        "# Locality Public Demo Packet",
         "",
         "Status: generated from a read-only evidence bundle",
         "",
@@ -290,7 +290,7 @@ def _packet_markdown(
         "## Safe Caption",
         "",
         (
-            "GPUalpha is an early read-only advisor for agentic LLM fleets. "
+            "Locality is an early read-only advisor for agentic LLM fleets. "
             "This packet shows trace import coverage, readiness checks, and "
             "workflow-family signals joined with serving context and optional GPU telemetry."
         ),
@@ -332,7 +332,7 @@ def _linkedin_draft(
     status_text = "passed" if readiness_ok else "surfaced missing evidence in"
     candidate_count = advisor.get("candidate_count", "n/a")
     return (
-        "I have been turning GPUalpha from a thermal GPU scheduling research repo "
+        "I have been turning Locality from a thermal GPU scheduling research repo "
         "into a read-only advisor for agentic LLM fleets.\n\n"
         "The core idea: agents do not use GPUs like single-turn chatbots. They create "
         "long-lived sessions, repeated prefixes, tool waits, prefill/decode bursts, "

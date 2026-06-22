@@ -123,7 +123,7 @@ def test_smoke_payloads_keep_prompt_text_out_of_metadata() -> None:
         "sess-a-session-followup",
         "sess-b-session-followup",
     ]
-    metadata = payloads[0][1]["metadata"]["gpualpha"]
+    metadata = payloads[0][1]["metadata"]["locality"]
     assert metadata["compact_history"] is True
     assert "raw tool output" in metadata["compacted_context"]
 

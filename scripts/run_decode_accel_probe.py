@@ -377,7 +377,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         engine=args.engine,
         request_rows=request_rows,
         metadata={
-            "schema": "gpualpha-decode-accel-probe-v1",
+            "schema": "locality-decode-accel-probe-v1",
             "engine": args.engine,
             "base_url": args.base_url,
             "model": args.model,
@@ -406,7 +406,7 @@ def run_probe(args: argparse.Namespace) -> Path:
     print(f"Wrote summary: {out_dir / 'decode_accel_summary.json'}")
     print("Validate with:")
     print(
-        ".venv\\Scripts\\tcs.exe advisor import-check "
+        ".venv\\Scripts\\locality.exe advisor import-check "
         f"--source {out_dir} --strict-readiness --out reports/{packet_name}_import"
     )
     return out_dir

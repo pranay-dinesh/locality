@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typer.testing import CliRunner
 
-from tcs.cli import app
-from tcs.telemetry.storage import connect, fetch_gpu_samples, get_latest_run_id
+from locality.cli import app
+from locality.telemetry.storage import connect, fetch_gpu_samples, get_latest_run_id
 
 
 def test_collect_mock_cli_writes_run(tmp_path) -> None:

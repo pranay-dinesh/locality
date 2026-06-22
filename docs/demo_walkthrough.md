@@ -1,4 +1,4 @@
-# GPUalpha Joined-Context Demo Walkthrough
+# Locality Joined-Context Demo Walkthrough
 
 Status: local example, evidence-safe
 Audience: people evaluating the agent-aware advisor pivot
@@ -16,7 +16,7 @@ agent workflow trace
 -> workload-family suitability matrix and recommendations
 ```
 
-It shows that GPUalpha can join workflow shape, serving context, and GPU
+It shows that Locality can join workflow shape, serving context, and GPU
 telemetry into one report. It does not prove production savings, automatic
 routing, or a new inference engine.
 
@@ -118,15 +118,15 @@ Treat this as a product-shape demo, not a benchmark claim.
 
 Safe conclusions:
 
-- GPUalpha can parse agent traces into workflow-family rows.
-- GPUalpha can parse normalized request-level serving events into TTFT/TPOT,
+- Locality can parse agent traces into workflow-family rows.
+- Locality can parse normalized request-level serving events into TTFT/TPOT,
   throughput, and cache-hit context.
-- GPUalpha can parse cache/session metadata events without importing raw KV
+- Locality can parse cache/session metadata events without importing raw KV
   tensors.
-- GPUalpha can join agent rows with serving metrics by labels and observed time
+- Locality can join agent rows with serving metrics by labels and observed time
   windows.
-- GPUalpha can attach overlapping GPU telemetry windows.
-- GPUalpha can produce human-readable recommendations from observed evidence.
+- Locality can attach overlapping GPU telemetry windows.
+- Locality can produce human-readable recommendations from observed evidence.
 
 Unsafe conclusions:
 

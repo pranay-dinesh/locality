@@ -1,4 +1,4 @@
-# GPUalpha Public Posting Kit
+# Locality Public Posting Kit
 
 Status: early public narrative, evidence-safe
 Audience: GPU infra, LLM serving, agent platform, systems research
@@ -8,7 +8,7 @@ Companion docs: `docs/project_brief.md`, `docs/demo_walkthrough.md`,
 
 ## Short Positioning
 
-GPUalpha is a read-only advisor for agentic LLM fleets.
+Locality is a read-only advisor for agentic LLM fleets.
 
 It ingests agent workflow traces, serving metrics, cache/locality signals, and
 GPU telemetry, then produces a suitability matrix for model-engine-GPU-pool
@@ -25,7 +25,7 @@ The technical edge is cross-layer evidence:
 
 Safe to say:
 
-- GPUalpha is an early read-only advisor prototype.
+- Locality is an early read-only advisor prototype.
 - It now parses JSONL/JSON agent traces, including nested
   OpenTelemetry/OpenInference-style attributes, into workload-family suitability
   rows.
@@ -118,7 +118,7 @@ workflows, prefill/decode bursts, and opportunities for KV-cache reuse. So the
 unit of optimization should not just be "one inference request." It should be
 the whole agent workflow.
 
-GPUalpha now ingests exported agent traces, matching serving artifacts, and
+Locality now ingests exported agent traces, matching serving artifacts, and
 overlapping GPU telemetry windows, then turns them into workload-family metrics:
 
 - LLM calls per workflow
@@ -160,7 +160,7 @@ software:
 
 ```text
 If you run agentic workloads on vLLM, SGLang, or a similar serving stack, I am
-looking for sanitized traces to test GPUalpha's read-only advisor path.
+looking for sanitized traces to test Locality's read-only advisor path.
 
 I do not need prompts, completions, customer text, or secrets. The useful shape
 is workflow/session IDs, span kind, model/engine/GPU-pool labels, timestamps,
@@ -174,7 +174,7 @@ agent traces, serving context, time-window overlap, and cache evidence.
 
 The local check is:
 
-tcs advisor import-check --source <sanitized_source_dir>
+locality advisor import-check --source <sanitized_source_dir>
 ```
 
 ## One-Liner Replies
@@ -191,7 +191,7 @@ If someone asks "why not just use vLLM/SGLang metrics?":
 
 ```text
 Those metrics are necessary, but agent workflows add session, tool-wait, and
-prefix/cache-locality structure. GPUalpha tries to combine those with serving
+prefix/cache-locality structure. Locality tries to combine those with serving
 and GPU telemetry instead of looking at each layer separately.
 ```
 

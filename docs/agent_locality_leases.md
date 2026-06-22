@@ -1,6 +1,6 @@
 # Agent Locality Leases
 
-GPUalpha's `agent-locality-lease` policy is a thin OpenAI-compatible gateway
+Locality's `agent-locality-lease` policy is a thin OpenAI-compatible gateway
 experiment for cache/locality-aware agent routing. It is intentionally local and
 deterministic: it does not inspect backend KV cache state, schedule GPUs, change
 power limits, or replace vLLM/SGLang/Ollama.
@@ -25,7 +25,7 @@ If the score is positive, the gateway creates or refreshes a lease. If the score
 is zero, the gateway does normal round-robin routing and records
 `no_positive_locality_signal`.
 
-Callers can set these optional fields under `metadata.gpualpha`:
+Callers can set these optional fields under `metadata.locality`:
 
 ```json
 {

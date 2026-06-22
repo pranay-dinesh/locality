@@ -3,16 +3,16 @@
 Use this when you want a true Linux GPU/vLLM packet without installing WSL or a
 new OS on your laptop.
 
-The Modal runner starts vLLM on a remote Modal L4 GPU, runs GPUalpha's packet
+The Modal runner starts vLLM on a remote Modal L4 GPU, runs Locality's packet
 probe inside the same container, captures `nvidia-smi`, validates the packet,
 and downloads a zip into local `runs/`.
 
 ## 1. Install And Authenticate Modal
 
-From PowerShell in the GPUalpha repo:
+From PowerShell in the Locality repo:
 
 ```powershell
-cd "C:\Users\Pranay Dinesh\Documents\GPUalpha"
+cd "C:\Users\Pranay Dinesh\Documents\Locality"
 .venv\Scripts\python.exe -m pip install ".[cloud]"
 .venv\Scripts\python.exe -m modal setup
 ```
@@ -65,7 +65,7 @@ For lower memory pressure:
 ## Prefix-Cache Optimization Experiment
 
 The light probe is useful for import validation, but it is too small to show a
-large cache-locality win. To test whether GPUalpha's repeated-prefix signal maps
+large cache-locality win. To test whether Locality's repeated-prefix signal maps
 to a real serving improvement, run the same long-prefix workload with vLLM prefix
 caching disabled and enabled:
 
@@ -131,7 +131,7 @@ The output token counts differed between the two runs, so TTFT is the cleanest
 signal. The useful-token throughput still improved because the stable-prefix
 layout removed repeated prefill work from the warm calls.
 
-GPUalpha now carries this into the advisor report when packets include safe
+Locality now carries this into the advisor report when packets include safe
 layout metadata. If a trace shows large repeated static context behind
 per-step dynamic text, the recommendations table includes
 `agent_prompt_layout_canonicalization`, with the estimated repeated tokens that
@@ -282,7 +282,7 @@ tool-wait window:
 
 Output tokens differed by about 6%, so throughput is directional. The clean
 claim is the post-tool latency path: prewarming turns cold first real calls into
-cache hits when the prewarm fits inside an existing wait window. GPUalpha emits
+cache hits when the prewarm fits inside an existing wait window. Locality emits
 `agent_prefix_prewarm_candidate` when a trace has long stable context,
 tool-wait windows, and low observed cache reuse.
 
@@ -332,7 +332,7 @@ hold on long prefills cut short-followup p50 TTFT by about `89.5%`
 (`1108.7 ms -> 116.2 ms`) while total duration moved only about `+3.2%` on the
 matched rerun. End-to-end short latency improved modestly because the short
 responses still decode in the shared batch; the clean claim is first-token
-responsiveness for latency-sensitive post-tool calls. GPUalpha emits
+responsiveness for latency-sensitive post-tool calls. Locality emits
 `agent_short_priority_dispatch` when traces mark short followups queued behind
 long-prefill work.
 
@@ -361,7 +361,7 @@ enabled, 8 logical calls, and 2 unique sanitized prompts:
 This is an application-level optimization rather than a vLLM knob: do not use
 it for nondeterministic, user-visible creative generation unless correctness
 guardrails allow exact reuse. It is strong for deterministic agent subcalls
-where the prompt payload is identical and sanitized. GPUalpha emits
+where the prompt payload is identical and sanitized. Locality emits
 `agent_response_cache_dedup` when traces expose repeated response-cache keys
 with little or no response-cache hit rate.
 
@@ -384,7 +384,7 @@ safe metadata such as `context_policy`, `raw_history_tokens_estimated`,
 `context_compaction_opportunity_tokens`; it does not store prompt text,
 completion text, or raw tool outputs. `cache_events.jsonl` is intentionally not
 written because this probe observes prompt-shape metadata rather than engine
-KV-cache events. GPUalpha emits `agent_context_compaction` when full carried
+KV-cache events. Locality emits `agent_context_compaction` when full carried
 history creates a large token-saving opportunity.
 
 Observed on Modal L4 with vLLM, `Qwen/Qwen2.5-1.5B-Instruct`, prefix caching
@@ -452,7 +452,7 @@ The bounded-width runs make the knob more practical. Width `4` preserved most
 of the wall-time gain (`10.960 s -> 3.742 s`) while reducing the unbounded
 fanout p95 request latency from `2719.5 ms` to `2157.0 ms`. Width `2` kept
 per-request latency similar to width `4`, but gave up too much workflow
-throughput for this workload. GPUalpha emits `agent_parallel_fanout_batching`
+throughput for this workload. Locality emits `agent_parallel_fanout_batching`
 when traces explicitly mark independent branches as sequential. The variants
 produced slightly different output token counts, so throughput is directional;
 wall time and request latency percentiles are the cleanest results.

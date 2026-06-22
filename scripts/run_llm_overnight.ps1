@@ -15,7 +15,7 @@ Write-Host "Running LLM-serving overnight matrix..."
 Write-Host "Config: $Config"
 Write-Host "Log: $LogPath"
 
-& $Python -m tcs.cli experiment llm-serving-matrix --config $Config 2>&1 |
+& $Python -m locality.cli experiment llm-serving-matrix --config $Config 2>&1 |
     Tee-Object -FilePath $LogPath
 
 if ($LASTEXITCODE -ne 0) {

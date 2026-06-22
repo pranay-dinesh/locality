@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from tcs.config import (
+from locality.config import (
     LlmServingExperimentConfig,
     LlmServingMatrixConfig,
     LlmServingRequestConfig,
@@ -11,7 +11,7 @@ from tcs.config import (
     LlmServingThermalConfig,
     LlmServingTokenMixConfig,
 )
-from tcs.experiments.llm_serving_matrix import (
+from locality.experiments.llm_serving_matrix import (
     _phase_aware_window_wins,
     _predictive_headroom_wins,
     _scenario_configs,
@@ -20,7 +20,7 @@ from tcs.experiments.llm_serving_matrix import (
     _wilson_interval,
     run_llm_serving_matrix,
 )
-from tcs.experiments.llm_serving_sim import (
+from locality.experiments.llm_serving_sim import (
     PhaseWorkItem,
     RequestSpec,
     _LlmServingSimulator,

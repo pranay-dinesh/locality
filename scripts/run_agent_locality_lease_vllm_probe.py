@@ -731,7 +731,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         engine=args.engine,
         request_rows=request_rows,
         metadata={
-            "schema": "gpualpha-agent-locality-lease-probe-v1",
+            "schema": "locality-agent-locality-lease-probe-v1",
             "engine": args.engine,
             "model": args.model,
             "routing_policy": args.policy,
@@ -768,7 +768,7 @@ def run_probe(args: argparse.Namespace) -> Path:
     print(f"Wrote summary: {out_dir / 'agent_locality_lease_summary.json'}")
     print("Validate with:")
     print(
-        ".venv\\Scripts\\tcs.exe advisor import-check "
+        ".venv\\Scripts\\locality.exe advisor import-check "
         f"--source {out_dir} --strict-readiness --out reports/{packet_name}_import"
     )
     return out_dir

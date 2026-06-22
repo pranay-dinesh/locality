@@ -46,14 +46,14 @@ function Run-Baseline {
     $report = "reports/${Prefix}_baseline_${Repeat}"
     $debtReport = "reports/${Prefix}_baseline_${Repeat}_debt60"
     Invoke-Python -PythonArgs @(
-        "-m", "tcs.cli", "experiment", "synthetic",
+        "-m", "locality.cli", "experiment", "synthetic",
         "--config", $Config,
         "--db", $db,
         "--run-name", "${Prefix}_baseline_${Repeat}",
         "--out", $report
     )
     Invoke-Python -PythonArgs @(
-        "-m", "tcs.cli", "analyze",
+        "-m", "locality.cli", "analyze",
         "--db", $db,
         "--run-id", "latest",
         "--out", $debtReport,
@@ -74,7 +74,7 @@ function Run-Controlled {
     $debtReport = "reports/${Prefix}_${Label}_${Repeat}_debt60"
     $policy = if ($Label -eq "reactive60") { "reactive-threshold" } else { "thermal-credit" }
     Invoke-Python -PythonArgs @(
-        "-m", "tcs.cli", "experiment", "controlled-synthetic",
+        "-m", "locality.cli", "experiment", "controlled-synthetic",
         "--config", $Config,
         "--policy", $policy,
         "--policy-config", $PolicyConfig,
@@ -83,7 +83,7 @@ function Run-Controlled {
         "--out", $report
     )
     Invoke-Python -PythonArgs @(
-        "-m", "tcs.cli", "analyze",
+        "-m", "locality.cli", "analyze",
         "--db", $db,
         "--run-id", "latest",
         "--out", $debtReport,
@@ -121,7 +121,7 @@ for ($i = 1; $i -le $Repeats; $i++) {
         -PolicyConfig "configs/controller.thermal_credit_60_mixed_class_guard.yaml"
 }
 
-$compareArgs = @("-m", "tcs.cli", "compare-runs") + $summaryArgs
+$compareArgs = @("-m", "locality.cli", "compare-runs") + $summaryArgs
 if ($ReferenceLabel) {
     $compareArgs += @("--reference-label", $ReferenceLabel)
 }

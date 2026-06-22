@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from tcs.analysis.fingerprints import compute_fingerprints, compute_phase_fingerprints
+from locality.analysis.fingerprints import compute_fingerprints, compute_phase_fingerprints
 
 
 def test_compute_fingerprints_by_phase_and_class() -> None:

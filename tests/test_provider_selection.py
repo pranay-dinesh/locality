@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from tcs.telemetry.mock_provider import MockTelemetryProvider
-from tcs.telemetry.providers import select_provider
+from locality.telemetry.mock_provider import MockTelemetryProvider
+from locality.telemetry.providers import select_provider
 
 
 def test_select_provider_mock() -> None:

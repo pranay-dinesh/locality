@@ -161,7 +161,7 @@ def build_serving_command(options: MatrixRunOptions, leg: MatrixLeg) -> list[str
     command = [
         options.python,
         "-m",
-        "tcs.cli",
+        "locality.cli",
         "experiment",
         "controlled-external-serving",
         "--plan",
@@ -281,7 +281,7 @@ def build_compare_command(options: MatrixRunOptions, legs: list[MatrixLeg]) -> l
     command = [
         options.python,
         "-m",
-        "tcs.cli",
+        "locality.cli",
         "compare-runs",
     ]
     for leg in _stable_leg_order(legs):

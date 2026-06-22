@@ -20,7 +20,7 @@ rows keyed by workflow family, engine, model, and GPU pool. The companion
 lost locality, eviction pressure, restore cost, and tool-wait parking
 opportunities.
 
-GPUalpha does not import raw KV tensors. It imports cache/session events and
+Locality does not import raw KV tensors. It imports cache/session events and
 artifact metadata. The advisor uses those events to detect lost locality,
 eviction pressure, restore cost, and tool-wait parking opportunities. This keeps
 the MVP offline and read-only: no routing, no power-limit changes, no raw KV
@@ -81,7 +81,7 @@ For a small standalone fixture, see
 You can run that parser-only fixture with:
 
 ```powershell
-tcs advisor report --source data/agent_trace_examples/openinference_trace.json --out reports/advisor_openinference_example
+locality advisor report --source data/agent_trace_examples/openinference_trace.json --out reports/advisor_openinference_example
 ```
 
 That example intentionally has no joined serving artifact or telemetry DB; it
@@ -98,7 +98,7 @@ The diagnostic block is source-level, not a recommendation. It reports:
 - input format,
 - event count and parsed span count,
 - canonical fields recognized,
-- fields inferred by GPUalpha defaults or timestamp math,
+- fields inferred by Locality defaults or timestamp math,
 - recommended fields missing from the source,
 - alias paths recognized after flattening, such as
   `attributes.openinference.span.kind`.
@@ -142,7 +142,7 @@ the latency metrics, `joules_per_task` feeds the energy metric, and
 `thermal_debt_per_task` feeds the thermal metric.
 
 When a trace explicitly marks independent branch execution with
-`fanout_variant: "sequential"`, GPUalpha can emit
+`fanout_variant: "sequential"`, Locality can emit
 `agent_parallel_fanout_batching`. That recommendation is intentionally
 conservative: it is only a prompt to test releasing known-independent post-tool
 branches together, while checking workflow wall time and per-request tail
@@ -150,13 +150,13 @@ latency.
 
 When a trace includes repeated `response_cache_key` values with
 `response_cache_policy: "baseline"` or little observed `response_cache_hit`,
-GPUalpha can emit `agent_response_cache_dedup`. This is for deterministic
+Locality can emit `agent_response_cache_dedup`. This is for deterministic
 classification, routing, validation, or planning subcalls where exact duplicate
 payload reuse is safe. Verify it against a no-cache baseline by checking
 avoided GPU calls, wall time, and correctness guardrails.
 
 When a trace marks `context_policy: "full-history"` and exposes large
-`context_compaction_opportunity_tokens`, GPUalpha can emit
+`context_compaction_opportunity_tokens`, Locality can emit
 `agent_context_compaction`. This is for agent loops that carry raw prior
 tool/history text into later LLM turns even though a bounded state summary would
 preserve the needed working memory. Verify it by comparing prompt tokens, TTFT,

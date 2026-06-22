@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import sqlite3
 
-from tcs.telemetry.mock_provider import MockTelemetryProvider
-from tcs.telemetry.schema import WorkloadEvent
-from tcs.telemetry.storage import (
+from locality.telemetry.mock_provider import MockTelemetryProvider
+from locality.telemetry.schema import WorkloadEvent
+from locality.telemetry.storage import (
     connect,
     create_run,
     fetch_gpu_samples,

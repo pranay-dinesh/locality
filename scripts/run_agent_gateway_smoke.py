@@ -13,7 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from tcs.agent_gateway import GatewayConfig, GatewayState, build_gateway_handler
+from locality.agent_gateway import GatewayConfig, GatewayState, build_gateway_handler
 
 
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434/v1"
@@ -41,7 +41,7 @@ def build_smoke_payloads(*, model: str) -> list[tuple[str, dict[str, Any]]]:
         {
             "role": "system",
             "content": (
-                "You are serving a GPUalpha local gateway smoke. Return short, "
+                "You are serving a Locality local gateway smoke. Return short, "
                 "generic labels only."
             ),
         },
@@ -120,7 +120,7 @@ def build_session_smoke_payloads(
             },
         ],
         "metadata": {
-            "gpualpha": {
+            "locality": {
                 "session_id": session_id,
                 "session_affinity_key": session_id,
                 "workflow_id": workflow_id,
@@ -134,7 +134,7 @@ def build_session_smoke_payloads(
         },
     }
     cached_payload = json.loads(json.dumps(repeated_payload))
-    cached_payload["metadata"]["gpualpha"]["step_id"] = f"{session_label}-cached-repeat"
+    cached_payload["metadata"]["locality"]["step_id"] = f"{session_label}-cached-repeat"
     followup_payload = {
         "model": model,
         "temperature": 0,
@@ -150,7 +150,7 @@ def build_session_smoke_payloads(
             },
         ],
         "metadata": {
-            "gpualpha": {
+            "locality": {
                 "session_id": session_id,
                 "session_affinity_key": session_id,
                 "workflow_id": workflow_id,
@@ -213,7 +213,7 @@ def run_smoke(
             [
                 sys.executable,
                 "-m",
-                "tcs.cli",
+                "locality.cli",
                 "advisor",
                 "import-check",
                 "--source",
@@ -258,7 +258,7 @@ def post_chat_completion(
             return SmokeCallResult(
                 label=label,
                 status_code=int(response.status),
-                cache_status=response.headers.get("X-GPUalpha-Cache", "unknown"),
+                cache_status=response.headers.get("X-Locality-Cache", "unknown"),
                 response_id=response_id if isinstance(response_id, str) else None,
             )
     except urllib.error.URLError as exc:
@@ -272,7 +272,7 @@ def post_chat_completion(
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Run a reproducible local smoke through the GPUalpha Agent GPU Gateway "
+            "Run a reproducible local smoke through the Locality Gateway "
             "against an OpenAI-compatible upstream."
         )
     )

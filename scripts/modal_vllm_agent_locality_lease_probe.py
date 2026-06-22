@@ -6,15 +6,15 @@ from pathlib import Path
 import modal
 
 
-APP_NAME = "gpualpha-vllm-agent-locality-lease-probe"
+APP_NAME = "locality-vllm-agent-locality-lease-probe"
 MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct"
-REMOTE_REPO_DIR = "/root/gpualpha"
+REMOTE_REPO_DIR = "/root/locality"
 VLLM_PORTS = (8000, 8001)
 MINUTES = 60
 DEFAULT_POLICIES = "round-robin,session-affinity,agent-locality-lease"
 
-hf_cache_vol = modal.Volume.from_name("gpualpha-huggingface-cache", create_if_missing=True)
-vllm_cache_vol = modal.Volume.from_name("gpualpha-vllm-cache", create_if_missing=True)
+hf_cache_vol = modal.Volume.from_name("locality-huggingface-cache", create_if_missing=True)
+vllm_cache_vol = modal.Volume.from_name("locality-vllm-cache", create_if_missing=True)
 
 image = (
     modal.Image.from_registry("nvidia/cuda:12.9.0-devel-ubuntu22.04", add_python="3.12")
@@ -172,7 +172,7 @@ def run_cloud_agent_locality_lease_probe(
             import_cmd = [
                 "python",
                 "-m",
-                "tcs.cli",
+                "locality.cli",
                 "advisor",
                 "import-check",
                 "--source",
@@ -350,7 +350,7 @@ def _build_comparison_summary(
     lease = summaries.get("agent-locality-lease", {})
     affinity = summaries.get("session-affinity", {})
     return {
-        "schema": "gpualpha-modal-agent-locality-lease-comparison-v1",
+        "schema": "locality-modal-agent-locality-lease-comparison-v1",
         "model": model,
         "policies": policies,
         "sessions": sessions,

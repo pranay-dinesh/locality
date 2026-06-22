@@ -12,9 +12,9 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$Tcs = ".venv\Scripts\tcs.exe"
+$Tcs = ".venv\Scripts\locality.exe"
 if (-not (Test-Path $Tcs)) {
-    $Tcs = "tcs"
+    $Tcs = "locality"
 }
 
 if (-not (Test-Path $Source)) {
