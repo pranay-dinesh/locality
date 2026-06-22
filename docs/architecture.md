@@ -1,8 +1,8 @@
 # Locality Architecture
 
-Locality is a local-first, OpenAI-compatible gateway plus an offline advisor for
-agent-aware LLM serving evidence. It is not an inference engine, Kubernetes
-stack, GPU cloud, or production autopilot.
+Locality is a local-first, OpenAI-compatible gateway plus an offline advisor and
+policy replay lab for agent-aware LLM serving evidence. It is not an inference
+engine, Kubernetes stack, GPU cloud, or production autopilot.
 
 ```mermaid
 flowchart LR
@@ -11,6 +11,8 @@ flowchart LR
     Gateway --> BackendB["Local backend B<br/>optional second worker"]
     Gateway --> Trace["Sanitized packet files<br/>agent_trace.jsonl<br/>request_dump.jsonl"]
     Probe["Probe scripts<br/>local or Modal"] --> Gateway
+    Trace --> ReplayLab["Policy Replay Lab<br/>round-robin vs affinity vs leases"]
+    ReplayLab --> ReplayReport["Replay report<br/>winner, deltas, privacy contract"]
     Trace --> Advisor["Offline Advisor"]
     Cache["Cache/session events"] --> Advisor
     Serving["Serving metrics<br/>TTFT / TPOT / latency / cache hits"] --> Advisor
@@ -45,6 +47,15 @@ The advisor reads local files and writes local reports. It combines:
 The output is a ranked suitability matrix plus claim-bounded recommendations. A
 recommendation is a prompt for a human to inspect or benchmark, not an automatic
 control action.
+
+## Policy Replay Path
+
+The Policy Replay Lab reads sanitized `agent_trace.jsonl` output and simulates
+`round-robin`, `session-affinity`, and `agent-locality-lease` locally. It writes
+deterministic JSON and Markdown reports with worker-switch counts, worker
+distribution imbalance, lease reuse, estimated worker-local prefix value,
+response-cache savings, compaction savings, and a claim-bounded recommendation.
+It does not require a live model server or raw request text.
 
 ## Current Policy Experiments
 

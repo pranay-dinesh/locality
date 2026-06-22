@@ -76,6 +76,37 @@ def test_policy_replay_lab_cli_writes_reports(tmp_path: Path) -> None:
     assert (out_dir / "policy_replay_report.md").exists()
 
 
+def test_policy_replay_lab_demo_fixture_has_sharp_winner(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+
+    report = run_policy_replay_lab(trace_path=fixture_dir, out_dir=tmp_path / "demo-report")
+
+    round_robin = report.policies["round-robin"]
+    affinity = report.policies["session-affinity"]
+    lease = report.policies["agent-locality-lease"]
+
+    assert report.recommendation["preferred_policy"] == "agent-locality-lease"
+    assert report.recommendation["deltas"] == {
+        "locality_cache_tokens_vs_round_robin": 3600,
+        "locality_cache_multiplier_vs_round_robin": 2.0,
+        "session_worker_switches_vs_round_robin": -2,
+        "worker_imbalance_vs_session_affinity": -6,
+    }
+    assert round_robin.estimated_locality_cache_value_tokens == 3600
+    assert affinity.estimated_locality_cache_value_tokens == 7200
+    assert affinity.worker_distribution_imbalance == 6
+    assert lease.estimated_locality_cache_value_tokens == 7200
+    assert lease.locality_lease_reuse_count == 4
+    assert lease.worker_distribution_imbalance == 0
+
+    markdown = (tmp_path / "demo-report" / "policy_replay_report.md").read_text(
+        encoding="utf-8"
+    )
+    assert "2.00x round-robin" in markdown
+    assert "| Worker-count imbalance | 0 | 0 | 6 |" in markdown
+
+
 def _write_agent_trace(tmp_path: Path) -> Path:
     rows = [
         {
@@ -176,4 +207,3 @@ def _write_agent_trace(tmp_path: Path) -> Path:
         encoding="utf-8",
     )
     return trace_path
-

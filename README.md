@@ -3,11 +3,14 @@
 [![CI](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Locality is a read-only advisor prototype for agentic LLM GPU fleets.
+Locality is a local-first, OpenAI-compatible agent gateway and offline policy
+replay lab for agentic LLM GPU fleets.
 
 It ingests agent traces, serving metrics, cache/session events, and GPU
 telemetry, then produces a suitability matrix that explains which
 model-engine-GPU-pool choices look safer or more efficient for a workflow.
+It can also replay sanitized gateway traces offline to compare routing/cache
+policies before anyone changes production traffic.
 
 The project started as thermal scheduling research. That work is still useful,
 but it now sits underneath the bigger product thesis: agent workloads use GPUs
@@ -25,15 +28,25 @@ If you are new to the repo:
 
 1. Read [Architecture](docs/architecture.md) for the gateway, packet, advisor,
    and benchmark-lab shape.
-2. Run the joined-context demo:
+2. Run the offline [Policy Replay Lab](docs/policy_replay_lab.md) proof:
+
+   ```powershell
+   locality policy-replay-lab --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_replay_lab_demo
+   ```
+
+   Expected headline: `agent-locality-lease` preserves the same estimated
+   worker-local prefix value as static session affinity, `2.00x` round-robin,
+   while avoiding static affinity's worker imbalance.
+
+3. Run the joined-context advisor demo:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts/run_joined_context_demo.ps1
    ```
 
-3. Inspect `reports/advisor_joined_context_example/advisor_summary.md` and
+4. Inspect `reports/advisor_joined_context_example/advisor_summary.md` and
    `reports/advisor_joined_context_example/suitability_matrix.csv`.
-4. Validate the public packet:
+5. Validate the public packet:
 
    ```powershell
    .venv\Scripts\python.exe scripts\check_public_readiness.py
@@ -54,6 +67,8 @@ For contribution workflow and claim boundaries, see
 - GPU telemetry collection into SQLite from mock and NVIDIA providers.
 - Advisor reports with a ranked suitability matrix, import diagnostics,
   warnings, and claim-bounded recommendations.
+- Offline Policy Replay Lab reports that compare `round-robin`,
+  `session-affinity`, and `agent-locality-lease` on sanitized gateway traces.
 - Thermal scheduling research paths, including simulator experiments, external
   CUDA workload tests, and policy comparison tooling.
 - Tests that pass without requiring an NVIDIA GPU.
@@ -263,6 +278,20 @@ and `agent-locality-lease`, then records per-session switches, lease reuse
 counts, and fixed lease reason labels in `lease_probe_summary.json`. When both
 upstream URLs point at the same local server, this is routing and packet evidence
 only; it is not a physical multi-GPU performance result.
+
+To replay an already-sanitized gateway trace offline without starting any model
+server:
+
+```powershell
+locality policy-replay-lab --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_replay_lab_demo
+```
+
+The bundled fixture produces a deterministic winner: `agent-locality-lease`
+preserves `7,200` estimated worker-local prefix tokens, `2.00x` the
+round-robin value, while matching static session affinity's locality value and
+avoiding its sticky worker-count imbalance (`0` vs `6`). See
+[Policy Replay Lab](docs/policy_replay_lab.md) for the report shape and input
+contract.
 
 To run a true cloud vLLM packet without installing WSL, use:
 

@@ -1866,11 +1866,11 @@ def policy_replay_lab_cmd(
         raise typer.Exit(code=1) from exc
 
     table = Table(title="Policy Replay Lab")
-    table.add_column("Policy")
+    table.add_column("Policy", no_wrap=True)
     table.add_column("Switches", justify="right")
-    table.add_column("Imbalance", justify="right")
-    table.add_column("Lease reuse", justify="right")
-    table.add_column("Locality/cache tokens", justify="right")
+    table.add_column("Imbal", justify="right")
+    table.add_column("Leases", justify="right")
+    table.add_column("Tokens", justify="right")
     for policy in REPLAY_POLICIES:
         result = report.policies[policy]
         table.add_row(

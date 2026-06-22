@@ -377,12 +377,35 @@ def recommend_policy(
             tie_order[result.policy],
         ),
     )
+    round_robin = policies["round-robin"]
+    session_affinity = policies["session-affinity"]
+    locality_multiplier = _ratio_float(
+        preferred.estimated_locality_cache_value_tokens,
+        round_robin.estimated_locality_cache_value_tokens,
+    )
+    locality_delta_vs_round_robin = (
+        preferred.estimated_locality_cache_value_tokens
+        - round_robin.estimated_locality_cache_value_tokens
+    )
+    switch_delta_vs_round_robin = (
+        preferred.session_worker_switch_count
+        - round_robin.session_worker_switch_count
+    )
+    imbalance_delta_vs_session_affinity = (
+        preferred.worker_distribution_imbalance
+        - session_affinity.worker_distribution_imbalance
+    )
     if max_locality_value > 0:
+        multiplier_text = (
+            f" ({locality_multiplier:.2f}x round-robin)"
+            if locality_multiplier is not None
+            else ""
+        )
         reason = (
             f"Prefer {preferred.policy}: it preserves "
             f"{preferred.estimated_locality_cache_value_tokens} estimated "
-            "worker-local prefix tokens while recording "
-            f"{preferred.session_worker_switch_count} session worker switches and "
+            f"worker-local prefix tokens{multiplier_text} while recording "
+            f"a session worker switch count of {preferred.session_worker_switch_count} and "
             f"{preferred.worker_distribution_imbalance} worker-count imbalance. "
             f"Runner-up {runner_up.policy} preserves "
             f"{runner_up.estimated_locality_cache_value_tokens} tokens."
@@ -403,6 +426,18 @@ def recommend_policy(
             "then minimize session worker switches",
         ],
         "runner_up_policy": runner_up.policy,
+        "headline": _recommendation_headline(
+            preferred=preferred,
+            round_robin=round_robin,
+            session_affinity=session_affinity,
+            locality_multiplier=locality_multiplier,
+        ),
+        "deltas": {
+            "locality_cache_tokens_vs_round_robin": locality_delta_vs_round_robin,
+            "locality_cache_multiplier_vs_round_robin": locality_multiplier,
+            "session_worker_switches_vs_round_robin": switch_delta_vs_round_robin,
+            "worker_imbalance_vs_session_affinity": imbalance_delta_vs_session_affinity,
+        },
         "policy_scores": {
             policy: {
                 "estimated_locality_cache_value_tokens": (
@@ -454,6 +489,32 @@ def policy_replay_report_to_dict(report: PolicyReplayReport) -> dict[str, Any]:
     }
 
 
+def _recommendation_headline(
+    *,
+    preferred: PolicyReplayResult,
+    round_robin: PolicyReplayResult,
+    session_affinity: PolicyReplayResult,
+    locality_multiplier: float | None,
+) -> str:
+    multiplier_text = (
+        f"{locality_multiplier:.2f}x round-robin"
+        if locality_multiplier is not None
+        else "new worker-local cache signal versus round-robin"
+    )
+    switch_delta = preferred.session_worker_switch_count - round_robin.session_worker_switch_count
+    imbalance_delta = (
+        preferred.worker_distribution_imbalance
+        - session_affinity.worker_distribution_imbalance
+    )
+    return (
+        f"{preferred.policy} preserves "
+        f"{preferred.estimated_locality_cache_value_tokens} estimated worker-local "
+        f"prefix tokens ({multiplier_text}), changes session worker switches by "
+        f"{switch_delta:+d} versus round-robin, and changes worker-count imbalance "
+        f"by {imbalance_delta:+d} versus static session affinity."
+    )
+
+
 def render_policy_replay_markdown(report: PolicyReplayReport) -> str:
     lines = [
         "# Locality Policy Replay Lab",
@@ -465,7 +526,40 @@ def render_policy_replay_markdown(report: PolicyReplayReport) -> str:
         "",
         "## Recommendation",
         "",
+        f"**Winner:** `{report.recommendation['preferred_policy']}`",
+        "",
+        str(report.recommendation["headline"]),
+        "",
         str(report.recommendation["reason"]),
+        "",
+        "## Proof Snapshot",
+        "",
+        "| Metric | Winner | Round-robin | Session-affinity |",
+        "|---|---:|---:|---:|",
+        _snapshot_row(
+            "Estimated worker-local prefix tokens",
+            report.recommendation["preferred_policy"],
+            report.policies,
+            "estimated_locality_cache_value_tokens",
+        ),
+        _snapshot_row(
+            "Session worker switches",
+            report.recommendation["preferred_policy"],
+            report.policies,
+            "session_worker_switch_count",
+        ),
+        _snapshot_row(
+            "Worker-count imbalance",
+            report.recommendation["preferred_policy"],
+            report.policies,
+            "worker_distribution_imbalance",
+        ),
+        _snapshot_row(
+            "Lease reuse count",
+            report.recommendation["preferred_policy"],
+            report.policies,
+            "locality_lease_reuse_count",
+        ),
         "",
         "## Policy Metrics",
         "",
@@ -508,6 +602,34 @@ def render_policy_replay_markdown(report: PolicyReplayReport) -> str:
         ]
     )
     return "\n".join(lines)
+
+
+def _snapshot_row(
+    label: str,
+    preferred_policy: Any,
+    policies: dict[ReplayPolicy, PolicyReplayResult],
+    metric_name: str,
+) -> str:
+    preferred_key: ReplayPolicy = "agent-locality-lease"
+    if preferred_policy == "round-robin":
+        preferred_key = "round-robin"
+    elif preferred_policy == "session-affinity":
+        preferred_key = "session-affinity"
+    preferred = policies[preferred_key]
+    round_robin = policies["round-robin"]
+    session_affinity = policies["session-affinity"]
+    return (
+        f"| {label} | {_metric_value(preferred, metric_name)} | "
+        f"{_metric_value(round_robin, metric_name)} | "
+        f"{_metric_value(session_affinity, metric_name)} |"
+    )
+
+
+def _metric_value(result: PolicyReplayResult, metric_name: str) -> str:
+    value = getattr(result, metric_name)
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value)
 
 
 def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:
@@ -877,3 +999,9 @@ def _worker_distribution_imbalance_ratio(worker_counts: dict[str, int]) -> float
     if mean <= 0:
         return None
     return round((max(values) - min(values)) / mean, 6)
+
+
+def _ratio_float(numerator: int, denominator: int) -> float | None:
+    if denominator <= 0:
+        return None
+    return round(numerator / denominator, 6)
