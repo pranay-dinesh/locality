@@ -47,7 +47,6 @@ FORBIDDEN_POSITIVE_CLAIMS = (
 
 REQUIRED_OPEN_SOURCE_FILES = (
     "LICENSE",
-    "NOTICE",
     "CONTRIBUTING.md",
     "SECURITY.md",
     "CODE_OF_CONDUCT.md",
@@ -285,8 +284,8 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
         name != "gpualpha"
         or "read-only advisor" not in description.lower()
         or "gpualpha" not in scripts
-        or "Apache-2.0" not in license_text
-        or "Apache Software License" not in classifier_text
+        or "MIT" not in license_text
+        or "MIT License" not in classifier_text
     ):
         return _check(
             "project_metadata_pivoted",
@@ -297,7 +296,7 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
     return _check(
         "project_metadata_pivoted",
         "pass",
-        "gpualpha / Apache-2.0",
+        "gpualpha / MIT",
         "Project metadata matches the public product framing and license.",
     )
 

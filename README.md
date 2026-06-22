@@ -1,7 +1,7 @@
 # GPUalpha
 
 [![CI](https://github.com/pranay-dinesh/gpuALPHA/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/gpuALPHA/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 GPUalpha is a read-only advisor prototype for agentic LLM GPU fleets.
 
@@ -73,7 +73,7 @@ more synthetic scheduler tuning.
 
 ## Open Source Status
 
-GPUalpha is licensed under the [Apache License 2.0](LICENSE). The project is
+GPUalpha is licensed under the [MIT License](LICENSE). The project is
 alpha-stage: useful for local experiments, trace import validation, and
 reproducible benchmark packets, but not a production control plane.
 

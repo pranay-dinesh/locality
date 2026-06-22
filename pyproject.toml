@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Read-only advisor prototype for agentic LLM GPU fleets"
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "Apache-2.0" }
+license = { text = "MIT" }
 authors = [
   { name = "Pranay Dinesh" },
 ]
@@ -26,7 +26,7 @@ classifiers = [
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: Apache Software License",
+  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Topic :: Software Development :: Testing",

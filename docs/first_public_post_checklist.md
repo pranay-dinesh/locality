@@ -27,9 +27,9 @@ Open:
 
 Post only when the readiness report says `pass`.
 
-The readiness gate also checks the open-source basics: `LICENSE`, `NOTICE`,
-`CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, CI, and the
-architecture overview.
+The readiness gate also checks the open-source basics: `LICENSE`,
+`CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, CI, and the architecture
+overview.
 
 ## Attach These Cards
 
