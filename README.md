@@ -149,6 +149,34 @@ For a longer local RTX 5060 pressure run:
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
+To put a thin agent-aware gateway in front of a local OpenAI-compatible server:
+
+```powershell
+gpualpha agent-gateway --upstream-base-url http://127.0.0.1:8000/v1 --port 8088
+```
+
+Point an agent SDK at `http://127.0.0.1:8088/v1`. The gateway forwards
+`/v1/chat/completions`, canonicalizes stable system/developer context ahead of
+dynamic turns, maps `developer` messages to `system` by default for broad local
+engine compatibility, deduplicates deterministic repeated calls when
+`temperature` is `0`, and writes sanitized `agent_trace.jsonl` plus
+`request_dump.jsonl` packet files under `runs/agent_gpu_gateway_<timestamp>/`.
+
+Agents can opt into safe context compaction by adding request metadata:
+
+```json
+{
+  "metadata": {
+    "gpualpha": {
+      "compact_history": true,
+      "compacted_context": "safe summary of prior history; no raw tool output",
+      "session_id": "sess-local",
+      "step_id": "edit-03"
+    }
+  }
+}
+```
+
 To run a true cloud vLLM packet without installing WSL, use:
 
 ```powershell

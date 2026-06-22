@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import platform
 import shutil
 import shlex
@@ -21,6 +22,7 @@ import typer
 import yaml
 from rich.table import Table
 
+from tcs.agent_gateway import GatewayConfig, run_gateway_server
 from tcs.advisor import (
     run_advisor_claim_report,
     run_advisor_dossier,
@@ -409,6 +411,73 @@ def doctor() -> None:
 
     if not sqlite_ok:
         raise typer.Exit(code=1)
+
+
+@app.command("agent-gateway")
+def agent_gateway_cmd(
+    upstream_base_url: str = typer.Option(
+        "http://127.0.0.1:8000/v1",
+        "--upstream-base-url",
+        help="OpenAI-compatible upstream base URL, for example a local vLLM /v1 endpoint.",
+    ),
+    host: str = typer.Option("127.0.0.1", "--host", help="Gateway bind host."),
+    port: int = typer.Option(8088, "--port", help="Gateway bind port."),
+    trace_dir: Optional[Path] = typer.Option(
+        None,
+        "--trace-dir",
+        help="Directory for sanitized GPUalpha packet traces.",
+    ),
+    engine: str = typer.Option("openai-compatible", "--engine", help="Trace engine label."),
+    gpu_pool: str = typer.Option(
+        "local-agent-gpu-gateway",
+        "--gpu-pool",
+        help="Trace GPU pool label.",
+    ),
+    worker_id: str = typer.Option(
+        "local-upstream-worker",
+        "--worker-id",
+        help="Trace upstream worker label.",
+    ),
+    developer_role_mode: Literal["system", "preserve"] = typer.Option(
+        "system",
+        "--developer-role-mode",
+        help="Map developer messages to system for broad vLLM/SGLang compatibility.",
+    ),
+    response_cache: bool = typer.Option(
+        True,
+        "--response-cache/--no-response-cache",
+        help="Deduplicate deterministic repeated chat-completion payloads.",
+    ),
+    api_key_env: Optional[str] = typer.Option(
+        None,
+        "--api-key-env",
+        help="Optional environment variable containing a bearer token for upstream.",
+    ),
+    timeout_sec: float = typer.Option(300.0, "--timeout-sec", help="Upstream timeout."),
+) -> None:
+    """Run a thin local OpenAI-compatible agent GPU gateway."""
+
+    run_dir = trace_dir or Path("runs") / (
+        "agent_gpu_gateway_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    )
+    upstream_api_key = os.environ.get(api_key_env) if api_key_env else None
+    config = GatewayConfig(
+        upstream_base_url=upstream_base_url,
+        trace_dir=run_dir,
+        engine=engine,
+        gpu_pool=gpu_pool,
+        worker_id=worker_id,
+        developer_role_mode=developer_role_mode,
+        enable_response_cache=response_cache,
+        upstream_api_key=upstream_api_key,
+        request_timeout_sec=timeout_sec,
+    )
+    console.print(
+        f"Agent GPU gateway: http://{host}:{port}/v1 -> {upstream_base_url}",
+        soft_wrap=True,
+    )
+    console.print(f"Writing sanitized packet traces to {run_dir}", soft_wrap=True)
+    run_gateway_server(config, host=host, port=port)
 
 
 @app.command("collect")
