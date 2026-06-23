@@ -322,6 +322,17 @@ The replay path also accepts JSON exports with top-level `spans` or `events`
 arrays and nested OpenInference-style attributes, so a sanitized export such as
 `data/agent_trace_examples/openinference_trace.json` can be replayed directly.
 
+To join a replay prediction to recorded or live probe evidence, write a
+validation ledger:
+
+```powershell
+locality policy-validation-ledger --prediction reports/policy_validation_prediction_demo/policy_sweep_report.json --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/policy_validation_ledger_demo
+```
+
+The bundled ledger fixture confirms the replay prediction
+`agent-locality-lease@250ms` against recorded aggregate vLLM-style evidence. See
+[Policy Validation Ledger](docs/policy_validation_ledger.md).
+
 To run a true cloud vLLM packet without installing WSL, use:
 
 ```powershell

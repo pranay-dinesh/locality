@@ -141,3 +141,6 @@ The bundled scenarios are intentionally different:
 
 This is the point of the lab: it can recommend the boring policy when the trace
 does not support a cache/locality intervention.
+
+For the next step, join a replay or sweep prediction to live/recorded probe
+evidence with the [Policy Validation Ledger](policy_validation_ledger.md).

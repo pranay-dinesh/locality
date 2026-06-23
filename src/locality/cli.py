@@ -92,6 +92,7 @@ from locality.policy_replay import (
     run_policy_replay_lab,
     run_policy_sweep,
 )
+from locality.policy_validation import run_policy_validation_ledger
 from locality.telemetry.base import TelemetryProvider
 from locality.telemetry.providers import ProviderSelectionError, select_provider
 from locality.telemetry.storage import connect, create_run, finalize_run, initialize_schema
@@ -2037,6 +2038,65 @@ def policy_discovery_suite_cmd(
     console.print(table)
     console.print(str(report.recommendation["headline"]), soft_wrap=True)
     console.print(f"Report: {report.out_dir}")
+
+
+@app.command("policy-validation-ledger")
+def policy_validation_ledger_cmd(
+    prediction: Path = typer.Option(
+        ...,
+        "--prediction",
+        help="Policy replay, sweep, or single-scenario discovery JSON report.",
+    ),
+    validation: Path = typer.Option(
+        ...,
+        "--validation",
+        help="Live or recorded policy comparison JSON with per-policy summaries.",
+    ),
+    out: Path = typer.Option(..., "--out", help="Output validation ledger directory."),
+) -> None:
+    """Join replay prediction to live/recorded validation evidence."""
+
+    try:
+        ledger = run_policy_validation_ledger(
+            prediction_path=prediction,
+            validation_path=validation,
+            out_dir=out,
+        )
+    except Exception as exc:
+        console.print(f"[red]Policy validation ledger failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Policy Validation Ledger")
+    table.add_column("Policy", no_wrap=True)
+    table.add_column("Switches", justify="right")
+    table.add_column("Imbal", justify="right")
+    table.add_column("Prefix hit", justify="right")
+    table.add_column("Warm TTFT", justify="right")
+    for observation in ledger.observations:
+        label = (
+            observation.policy
+            if observation.lease_ms is None
+            else f"{observation.policy}@{observation.lease_ms}ms"
+        )
+        table.add_row(
+            label,
+            str(observation.session_worker_switch_count)
+            if observation.session_worker_switch_count is not None
+            else "n/a",
+            str(observation.worker_distribution_imbalance)
+            if observation.worker_distribution_imbalance is not None
+            else "n/a",
+            f"{observation.locality_hit_ratio:.3f}"
+            if observation.locality_hit_ratio is not None
+            else "n/a",
+            f"{observation.warm_ttft_p50_ms:.3f}"
+            if observation.warm_ttft_p50_ms is not None
+            else "n/a",
+        )
+    console.print(table)
+    console.print(f"Verdict: {ledger.verdict}")
+    console.print(ledger.reason, soft_wrap=True)
+    console.print(f"Report: {ledger.out_dir}")
 
 
 @app.command("compare-runs")

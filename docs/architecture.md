@@ -59,7 +59,10 @@ The companion policy sweep reruns bounded lease durations to find the shortest
 lease window that preserves locality without becoming static stickiness. The
 policy discovery suite runs multiple sanitized workload shapes and can choose
 `round-robin`, `session-affinity`, or a bounded lease when each is appropriate.
-It does not require a live model server or raw request text.
+The policy validation ledger then joins a replay prediction to live or recorded
+probe evidence and marks it confirmed, partially confirmed, failed, or
+inconclusive. The replay path does not require a live model server or raw
+request text.
 
 ## Current Policy Experiments
 

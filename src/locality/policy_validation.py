@@ -1,0 +1,478 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal, cast
+
+from locality.policy_replay import ReplayPolicy
+
+ValidationVerdict = Literal["confirmed", "partially_confirmed", "failed", "inconclusive"]
+
+
+@dataclass(frozen=True)
+class PolicyValidationObservation:
+    policy: ReplayPolicy
+    lease_ms: int | None
+    session_worker_switch_count: int | None
+    worker_distribution_imbalance: int | None
+    locality_hit_ratio: float | None
+    ttft_p50_ms: float | None
+    ttft_p95_ms: float | None
+    warm_ttft_p50_ms: float | None
+    useful_tokens_per_sec: float | None
+
+
+@dataclass(frozen=True)
+class PolicyValidationLedger:
+    prediction_path: Path
+    validation_path: Path
+    out_dir: Path
+    predicted_policy: ReplayPolicy
+    predicted_lease_ms: int | None
+    observed_winner: PolicyValidationObservation | None
+    observations: tuple[PolicyValidationObservation, ...]
+    verdict: ValidationVerdict
+    reason: str
+
+
+def run_policy_validation_ledger(
+    *,
+    prediction_path: Path,
+    validation_path: Path,
+    out_dir: Path,
+) -> PolicyValidationLedger:
+    prediction = _load_json(prediction_path)
+    validation = _load_json(validation_path)
+    predicted_policy, predicted_lease_ms = _predicted_policy_from_report(prediction)
+    observations = _observations_from_validation(validation)
+    observed_winner = _select_observed_winner(observations)
+    verdict, reason = _validation_verdict(
+        predicted_policy=predicted_policy,
+        predicted_lease_ms=predicted_lease_ms,
+        observed_winner=observed_winner,
+        observations=observations,
+    )
+    ledger = PolicyValidationLedger(
+        prediction_path=prediction_path,
+        validation_path=validation_path,
+        out_dir=out_dir,
+        predicted_policy=predicted_policy,
+        predicted_lease_ms=predicted_lease_ms,
+        observed_winner=observed_winner,
+        observations=observations,
+        verdict=verdict,
+        reason=reason,
+    )
+    write_policy_validation_ledger(ledger)
+    return ledger
+
+
+def write_policy_validation_ledger(ledger: PolicyValidationLedger) -> None:
+    ledger.out_dir.mkdir(parents=True, exist_ok=True)
+    payload = policy_validation_ledger_to_dict(ledger)
+    (ledger.out_dir / "policy_validation_ledger.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (ledger.out_dir / "policy_validation_ledger.md").write_text(
+        render_policy_validation_ledger_markdown(ledger),
+        encoding="utf-8",
+    )
+
+
+def policy_validation_ledger_to_dict(ledger: PolicyValidationLedger) -> dict[str, Any]:
+    return {
+        "schema": "locality-policy-validation-ledger-v1",
+        "prediction_path": str(ledger.prediction_path),
+        "validation_path": str(ledger.validation_path),
+        "prediction": {
+            "policy": ledger.predicted_policy,
+            "lease_ms": ledger.predicted_lease_ms,
+            "label": _policy_label(ledger.predicted_policy, ledger.predicted_lease_ms),
+        },
+        "observed_winner": (
+            _observation_to_dict(ledger.observed_winner)
+            if ledger.observed_winner is not None
+            else None
+        ),
+        "verdict": ledger.verdict,
+        "reason": ledger.reason,
+        "observations": [_observation_to_dict(item) for item in ledger.observations],
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": "policy labels, routing metrics, latency summaries, and token rates only",
+        },
+    }
+
+
+def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> str:
+    predicted_label = _policy_label(ledger.predicted_policy, ledger.predicted_lease_ms)
+    observed_label = (
+        _observation_label(ledger.observed_winner)
+        if ledger.observed_winner is not None
+        else "none"
+    )
+    lines = [
+        "# Locality Policy Validation Ledger",
+        "",
+        f"Prediction report: `{ledger.prediction_path}`",
+        f"Validation evidence: `{ledger.validation_path}`",
+        "",
+        "## Verdict",
+        "",
+        f"**{ledger.verdict}**",
+        "",
+        f"Predicted winner: `{predicted_label}`",
+        f"Observed winner: `{observed_label}`",
+        "",
+        ledger.reason,
+        "",
+        "## Observed Policy Metrics",
+        "",
+        (
+            "| Policy | Switches | Imbalance | Prefix hit ratio | "
+            "TTFT p50 | TTFT p95 | Warm TTFT p50 | Tokens/sec |"
+        ),
+        "|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for observation in ledger.observations:
+        lines.append(
+            f"| {_observation_label(observation)} | "
+            f"{_format_optional_int(observation.session_worker_switch_count)} | "
+            f"{_format_optional_int(observation.worker_distribution_imbalance)} | "
+            f"{_format_optional_float(observation.locality_hit_ratio)} | "
+            f"{_format_optional_float(observation.ttft_p50_ms)} | "
+            f"{_format_optional_float(observation.ttft_p95_ms)} | "
+            f"{_format_optional_float(observation.warm_ttft_p50_ms)} | "
+            f"{_format_optional_float(observation.useful_tokens_per_sec)} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Privacy",
+            "",
+            (
+                "This ledger joins a replay prediction to live or recorded probe metrics. "
+                "It does not include prompts, completions, tool outputs, code, logs, secrets, "
+                "or customer text."
+            ),
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _load_json(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"{path} must contain a JSON object")
+    return payload
+
+
+def _predicted_policy_from_report(payload: dict[str, Any]) -> tuple[ReplayPolicy, int | None]:
+    schema = str(payload.get("schema") or "")
+    if schema == "locality-policy-sweep-v1":
+        recommendation = _dict_value(payload.get("recommendation"))
+        return (
+            _coerce_policy(recommendation.get("preferred_policy")),
+            _optional_int(recommendation.get("preferred_lease_ms")),
+        )
+    if schema == "locality-policy-replay-lab-v1":
+        recommendation = _dict_value(payload.get("recommendation"))
+        return _coerce_policy(recommendation.get("preferred_policy")), None
+    if schema == "locality-policy-discovery-suite-v1":
+        scenarios = _list_value(payload.get("scenarios"))
+        if len(scenarios) != 1:
+            raise ValueError(
+                "validation ledger needs a single-scenario prediction; use a replay or sweep report"
+            )
+        scenario = _dict_value(scenarios[0])
+        winner = _dict_value(scenario.get("winner"))
+        return _coerce_policy(winner.get("policy")), _optional_int(winner.get("lease_ms"))
+    raise ValueError(f"unsupported prediction schema: {schema or '<missing>'}")
+
+
+def _observations_from_validation(payload: dict[str, Any]) -> tuple[PolicyValidationObservation, ...]:
+    summaries = payload.get("summaries")
+    if isinstance(summaries, dict):
+        return tuple(
+            _observation_from_summary(policy_name, _dict_value(summary))
+            for policy_name, summary in sorted(summaries.items())
+        )
+
+    observations = payload.get("observations")
+    if isinstance(observations, list):
+        return tuple(
+            _observation_from_summary(
+                str(_dict_value(item).get("policy") or _dict_value(item).get("label") or ""),
+                _dict_value(item),
+            )
+            for item in observations
+        )
+    raise ValueError(
+        "validation evidence must contain a summaries object or observations array"
+    )
+
+
+def _observation_from_summary(
+    policy_name: str,
+    summary: dict[str, Any],
+) -> PolicyValidationObservation:
+    policy = _coerce_policy(summary.get("policy") or policy_name)
+    return PolicyValidationObservation(
+        policy=policy,
+        lease_ms=_optional_int(summary.get("lease_ms")) if policy == "agent-locality-lease" else None,
+        session_worker_switch_count=_optional_int(summary.get("session_worker_switch_count")),
+        worker_distribution_imbalance=_worker_distribution_imbalance(summary),
+        locality_hit_ratio=_optional_float(summary.get("expected_worker_prefix_hit_ratio")),
+        ttft_p50_ms=_optional_float(summary.get("ttft_p50_ms")),
+        ttft_p95_ms=_optional_float(summary.get("ttft_p95_ms")),
+        warm_ttft_p50_ms=_optional_float(summary.get("warm_ttft_p50_ms")),
+        useful_tokens_per_sec=_optional_float(summary.get("useful_tokens_per_sec")),
+    )
+
+
+def _select_observed_winner(
+    observations: tuple[PolicyValidationObservation, ...],
+) -> PolicyValidationObservation | None:
+    if not observations:
+        return None
+    return min(observations, key=_observed_winner_rank)
+
+
+def _observed_winner_rank(
+    observation: PolicyValidationObservation,
+) -> tuple[float, float, int, int, float, int]:
+    return (
+        -_float_or_negative_one(observation.locality_hit_ratio),
+        _float_or_large(observation.warm_ttft_p50_ms),
+        observation.session_worker_switch_count
+        if observation.session_worker_switch_count is not None
+        else 1_000_000,
+        observation.worker_distribution_imbalance
+        if observation.worker_distribution_imbalance is not None
+        else 1_000_000,
+        _float_or_large(observation.ttft_p95_ms),
+        _policy_complexity_rank(observation),
+    )
+
+
+def _validation_verdict(
+    *,
+    predicted_policy: ReplayPolicy,
+    predicted_lease_ms: int | None,
+    observed_winner: PolicyValidationObservation | None,
+    observations: tuple[PolicyValidationObservation, ...],
+) -> tuple[ValidationVerdict, str]:
+    if observed_winner is None:
+        return "inconclusive", "No validation observations were present."
+
+    predicted_label = _policy_label(predicted_policy, predicted_lease_ms)
+    observed_label = _observation_label(observed_winner)
+    predicted_observation = _matching_observation(
+        observations,
+        policy=predicted_policy,
+        lease_ms=predicted_lease_ms,
+    )
+    if predicted_observation is None:
+        return (
+            "inconclusive",
+            f"Prediction `{predicted_label}` was not present in validation evidence.",
+        )
+    if _policy_matches_observation(
+        observed_winner,
+        policy=predicted_policy,
+        lease_ms=predicted_lease_ms,
+    ):
+        return (
+            "confirmed",
+            (
+                f"Replay predicted `{predicted_label}`, and validation selected "
+                f"`{observed_label}` using locality hit ratio, warm TTFT, switches, and balance."
+            ),
+        )
+
+    if observed_winner.policy == predicted_policy:
+        return (
+            "partially_confirmed",
+            (
+                f"Replay predicted `{predicted_label}`. Validation favored the same policy family "
+                f"as `{observed_label}`, but the lease duration differed or was not recorded."
+            ),
+        )
+
+    predicted_hit_ratio = _float_or_negative_one(predicted_observation.locality_hit_ratio)
+    winner_hit_ratio = _float_or_negative_one(observed_winner.locality_hit_ratio)
+    if predicted_hit_ratio >= winner_hit_ratio and predicted_observation.session_worker_switch_count == (
+        observed_winner.session_worker_switch_count
+    ):
+        return (
+            "partially_confirmed",
+            (
+                f"Replay predicted `{predicted_label}`. Validation selected `{observed_label}`, "
+                "but the predicted policy matched the winner on primary locality/switch metrics."
+            ),
+        )
+
+    return (
+        "failed",
+        f"Replay predicted `{predicted_label}`, but validation selected `{observed_label}`.",
+    )
+
+
+def _matching_observation(
+    observations: tuple[PolicyValidationObservation, ...],
+    *,
+    policy: ReplayPolicy,
+    lease_ms: int | None,
+) -> PolicyValidationObservation | None:
+    policy_only_match: PolicyValidationObservation | None = None
+    for observation in observations:
+        if observation.policy != policy:
+            continue
+        if lease_ms is None or observation.lease_ms == lease_ms:
+            return observation
+        policy_only_match = observation
+    return policy_only_match
+
+
+def _policy_matches_observation(
+    observation: PolicyValidationObservation,
+    *,
+    policy: ReplayPolicy,
+    lease_ms: int | None,
+) -> bool:
+    if observation.policy != policy:
+        return False
+    return lease_ms is None or observation.lease_ms in {None, lease_ms}
+
+
+def _worker_distribution_imbalance(summary: dict[str, Any]) -> int | None:
+    direct = _optional_int(summary.get("worker_distribution_imbalance"))
+    if direct is not None:
+        return direct
+    counts = summary.get("upstream_counts") or summary.get("worker_counts")
+    if not isinstance(counts, dict) or not counts:
+        return None
+    values = [_optional_int(value) for value in counts.values()]
+    numeric = [value for value in values if value is not None]
+    if not numeric:
+        return None
+    return max(numeric) - min(numeric)
+
+
+def _observation_to_dict(observation: PolicyValidationObservation) -> dict[str, Any]:
+    return {
+        "label": _observation_label(observation),
+        "policy": observation.policy,
+        "lease_ms": observation.lease_ms,
+        "session_worker_switch_count": observation.session_worker_switch_count,
+        "worker_distribution_imbalance": observation.worker_distribution_imbalance,
+        "locality_hit_ratio": observation.locality_hit_ratio,
+        "ttft_p50_ms": observation.ttft_p50_ms,
+        "ttft_p95_ms": observation.ttft_p95_ms,
+        "warm_ttft_p50_ms": observation.warm_ttft_p50_ms,
+        "useful_tokens_per_sec": observation.useful_tokens_per_sec,
+    }
+
+
+def _observation_label(observation: PolicyValidationObservation) -> str:
+    return _policy_label(observation.policy, observation.lease_ms)
+
+
+def _policy_label(policy: ReplayPolicy, lease_ms: int | None) -> str:
+    if policy == "agent-locality-lease" and lease_ms is not None:
+        return f"{policy}@{lease_ms}ms"
+    return policy
+
+
+def _policy_complexity_rank(observation: PolicyValidationObservation) -> int:
+    if observation.policy == "round-robin":
+        return 0
+    if observation.policy == "session-affinity":
+        return 1
+    return 2
+
+
+def _coerce_policy(value: Any) -> ReplayPolicy:
+    if isinstance(value, str):
+        normalized = value.strip().lower().replace("_", "-")
+        if normalized in {"round-robin", "session-affinity", "agent-locality-lease"}:
+            return cast(ReplayPolicy, normalized)
+        if normalized == "affinity":
+            return "session-affinity"
+    raise ValueError(f"unsupported policy: {value!r}")
+
+
+def _dict_value(value: Any) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    return {}
+
+
+def _list_value(value: Any) -> list[Any]:
+    if isinstance(value, list):
+        return value
+    return []
+
+
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        try:
+            return int(stripped)
+        except ValueError:
+            return None
+    return None
+
+
+def _optional_float(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        try:
+            return float(stripped)
+        except ValueError:
+            return None
+    return None
+
+
+def _float_or_large(value: float | None) -> float:
+    if value is None:
+        return 1_000_000_000.0
+    return value
+
+
+def _float_or_negative_one(value: float | None) -> float:
+    if value is None:
+        return -1.0
+    return value
+
+
+def _format_optional_int(value: int | None) -> str:
+    if value is None:
+        return "n/a"
+    return str(value)
+
+
+def _format_optional_float(value: float | None) -> str:
+    if value is None:
+        return "n/a"
+    return f"{value:.3f}"

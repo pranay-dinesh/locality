@@ -1,0 +1,59 @@
+{
+  "schema": "locality-recorded-agent-locality-lease-validation-v1",
+  "evidence_kind": "recorded_vllm_probe_summary",
+  "caveat": "Recorded aggregate fixture for the validation ledger. It contains routing, latency, and token-rate counters only; it is not raw request text.",
+  "model": "example-7b",
+  "policies": [
+    "round-robin",
+    "session-affinity",
+    "agent-locality-lease"
+  ],
+  "sessions": 4,
+  "turns": 4,
+  "lease_ms": 250,
+  "summaries": {
+    "agent-locality-lease": {
+      "policy": "agent-locality-lease",
+      "lease_ms": 250,
+      "session_worker_switch_count": 1,
+      "upstream_counts": {
+        "worker-a": 8,
+        "worker-b": 8
+      },
+      "expected_worker_prefix_hit_ratio": 0.75,
+      "agent_locality_lease_reused_count": 8,
+      "ttft_p50_ms": 39.2,
+      "ttft_p95_ms": 78.4,
+      "warm_ttft_p50_ms": 35.1,
+      "useful_tokens_per_sec": 118.4
+    },
+    "round-robin": {
+      "policy": "round-robin",
+      "session_worker_switch_count": 12,
+      "upstream_counts": {
+        "worker-a": 8,
+        "worker-b": 8
+      },
+      "expected_worker_prefix_hit_ratio": 0.5,
+      "agent_locality_lease_reused_count": 0,
+      "ttft_p50_ms": 48.6,
+      "ttft_p95_ms": 96.2,
+      "warm_ttft_p50_ms": 44.8,
+      "useful_tokens_per_sec": 102.1
+    },
+    "session-affinity": {
+      "policy": "session-affinity",
+      "session_worker_switch_count": 0,
+      "upstream_counts": {
+        "worker-a": 12,
+        "worker-b": 4
+      },
+      "expected_worker_prefix_hit_ratio": 0.75,
+      "agent_locality_lease_reused_count": 0,
+      "ttft_p50_ms": 42.5,
+      "ttft_p95_ms": 88.9,
+      "warm_ttft_p50_ms": 38.7,
+      "useful_tokens_per_sec": 109.6
+    }
+  }
+}
