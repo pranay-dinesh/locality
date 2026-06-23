@@ -1,0 +1,76 @@
+# Policy Autotune
+
+Policy Autotune searches a small, falsifiable agent-routing policy space from a
+sanitized trace. It is the next step after `policy-sweep`: instead of only
+varying the lease duration, it also searches when a request is worth leasing.
+
+The first policy family is:
+
+```text
+phase-locality-lease:
+  replay_policy: agent-locality-lease
+  lease_ms: searched
+  min_prefix_tokens: searched
+```
+
+`min_prefix_tokens` is a safe, text-free proxy for agent phase locality. A lease
+is created or refreshed only when the trace says the request has at least that
+many reusable prefix tokens.
+
+## Demo
+
+```powershell
+locality policy-autotune --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_autotune_demo
+```
+
+Expected recommendation:
+
+```text
+Recommended policy: phase-locality-lease@250ms/min_prefix=1600
+Discovered phase-locality-lease parameters: lease_ms=250,
+min_prefix_tokens=1600. This preserves 7200 estimated worker-local prefix tokens
+while changing worker-count imbalance by -6 versus static session affinity.
+```
+
+The report writes:
+
+- `policy_autotune_report.json`
+- `policy_autotune_report.md`
+
+## What It Searches
+
+By default, autotune evaluates:
+
+- baseline `round-robin`
+- baseline `session-affinity`
+- phase-locality leases across lease windows
+- phase-locality leases across minimum reusable-prefix thresholds
+
+The ranking is deterministic:
+
+1. choose `round-robin` when there is no reusable locality signal,
+2. otherwise maximize estimated worker-local prefix-cache value,
+3. then minimize worker distribution imbalance,
+4. then minimize session worker switches,
+5. then prefer selective phase-locality leases over broad leases,
+6. then prefer baseline policies on exact ties.
+
+## Why This Matters
+
+Round-robin and session affinity are known policies. The useful Locality idea is
+not that those exist; it is that agent workloads expose phase-local structure
+through safe counters. Autotune turns that structure into a concrete policy
+proposal with parameters.
+
+The claim is still incomplete until validation. Use the Policy Validation Ledger
+to check the autotuned prediction against live or recorded serving evidence:
+
+```powershell
+locality policy-validation-ledger --prediction reports/policy_autotune_demo/policy_autotune_report.json --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/policy_autotune_validation_demo
+```
+
+## Privacy
+
+Autotune uses sanitized identifiers, prefix hashes, counts, token estimates, and
+policy parameters. It does not write prompts, completions, tool outputs, code,
+logs, secrets, or customer text.

@@ -45,6 +45,7 @@ Prediction input can be:
 
 - `policy_replay_report.json`
 - `policy_sweep_report.json`
+- `policy_autotune_report.json`
 - a single-scenario `policy_discovery_suite_report.json`
 
 Validation input can be a comparison summary with a `summaries` object keyed by

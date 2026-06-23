@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from typer.testing import CliRunner
+
+from locality.cli import app
+from locality.policy_autotune import run_policy_autotune
+
+
+def test_policy_autotune_discovers_phase_locality_parameters(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out_dir = tmp_path / "autotune"
+
+    report = run_policy_autotune(
+        trace_path=trace_dir,
+        out_dir=out_dir,
+        lease_ms_candidates=(0, 50, 100, 250, 400, 500, 1000),
+        min_prefix_tokens_candidates=(0, 512, 1200, 1600, 2000),
+    )
+
+    assert report.winner.policy_name == "phase-locality-lease"
+    assert report.winner.replay_policy == "agent-locality-lease"
+    assert report.winner.lease_ms == 250
+    assert report.winner.min_prefix_tokens == 1600
+    assert report.winner.result.estimated_locality_cache_value_tokens == 7200
+    assert report.winner.result.worker_distribution_imbalance == 0
+    assert report.winner.locality_retention_ratio == 1.0
+    assert report.recommendation["policy_name"] == "phase-locality-lease"
+    assert report.recommendation["preferred_policy"] == "agent-locality-lease"
+
+    summary = json.loads((out_dir / "policy_autotune_report.json").read_text(encoding="utf-8"))
+    assert summary["schema"] == "locality-policy-autotune-v1"
+    assert summary["winner"]["label"] == "phase-locality-lease@250ms/min_prefix=1600"
+    assert summary["privacy"]["stored_prompt_text"] is False
+
+    markdown = (out_dir / "policy_autotune_report.md").read_text(encoding="utf-8")
+    assert "**Winner:** `phase-locality-lease@250ms/min_prefix=1600`" in markdown
+
+
+def test_policy_autotune_prefers_round_robin_without_locality(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace_dir = (
+        repo_root
+        / "data"
+        / "agent_trace_examples"
+        / "policy_discovery_suite"
+        / "no_locality_many_sessions"
+    )
+
+    report = run_policy_autotune(
+        trace_path=trace_dir,
+        out_dir=tmp_path / "autotune-no-locality",
+        lease_ms_candidates=(0, 250, 500),
+        min_prefix_tokens_candidates=(0, 512, 1200),
+    )
+
+    assert report.winner.policy_name == "round-robin"
+    assert report.winner.replay_policy == "round-robin"
+    assert report.winner.result.estimated_locality_cache_value_tokens == 0
+
+
+def test_policy_autotune_cli_writes_report(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out_dir = tmp_path / "cli-autotune"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "policy-autotune",
+            "--trace",
+            str(trace_dir),
+            "--out",
+            str(out_dir),
+            "--lease-ms",
+            "250",
+            "--lease-ms",
+            "500",
+            "--min-prefix-tokens",
+            "1200",
+            "--min-prefix-tokens",
+            "1600",
+            "--min-prefix-tokens",
+            "2000",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Policy Autotune" in result.output
+    assert "Recommended policy: phase-locality-lease@250ms/min_prefix=1600" in result.output
+    assert (out_dir / "policy_autotune_report.json").exists()
+    assert (out_dir / "policy_autotune_report.md").exists()

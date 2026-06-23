@@ -85,6 +85,10 @@ from locality.experiments.replay import replay_control
 from locality.experiments.synthetic_experiment import run_synthetic_experiment
 from locality.experiments.webgl_experiment import WebglExperimentConfig, run_webgl_experiment
 from locality.logging_utils import console
+from locality.policy_autotune import (
+    DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
+    run_policy_autotune,
+)
 from locality.policy_replay import (
     DEFAULT_POLICY_SWEEP_LEASE_MS,
     REPLAY_POLICIES,
@@ -2097,6 +2101,114 @@ def policy_validation_ledger_cmd(
     console.print(f"Verdict: {ledger.verdict}")
     console.print(ledger.reason, soft_wrap=True)
     console.print(f"Report: {ledger.out_dir}")
+
+
+@app.command("policy-autotune")
+def policy_autotune_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized gateway agent trace path, or a directory containing agent_trace.jsonl.",
+    ),
+    out: Path = typer.Option(..., "--out", help="Output policy autotune report directory."),
+    worker: Optional[list[str]] = typer.Option(
+        None,
+        "--worker",
+        help=(
+            "Repeatable worker id for replay. When omitted, workers are inferred from "
+            "sanitized upstream/worker ids in the trace."
+        ),
+    ),
+    lease_ms: Optional[list[int]] = typer.Option(
+        None,
+        "--lease-ms",
+        help=(
+            "Agent locality lease duration candidate in milliseconds. Repeat to define "
+            "the grid; defaults to Locality's built-in deterministic sweep."
+        ),
+    ),
+    min_prefix_tokens: Optional[list[int]] = typer.Option(
+        None,
+        "--min-prefix-tokens",
+        help=(
+            "Minimum cacheable prefix-token candidate required to create/refresh a "
+            "phase-locality lease. Repeat to define the grid."
+        ),
+    ),
+    default_lease_ms: int = typer.Option(
+        DEFAULT_AGENT_LOCALITY_LEASE_MS,
+        "--default-lease-ms",
+        help="Lease duration to use when loading rows before candidate overrides are applied.",
+    ),
+) -> None:
+    """Autotune phase-locality lease parameters from sanitized traces."""
+
+    lease_candidates = tuple(lease_ms or DEFAULT_POLICY_SWEEP_LEASE_MS)
+    prefix_candidates = tuple(min_prefix_tokens or DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS)
+    if default_lease_ms < 0:
+        console.print("[red]Invalid lease duration:[/red] --default-lease-ms must be >= 0")
+        raise typer.Exit(code=2)
+    if any(candidate < 0 for candidate in lease_candidates):
+        console.print("[red]Invalid lease candidate:[/red] --lease-ms values must be >= 0")
+        raise typer.Exit(code=2)
+    if any(candidate < 0 for candidate in prefix_candidates):
+        console.print(
+            "[red]Invalid prefix candidate:[/red] --min-prefix-tokens values must be >= 0"
+        )
+        raise typer.Exit(code=2)
+    try:
+        report = run_policy_autotune(
+            trace_path=trace,
+            out_dir=out,
+            workers=worker or (),
+            lease_ms_candidates=lease_candidates,
+            min_prefix_tokens_candidates=prefix_candidates,
+            default_lease_ms=default_lease_ms,
+        )
+    except Exception as exc:
+        console.print(f"[red]Policy autotune failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Policy Autotune")
+    table.add_column("Candidate", no_wrap=True)
+    table.add_column("Tokens", justify="right")
+    table.add_column("Imbal", justify="right")
+    table.add_column("Switches", justify="right")
+    table.add_column("Retention", justify="right")
+    for candidate in sorted(
+        report.candidates,
+        key=lambda item: (
+            -item.result.estimated_locality_cache_value_tokens,
+            item.result.worker_distribution_imbalance,
+            item.result.session_worker_switch_count,
+            item.lease_ms if item.lease_ms is not None else 0,
+            -(item.min_prefix_tokens or 0),
+        ),
+    )[:8]:
+        label = (
+            candidate.policy_name
+            if candidate.policy_name != "phase-locality-lease"
+            else f"{candidate.policy_name}@{candidate.lease_ms}ms/{candidate.min_prefix_tokens}"
+        )
+        table.add_row(
+            label,
+            str(candidate.result.estimated_locality_cache_value_tokens),
+            str(candidate.result.worker_distribution_imbalance),
+            str(candidate.result.session_worker_switch_count),
+            f"{candidate.locality_retention_ratio:.3f}"
+            if candidate.locality_retention_ratio is not None
+            else "n/a",
+        )
+    console.print(table)
+    winner = report.winner
+    winner_label = (
+        winner.policy_name
+        if winner.policy_name != "phase-locality-lease"
+        else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
+    )
+    console.print(f"Recommended policy: {winner_label}")
+    console.print(str(report.recommendation["reason"]), soft_wrap=True)
+    console.print(f"Report: {report.out_dir}")
 
 
 @app.command("compare-runs")

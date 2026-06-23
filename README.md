@@ -322,6 +322,18 @@ The replay path also accepts JSON exports with top-level `spans` or `events`
 arrays and nested OpenInference-style attributes, so a sanitized export such as
 `data/agent_trace_examples/openinference_trace.json` can be replayed directly.
 
+To search a richer phase-locality policy space, autotune policy parameters:
+
+```powershell
+locality policy-autotune --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_autotune_demo
+```
+
+The bundled autotune run discovers
+`phase-locality-lease@250ms/min_prefix=1600`: a selective lease policy that
+preserves the full `7,200` estimated worker-local prefix-token value while
+reducing static affinity's worker imbalance. See
+[Policy Autotune](docs/policy_autotune.md).
+
 To join a replay prediction to recorded or live probe evidence, write a
 validation ledger:
 

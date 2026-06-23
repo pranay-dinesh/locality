@@ -181,6 +181,12 @@ def _predicted_policy_from_report(payload: dict[str, Any]) -> tuple[ReplayPolicy
             _coerce_policy(recommendation.get("preferred_policy")),
             _optional_int(recommendation.get("preferred_lease_ms")),
         )
+    if schema == "locality-policy-autotune-v1":
+        recommendation = _dict_value(payload.get("recommendation"))
+        return (
+            _coerce_policy(recommendation.get("preferred_policy")),
+            _optional_int(recommendation.get("lease_ms")),
+        )
     if schema == "locality-policy-replay-lab-v1":
         recommendation = _dict_value(payload.get("recommendation"))
         return _coerce_policy(recommendation.get("preferred_policy")), None
