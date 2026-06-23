@@ -318,6 +318,10 @@ recommendations: `agent-locality-lease@250ms` for a phase-shifted hot burst,
 `session-affinity` when a single long-running session gets no balance benefit
 from lease complexity.
 
+The replay path also accepts JSON exports with top-level `spans` or `events`
+arrays and nested OpenInference-style attributes, so a sanitized export such as
+`data/agent_trace_examples/openinference_trace.json` can be replayed directly.
+
 To run a true cloud vLLM packet without installing WSL, use:
 
 ```powershell

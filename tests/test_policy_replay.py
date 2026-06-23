@@ -217,6 +217,60 @@ def test_policy_discovery_suite_cli_writes_reports(tmp_path: Path) -> None:
     assert (out_dir / "policy_discovery_suite_report.md").exists()
 
 
+def test_policy_replay_lab_accepts_openinference_json_export(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace_path = repo_root / "data" / "agent_trace_examples" / "openinference_trace.json"
+    out_dir = tmp_path / "openinference-replay"
+
+    report = run_policy_replay_lab(
+        trace_path=trace_path,
+        out_dir=out_dir,
+        workers=("worker-a", "worker-b"),
+    )
+
+    round_robin = report.policies["round-robin"]
+    affinity = report.policies["session-affinity"]
+
+    assert report.request_count == 2
+    assert report.skipped_non_llm_count == 1
+    assert report.worker_ids == ("worker-a", "worker-b")
+    assert round_robin.estimated_locality_cache_value_tokens == 0
+    assert affinity.estimated_locality_cache_value_tokens == 1100
+    assert report.policies["agent-locality-lease"].estimated_locality_cache_value_tokens == 1100
+    assert report.policies["agent-locality-lease"].locality_lease_reuse_count == 1
+    assert report.recommendation["preferred_policy"] == "agent-locality-lease"
+
+    summary = json.loads((out_dir / "policy_replay_report.json").read_text(encoding="utf-8"))
+    assert summary["schema"] == "locality-policy-replay-lab-v1"
+    assert summary["privacy"]["stored_prompt_text"] is False
+
+
+def test_policy_replay_lab_cli_accepts_openinference_json_export(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace_path = repo_root / "data" / "agent_trace_examples" / "openinference_trace.json"
+    out_dir = tmp_path / "cli-openinference-replay"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "policy-replay-lab",
+            "--trace",
+            str(trace_path),
+            "--out",
+            str(out_dir),
+            "--worker",
+            "worker-a",
+            "--worker",
+            "worker-b",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Recommendation: agent-locality-lease" in result.output
+    assert (out_dir / "policy_replay_report.json").exists()
+    assert (out_dir / "policy_replay_report.md").exists()
+
+
 def test_policy_replay_lab_demo_fixture_has_sharp_winner(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     fixture_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"

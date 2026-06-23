@@ -62,6 +62,13 @@ Reports only carry sanitized identifiers, hashes, counts, and token estimates.
 They intentionally omit raw prompts, completions, tool outputs, code, logs,
 secrets, and customer text.
 
+The replay path also accepts JSON exports with top-level `spans`, `events`,
+`traces`, or `records` arrays. Nested OpenTelemetry/OpenInference-style fields
+such as `attributes.openinference.span.kind`, `attributes.session.id`,
+`attributes.llm.token_count.prompt`, `attributes.llm.token_count.completion`,
+and `attributes.prefix.hash` are normalized into the same sanitized replay
+schema.
+
 ## Output
 
 The command writes:

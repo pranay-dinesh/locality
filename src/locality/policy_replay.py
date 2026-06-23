@@ -1448,6 +1448,9 @@ def _policy_discovery_choice_to_dict(choice: PolicyDiscoveryChoice) -> dict[str,
 
 
 def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:
+    if trace_path.suffix.lower() == ".json":
+        return _read_raw_rows_from_json(trace_path)
+
     rows: list[_RawReplayRow] = []
     for row_index, line in enumerate(trace_path.read_text(encoding="utf-8").splitlines()):
         if not line.strip():
@@ -1458,15 +1461,162 @@ def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:
             raise ValueError(f"invalid JSON on line {row_index + 1}: {exc}") from exc
         if not isinstance(payload, dict):
             raise ValueError(f"agent trace line {row_index + 1} must be a JSON object")
+        row = _normalize_replay_trace_row(payload)
         rows.append(
             _RawReplayRow(
                 row_index=row_index,
-                row=payload,
-                explicit_routing_time_ms=_optional_int(payload.get("agent_locality_routing_time_ms")),
-                start_time_ms=_parse_time_ms(payload.get("start_time")),
+                row=row,
+                explicit_routing_time_ms=_optional_int(row.get("agent_locality_routing_time_ms")),
+                start_time_ms=_parse_time_ms(row.get("start_time")),
             )
         )
     return rows
+
+
+def _read_raw_rows_from_json(trace_path: Path) -> list[_RawReplayRow]:
+    try:
+        payload = json.loads(trace_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON in {trace_path}: {exc}") from exc
+
+    events = _replay_trace_events_from_payload(payload)
+    rows: list[_RawReplayRow] = []
+    for row_index, event in enumerate(events):
+        if not isinstance(event, dict):
+            raise ValueError(f"agent trace event {row_index + 1} must be a JSON object")
+        row = _normalize_replay_trace_row(event)
+        rows.append(
+            _RawReplayRow(
+                row_index=row_index,
+                row=row,
+                explicit_routing_time_ms=_optional_int(row.get("agent_locality_routing_time_ms")),
+                start_time_ms=_parse_time_ms(row.get("start_time")),
+            )
+        )
+    return rows
+
+
+def _replay_trace_events_from_payload(payload: Any) -> list[Any]:
+    if isinstance(payload, list):
+        return payload
+    if not isinstance(payload, dict):
+        raise ValueError("agent trace JSON must be an object or list of objects")
+    for key in ("agent_trace", "agent_spans", "spans", "events", "traces", "records"):
+        value = payload.get(key)
+        if isinstance(value, list):
+            return value
+    return [payload]
+
+
+def _normalize_replay_trace_row(row: dict[str, Any]) -> dict[str, Any]:
+    flat = _flatten_replay_trace_row(row)
+    normalized = dict(row)
+    alias_groups: tuple[tuple[str, tuple[str, ...]], ...] = (
+        ("workflow_id", ("workflow_id", "context.trace_id", "attributes.workflow.id")),
+        ("session_id", ("session_id", "attributes.session.id")),
+        (
+            "session_affinity_key",
+            ("session_affinity_key", "attributes.session_affinity_key", "attributes.session.id"),
+        ),
+        ("step_id", ("step_id", "context.span_id", "span_id", "name")),
+        ("span_kind", ("span_kind", "attributes.openinference.span.kind")),
+        ("start_time", ("start_time", "startTime", "start_time_unix_nano")),
+        ("end_time", ("end_time", "endTime", "end_time_unix_nano")),
+        ("request_id", ("request_id", "attributes.request.id", "context.span_id", "span_id")),
+        ("model", ("model", "attributes.gen_ai.request.model", "attributes.llm.model_name")),
+        ("engine", ("engine", "attributes.engine", "attributes.engine.name")),
+        ("gpu_pool", ("gpu_pool", "attributes.gpu.pool")),
+        ("upstream_id", ("upstream_id", "attributes.worker.id", "attributes.upstream.id")),
+        ("upstream_count", ("upstream_count", "attributes.upstream.count")),
+        ("prompt_tokens", ("prompt_tokens", "attributes.llm.token_count.prompt")),
+        (
+            "output_tokens",
+            (
+                "output_tokens",
+                "completion_tokens",
+                "attributes.llm.token_count.completion",
+            ),
+        ),
+        ("prefix_hash", ("prefix_hash", "attributes.prefix.hash")),
+        (
+            "cacheable_prefix_tokens_estimated",
+            (
+                "cacheable_prefix_tokens_estimated",
+                "attributes.cacheable_prefix_tokens_estimated",
+            ),
+        ),
+        ("response_cache_hit", ("response_cache_hit", "attributes.response_cache.hit")),
+        ("gpu_call_required", ("gpu_call_required", "attributes.gpu_call_required")),
+        (
+            "duplicate_request_observed",
+            ("duplicate_request_observed", "attributes.duplicate_request_observed"),
+        ),
+        (
+            "context_compaction_saved_tokens_estimated",
+            (
+                "context_compaction_saved_tokens_estimated",
+                "attributes.context_compaction.saved_tokens_estimated",
+            ),
+        ),
+        (
+            "context_compaction_opportunity_tokens",
+            (
+                "context_compaction_opportunity_tokens",
+                "attributes.context_compaction.opportunity_tokens",
+            ),
+        ),
+        ("agent_locality_lease_ms", ("agent_locality_lease_ms", "attributes.locality.lease_ms")),
+        (
+            "agent_locality_tool_wait_expected_ms",
+            (
+                "agent_locality_tool_wait_expected_ms",
+                "attributes.locality.tool_wait_expected_ms",
+            ),
+        ),
+        (
+            "agent_locality_lease_score",
+            ("agent_locality_lease_score", "attributes.locality.lease_score"),
+        ),
+        (
+            "agent_locality_lease_reason",
+            ("agent_locality_lease_reason", "attributes.locality.lease_reason"),
+        ),
+    )
+    for target_key, aliases in alias_groups:
+        _set_first_replay_alias(normalized, target_key, flat, aliases)
+    return normalized
+
+
+def _flatten_replay_trace_row(row: dict[str, Any]) -> dict[str, Any]:
+    flat: dict[str, Any] = {}
+
+    def visit(prefix: str, value: Any) -> None:
+        if isinstance(value, dict):
+            for child_key, child_value in value.items():
+                if not isinstance(child_key, str):
+                    continue
+                child_prefix = child_key if not prefix else f"{prefix}.{child_key}"
+                visit(child_prefix, child_value)
+            return
+        flat[prefix] = value
+
+    visit("", row)
+    return flat
+
+
+def _set_first_replay_alias(
+    row: dict[str, Any],
+    target_key: str,
+    flat: dict[str, Any],
+    aliases: tuple[str, ...],
+) -> None:
+    if row.get(target_key) not in (None, ""):
+        return
+    for alias in aliases:
+        value = flat.get(alias)
+        if value not in (None, ""):
+            row[target_key] = value
+            return
 
 
 def _coerce_replay_request(
