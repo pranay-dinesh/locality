@@ -85,7 +85,12 @@ from locality.experiments.replay import replay_control
 from locality.experiments.synthetic_experiment import run_synthetic_experiment
 from locality.experiments.webgl_experiment import WebglExperimentConfig, run_webgl_experiment
 from locality.logging_utils import console
-from locality.policy_replay import REPLAY_POLICIES, run_policy_replay_lab
+from locality.policy_replay import (
+    DEFAULT_POLICY_SWEEP_LEASE_MS,
+    REPLAY_POLICIES,
+    run_policy_replay_lab,
+    run_policy_sweep,
+)
 from locality.telemetry.base import TelemetryProvider
 from locality.telemetry.providers import ProviderSelectionError, select_provider
 from locality.telemetry.storage import connect, create_run, finalize_run, initialize_schema
@@ -1882,6 +1887,78 @@ def policy_replay_lab_cmd(
         )
     console.print(table)
     console.print(f"Recommendation: {report.recommendation['preferred_policy']}")
+    console.print(str(report.recommendation["reason"]), soft_wrap=True)
+    console.print(f"Report: {report.out_dir}")
+
+
+@app.command("policy-sweep")
+def policy_sweep_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized gateway agent_trace.jsonl path, or a directory containing it.",
+    ),
+    out: Path = typer.Option(..., "--out", help="Output policy sweep report directory."),
+    worker: Optional[list[str]] = typer.Option(
+        None,
+        "--worker",
+        help=(
+            "Repeatable worker id for replay. When omitted, workers are inferred from "
+            "sanitized upstream/worker ids in the trace."
+        ),
+    ),
+    lease_ms: Optional[list[int]] = typer.Option(
+        None,
+        "--lease-ms",
+        help=(
+            "Agent locality lease duration candidate in milliseconds. Repeat to define "
+            "the grid; defaults to Locality's built-in deterministic sweep."
+        ),
+    ),
+    default_lease_ms: int = typer.Option(
+        DEFAULT_AGENT_LOCALITY_LEASE_MS,
+        "--default-lease-ms",
+        help="Lease duration to use when loading rows before candidate overrides are applied.",
+    ),
+) -> None:
+    """Sweep lease durations and discover the best bounded locality policy."""
+
+    candidates = tuple(lease_ms or DEFAULT_POLICY_SWEEP_LEASE_MS)
+    if default_lease_ms < 0:
+        console.print("[red]Invalid lease duration:[/red] --default-lease-ms must be >= 0")
+        raise typer.Exit(code=2)
+    if any(candidate < 0 for candidate in candidates):
+        console.print("[red]Invalid lease candidate:[/red] --lease-ms values must be >= 0")
+        raise typer.Exit(code=2)
+    try:
+        report = run_policy_sweep(
+            trace_path=trace,
+            out_dir=out,
+            workers=worker or (),
+            lease_ms_candidates=candidates,
+            default_lease_ms=default_lease_ms,
+        )
+    except Exception as exc:
+        console.print(f"[red]Policy sweep failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Policy Sweep")
+    table.add_column("Lease ms", justify="right")
+    table.add_column("Switches", justify="right")
+    table.add_column("Imbal", justify="right")
+    table.add_column("Leases", justify="right")
+    table.add_column("Tokens", justify="right")
+    for candidate in report.candidates:
+        result = candidate.result
+        table.add_row(
+            str(candidate.lease_ms),
+            str(result.session_worker_switch_count),
+            str(result.worker_distribution_imbalance),
+            str(result.locality_lease_reuse_count),
+            str(result.estimated_locality_cache_value_tokens),
+        )
+    console.print(table)
+    console.print(f"Discovered lease: {report.winner.lease_ms} ms")
     console.print(str(report.recommendation["reason"]), soft_wrap=True)
     console.print(f"Report: {report.out_dir}")
 

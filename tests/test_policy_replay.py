@@ -6,7 +6,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from locality.cli import app
-from locality.policy_replay import run_policy_replay_lab
+from locality.policy_replay import run_policy_replay_lab, run_policy_sweep
 
 
 def test_policy_replay_lab_compares_routing_policies(tmp_path: Path) -> None:
@@ -74,6 +74,71 @@ def test_policy_replay_lab_cli_writes_reports(tmp_path: Path) -> None:
     assert "Recommendation: agent-locality-lease" in result.output
     assert (out_dir / "policy_replay_report.json").exists()
     assert (out_dir / "policy_replay_report.md").exists()
+
+
+def test_policy_sweep_discovers_shortest_balanced_lease(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out_dir = tmp_path / "sweep-report"
+
+    report = run_policy_sweep(
+        trace_path=fixture_dir,
+        out_dir=out_dir,
+        lease_ms_candidates=(0, 50, 100, 250, 400, 500, 1000),
+    )
+
+    assert report.winner.lease_ms == 250
+    assert report.winner.result.estimated_locality_cache_value_tokens == 7200
+    assert report.winner.result.worker_distribution_imbalance == 0
+    assert report.recommendation["preferred_lease_ms"] == 250
+    assert report.recommendation["deltas"] == {
+        "locality_cache_tokens_vs_round_robin": 3600,
+        "locality_cache_multiplier_vs_round_robin": 2.0,
+        "session_worker_switches_vs_round_robin": -2,
+        "worker_imbalance_vs_session_affinity": -6,
+    }
+
+    candidate_by_lease_ms = {candidate.lease_ms: candidate for candidate in report.candidates}
+    assert candidate_by_lease_ms[500].result.worker_distribution_imbalance == 6
+    assert candidate_by_lease_ms[1000].result.worker_distribution_imbalance == 6
+
+    summary = json.loads((out_dir / "policy_sweep_report.json").read_text(encoding="utf-8"))
+    assert summary["schema"] == "locality-policy-sweep-v1"
+    assert summary["winner"]["lease_ms"] == 250
+    assert summary["privacy"]["stored_prompt_text"] is False
+
+    markdown = (out_dir / "policy_sweep_report.md").read_text(encoding="utf-8")
+    assert "**Winner:** `agent-locality-lease` at `250 ms`" in markdown
+    assert "| 500 | 0 | worker-a=7, worker-b=1 | 6 | 5 | 7200 | 3600 | 0 |" in markdown
+
+
+def test_policy_sweep_cli_writes_reports(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out_dir = tmp_path / "cli-sweep-report"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "policy-sweep",
+            "--trace",
+            str(fixture_dir),
+            "--out",
+            str(out_dir),
+            "--lease-ms",
+            "50",
+            "--lease-ms",
+            "250",
+            "--lease-ms",
+            "500",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Policy Sweep" in result.output
+    assert "Discovered lease: 250 ms" in result.output
+    assert (out_dir / "policy_sweep_report.json").exists()
+    assert (out_dir / "policy_sweep_report.md").exists()
 
 
 def test_policy_replay_lab_demo_fixture_has_sharp_winner(tmp_path: Path) -> None:

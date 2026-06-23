@@ -72,3 +72,38 @@ The command writes:
 The recommendation is deterministic: maximize estimated worker-local prefix
 reuse, then minimize worker distribution imbalance, then minimize session worker
 switches.
+
+## Policy sweep
+
+The replay lab can also run a deterministic lease-duration sweep:
+
+```powershell
+locality policy-sweep --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_sweep_demo
+```
+
+Expected discovery:
+
+```text
+Discovered lease: 250 ms
+Discovered 250 ms agent-locality lease: it preserves 7200 estimated
+worker-local prefix tokens (2.00x round-robin), records 1 session worker
+switches, and changes worker-count imbalance by -6 versus static session
+affinity.
+```
+
+The point is not to invent a complex scheduler. The point is to find the
+smallest safe lease window that keeps useful locality without turning into
+static stickiness:
+
+| Lease ms | Switches | Worker counts | Imbalance | Lease reuse | Locality/cache tokens |
+|---:|---:|---|---:|---:|---:|
+| 0 | 3 | worker-a=4, worker-b=4 | 0 | 0 | 3600 |
+| 50 | 3 | worker-a=4, worker-b=4 | 0 | 0 | 3600 |
+| 100 | 3 | worker-a=4, worker-b=4 | 0 | 0 | 3600 |
+| 250 | 1 | worker-a=4, worker-b=4 | 0 | 4 | 7200 |
+| 400 | 1 | worker-a=4, worker-b=4 | 0 | 4 | 7200 |
+| 500 | 0 | worker-a=7, worker-b=1 | 6 | 5 | 7200 |
+| 1000 | 0 | worker-a=7, worker-b=1 | 6 | 5 | 7200 |
+
+The command writes `policy_sweep_report.json` and `policy_sweep_report.md`.
+Use repeated `--lease-ms` flags to provide a custom grid.

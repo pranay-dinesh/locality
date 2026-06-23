@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterable, Literal
@@ -15,6 +15,7 @@ REPLAY_POLICIES: tuple[ReplayPolicy, ...] = (
     "session-affinity",
     "agent-locality-lease",
 )
+DEFAULT_POLICY_SWEEP_LEASE_MS: tuple[int, ...] = (0, 50, 100, 250, 400, 500, 1000, 2000)
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,28 @@ class PolicyReplayReport:
 
 
 @dataclass(frozen=True)
+class PolicySweepCandidate:
+    lease_ms: int
+    result: PolicyReplayResult
+
+
+@dataclass(frozen=True)
+class PolicySweepReport:
+    trace_path: Path
+    out_dir: Path
+    worker_ids: tuple[str, ...]
+    request_count: int
+    routed_request_count: int
+    skipped_non_llm_count: int
+    inferred_worker_count: int | None
+    worker_inference_warnings: tuple[str, ...]
+    baselines: dict[ReplayPolicy, PolicyReplayResult]
+    candidates: tuple[PolicySweepCandidate, ...]
+    winner: PolicySweepCandidate
+    recommendation: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class _RawReplayRow:
     row_index: int
     row: dict[str, Any]
@@ -136,6 +159,62 @@ def run_policy_replay_lab(
         recommendation=recommendation,
     )
     write_policy_replay_report(report)
+    return report
+
+
+def run_policy_sweep(
+    *,
+    trace_path: Path,
+    out_dir: Path,
+    workers: Iterable[str] = (),
+    lease_ms_candidates: Iterable[int] = DEFAULT_POLICY_SWEEP_LEASE_MS,
+    default_lease_ms: int = DEFAULT_AGENT_LOCALITY_LEASE_MS,
+) -> PolicySweepReport:
+    """Search bounded locality-lease durations against sanitized agent traces."""
+
+    candidates_ms = _normalize_lease_ms_candidates(lease_ms_candidates)
+    resolved_trace_path = resolve_agent_trace_path(trace_path)
+    requests, skipped_non_llm_count = load_replay_requests(
+        resolved_trace_path,
+        default_lease_ms=default_lease_ms,
+    )
+    if not requests:
+        raise ValueError("agent trace does not contain any LLM rows to sweep")
+
+    worker_ids, warnings, inferred_worker_count = infer_replay_workers(requests, workers)
+    baseline_policies: tuple[ReplayPolicy, ...] = ("round-robin", "session-affinity")
+    baselines = {
+        policy: simulate_policy(policy=policy, requests=requests, worker_ids=worker_ids)
+        for policy in baseline_policies
+    }
+    candidates = tuple(
+        PolicySweepCandidate(
+            lease_ms=lease_ms,
+            result=simulate_policy(
+                policy="agent-locality-lease",
+                requests=_requests_with_lease_ms(requests, lease_ms),
+                worker_ids=worker_ids,
+            ),
+        )
+        for lease_ms in candidates_ms
+    )
+    winner = min(candidates, key=_policy_sweep_candidate_rank)
+    recommendation = recommend_policy_sweep(baselines=baselines, candidates=candidates)
+    report = PolicySweepReport(
+        trace_path=resolved_trace_path,
+        out_dir=out_dir,
+        worker_ids=worker_ids,
+        request_count=len(requests),
+        routed_request_count=sum(1 for request in requests if request.gpu_call_required),
+        skipped_non_llm_count=skipped_non_llm_count,
+        inferred_worker_count=inferred_worker_count,
+        worker_inference_warnings=tuple(warnings),
+        baselines=baselines,
+        candidates=candidates,
+        winner=winner,
+        recommendation=recommendation,
+    )
+    write_policy_sweep_report(report)
     return report
 
 
@@ -452,6 +531,88 @@ def recommend_policy(
     }
 
 
+def recommend_policy_sweep(
+    *,
+    baselines: dict[ReplayPolicy, PolicyReplayResult],
+    candidates: tuple[PolicySweepCandidate, ...],
+) -> dict[str, Any]:
+    if not candidates:
+        raise ValueError("policy sweep requires at least one lease candidate")
+    if set(baselines) != {"round-robin", "session-affinity"}:
+        raise ValueError("policy sweep requires round-robin and session-affinity baselines")
+
+    winner = min(candidates, key=_policy_sweep_candidate_rank)
+    runner_up = min(
+        (candidate for candidate in candidates if candidate != winner),
+        key=_policy_sweep_candidate_rank,
+        default=None,
+    )
+    round_robin = baselines["round-robin"]
+    session_affinity = baselines["session-affinity"]
+    locality_multiplier = _ratio_float(
+        winner.result.estimated_locality_cache_value_tokens,
+        round_robin.estimated_locality_cache_value_tokens,
+    )
+    deltas = _policy_sweep_candidate_deltas(
+        candidate=winner,
+        round_robin=round_robin,
+        session_affinity=session_affinity,
+    )
+    multiplier_text = (
+        f"{locality_multiplier:.2f}x round-robin"
+        if locality_multiplier is not None
+        else "new worker-local cache signal versus round-robin"
+    )
+    reason = (
+        f"Discovered {winner.lease_ms} ms agent-locality lease: it preserves "
+        f"{winner.result.estimated_locality_cache_value_tokens} estimated "
+        f"worker-local prefix tokens ({multiplier_text}), records "
+        f"{winner.result.session_worker_switch_count} session worker switches, and changes "
+        f"worker-count imbalance by {deltas['worker_imbalance_vs_session_affinity']:+d} "
+        "versus static session affinity."
+    )
+    if runner_up is not None:
+        reason += (
+            f" Runner-up {runner_up.lease_ms} ms preserves "
+            f"{runner_up.result.estimated_locality_cache_value_tokens} tokens with "
+            f"{runner_up.result.worker_distribution_imbalance} worker-count imbalance."
+        )
+
+    return {
+        "preferred_policy": "agent-locality-lease",
+        "preferred_lease_ms": winner.lease_ms,
+        "reason": reason,
+        "decision_basis": [
+            "maximize estimated worker-local prefix-cache token value",
+            "then minimize worker distribution imbalance",
+            "then minimize session worker switches",
+            "then prefer the shortest lease that achieves the same result",
+        ],
+        "runner_up_lease_ms": runner_up.lease_ms if runner_up is not None else None,
+        "headline": (
+            f"agent-locality-lease discovered a {winner.lease_ms} ms lease that preserves "
+            f"{winner.result.estimated_locality_cache_value_tokens} estimated "
+            f"worker-local prefix tokens ({multiplier_text}) while changing worker-count "
+            f"imbalance by {deltas['worker_imbalance_vs_session_affinity']:+d} versus "
+            "static session affinity."
+        ),
+        "deltas": deltas,
+        "candidate_scores": {
+            str(candidate.lease_ms): {
+                "estimated_locality_cache_value_tokens": (
+                    candidate.result.estimated_locality_cache_value_tokens
+                ),
+                "worker_distribution_imbalance": (
+                    candidate.result.worker_distribution_imbalance
+                ),
+                "session_worker_switch_count": candidate.result.session_worker_switch_count,
+                "locality_lease_reuse_count": candidate.result.locality_lease_reuse_count,
+            }
+            for candidate in candidates
+        },
+    }
+
+
 def write_policy_replay_report(report: PolicyReplayReport) -> None:
     report.out_dir.mkdir(parents=True, exist_ok=True)
     payload = policy_replay_report_to_dict(report)
@@ -461,6 +622,19 @@ def write_policy_replay_report(report: PolicyReplayReport) -> None:
     )
     (report.out_dir / "policy_replay_report.md").write_text(
         render_policy_replay_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def write_policy_sweep_report(report: PolicySweepReport) -> None:
+    report.out_dir.mkdir(parents=True, exist_ok=True)
+    payload = policy_sweep_report_to_dict(report)
+    (report.out_dir / "policy_sweep_report.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (report.out_dir / "policy_sweep_report.md").write_text(
+        render_policy_sweep_markdown(report),
         encoding="utf-8",
     )
 
@@ -480,6 +654,45 @@ def policy_replay_report_to_dict(report: PolicyReplayReport) -> dict[str, Any]:
             policy: _policy_result_to_dict(result)
             for policy, result in sorted(report.policies.items())
         },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": "sanitized identifiers, hashes, counts, and token estimates only",
+        },
+    }
+
+
+def policy_sweep_report_to_dict(report: PolicySweepReport) -> dict[str, Any]:
+    round_robin = report.baselines["round-robin"]
+    session_affinity = report.baselines["session-affinity"]
+    return {
+        "schema": "locality-policy-sweep-v1",
+        "trace_path": str(report.trace_path),
+        "worker_ids": list(report.worker_ids),
+        "request_count": report.request_count,
+        "routed_request_count": report.routed_request_count,
+        "skipped_non_llm_count": report.skipped_non_llm_count,
+        "inferred_worker_count": report.inferred_worker_count,
+        "worker_inference_warnings": list(report.worker_inference_warnings),
+        "recommendation": report.recommendation,
+        "winner": _policy_sweep_candidate_to_dict(
+            report.winner,
+            round_robin=round_robin,
+            session_affinity=session_affinity,
+        ),
+        "baselines": {
+            policy: _policy_result_to_dict(result)
+            for policy, result in sorted(report.baselines.items())
+        },
+        "candidates": [
+            _policy_sweep_candidate_to_dict(
+                candidate,
+                round_robin=round_robin,
+                session_affinity=session_affinity,
+            )
+            for candidate in report.candidates
+        ],
         "privacy": {
             "stored_prompt_text": False,
             "stored_completion_text": False,
@@ -604,6 +817,81 @@ def render_policy_replay_markdown(report: PolicyReplayReport) -> str:
     return "\n".join(lines)
 
 
+def render_policy_sweep_markdown(report: PolicySweepReport) -> str:
+    round_robin = report.baselines["round-robin"]
+    session_affinity = report.baselines["session-affinity"]
+    lines = [
+        "# Locality Policy Sweep",
+        "",
+        f"Input trace: `{report.trace_path}`",
+        f"LLM requests: {report.request_count}",
+        f"Routed GPU calls: {report.routed_request_count}",
+        f"Workers: {', '.join(report.worker_ids)}",
+        "",
+        "## Discovery",
+        "",
+        f"**Winner:** `agent-locality-lease` at `{report.winner.lease_ms} ms`",
+        "",
+        str(report.recommendation["headline"]),
+        "",
+        str(report.recommendation["reason"]),
+        "",
+        "## Baselines",
+        "",
+        (
+            "| Policy | Switches | Worker counts | Imbalance | "
+            "Locality/cache tokens |"
+        ),
+        "|---|---:|---|---:|---:|",
+        _policy_sweep_policy_row(round_robin),
+        _policy_sweep_policy_row(session_affinity),
+        "",
+        "## Lease Candidates",
+        "",
+        (
+            "| Lease ms | Switches | Worker counts | Imbalance | Lease reuse | "
+            "Locality/cache tokens | Delta vs RR | Imbalance vs affinity |"
+        ),
+        "|---:|---:|---|---:|---:|---:|---:|---:|",
+    ]
+    for candidate in report.candidates:
+        deltas = _policy_sweep_candidate_deltas(
+            candidate=candidate,
+            round_robin=round_robin,
+            session_affinity=session_affinity,
+        )
+        worker_counts = _format_worker_counts(candidate.result.worker_counts)
+        lines.append(
+            f"| {candidate.lease_ms} | "
+            f"{candidate.result.session_worker_switch_count} | "
+            f"{worker_counts} | "
+            f"{candidate.result.worker_distribution_imbalance} | "
+            f"{candidate.result.locality_lease_reuse_count} | "
+            f"{candidate.result.estimated_locality_cache_value_tokens} | "
+            f"{deltas['locality_cache_tokens_vs_round_robin']} | "
+            f"{deltas['worker_imbalance_vs_session_affinity']} |"
+        )
+
+    if report.worker_inference_warnings:
+        lines.extend(["", "## Warnings", ""])
+        lines.extend(f"- {warning}" for warning in report.worker_inference_warnings)
+
+    lines.extend(
+        [
+            "",
+            "## Privacy",
+            "",
+            (
+                "This sweep uses sanitized identifiers, prefix hashes, counts, and token "
+                "estimates. It does not write prompts, completions, tool outputs, code, logs, "
+                "secrets, or customer text."
+            ),
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def _snapshot_row(
     label: str,
     preferred_policy: Any,
@@ -630,6 +918,92 @@ def _metric_value(result: PolicyReplayResult, metric_name: str) -> str:
     if isinstance(value, float):
         return f"{value:.3f}"
     return str(value)
+
+
+def _policy_sweep_policy_row(result: PolicyReplayResult) -> str:
+    return (
+        f"| {result.policy} | "
+        f"{result.session_worker_switch_count} | "
+        f"{_format_worker_counts(result.worker_counts)} | "
+        f"{result.worker_distribution_imbalance} | "
+        f"{result.estimated_locality_cache_value_tokens} |"
+    )
+
+
+def _policy_sweep_candidate_rank(candidate: PolicySweepCandidate) -> tuple[int, int, int, int]:
+    result = candidate.result
+    return (
+        -result.estimated_locality_cache_value_tokens,
+        result.worker_distribution_imbalance,
+        result.session_worker_switch_count,
+        candidate.lease_ms,
+    )
+
+
+def _policy_sweep_candidate_deltas(
+    *,
+    candidate: PolicySweepCandidate,
+    round_robin: PolicyReplayResult,
+    session_affinity: PolicyReplayResult,
+) -> dict[str, Any]:
+    return {
+        "locality_cache_tokens_vs_round_robin": (
+            candidate.result.estimated_locality_cache_value_tokens
+            - round_robin.estimated_locality_cache_value_tokens
+        ),
+        "locality_cache_multiplier_vs_round_robin": _ratio_float(
+            candidate.result.estimated_locality_cache_value_tokens,
+            round_robin.estimated_locality_cache_value_tokens,
+        ),
+        "session_worker_switches_vs_round_robin": (
+            candidate.result.session_worker_switch_count
+            - round_robin.session_worker_switch_count
+        ),
+        "worker_imbalance_vs_session_affinity": (
+            candidate.result.worker_distribution_imbalance
+            - session_affinity.worker_distribution_imbalance
+        ),
+    }
+
+
+def _policy_sweep_candidate_to_dict(
+    candidate: PolicySweepCandidate,
+    *,
+    round_robin: PolicyReplayResult,
+    session_affinity: PolicyReplayResult,
+) -> dict[str, Any]:
+    payload = _policy_result_to_dict(candidate.result)
+    payload["lease_ms"] = candidate.lease_ms
+    payload["rank_key"] = list(_policy_sweep_candidate_rank(candidate))
+    payload["deltas"] = _policy_sweep_candidate_deltas(
+        candidate=candidate,
+        round_robin=round_robin,
+        session_affinity=session_affinity,
+    )
+    return payload
+
+
+def _requests_with_lease_ms(
+    requests: Iterable[ReplayRequest],
+    lease_ms: int,
+) -> list[ReplayRequest]:
+    return [replace(request, lease_ms=lease_ms) for request in requests]
+
+
+def _normalize_lease_ms_candidates(candidates: Iterable[int]) -> tuple[int, ...]:
+    normalized: list[int] = []
+    for candidate in candidates:
+        if candidate < 0:
+            raise ValueError("lease candidates must be >= 0 ms")
+        if candidate not in normalized:
+            normalized.append(candidate)
+    if not normalized:
+        raise ValueError("at least one lease candidate is required")
+    return tuple(sorted(normalized))
+
+
+def _format_worker_counts(worker_counts: dict[str, int]) -> str:
+    return ", ".join(f"{worker_id}={count}" for worker_id, count in worker_counts.items())
 
 
 def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:

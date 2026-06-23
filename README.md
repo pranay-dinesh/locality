@@ -293,6 +293,18 @@ avoiding its sticky worker-count imbalance (`0` vs `6`). See
 [Policy Replay Lab](docs/policy_replay_lab.md) for the report shape and input
 contract.
 
+To turn the replay into a small offline policy search, sweep lease windows:
+
+```powershell
+locality policy-sweep --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_sweep_demo
+```
+
+The bundled sweep discovers a `250 ms` lease as the shortest candidate that
+keeps the full `7,200` worker-local prefix-token value while avoiding static
+session affinity's imbalance. Longer `500 ms` and `1000 ms` candidates preserve
+the same cache value but become sticky (`worker-a=7, worker-b=1`), which is the
+kind of threshold an operator wants to find offline before changing production.
+
 To run a true cloud vLLM packet without installing WSL, use:
 
 ```powershell
