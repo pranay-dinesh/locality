@@ -49,6 +49,7 @@ image = (
             ".tmp",
             ".venv",
             "__pycache__",
+            "data/agent_trace_examples/agent_locality_skewed_proof",
             "reports",
             "runs",
             "*.pyc",

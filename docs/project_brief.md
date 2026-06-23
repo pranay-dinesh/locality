@@ -68,19 +68,19 @@ Headline from the Modal L4 validation packet:
 
 | Policy | Worker split | Switches | p95 latency | Duration |
 |---|---:|---:|---:|---:|
-| `round-robin` | 11 / 10 | 16 | 546.176 ms | 12.132 s |
-| `session-affinity` | 15 / 6 | 0 | 701.186 ms | 11.019 s |
-| `agent-locality-lease` | 9 / 12 | 1 | 589.331 ms | 10.247 s |
+| `round-robin` | 11 / 10 | 16 | 1116.619 ms | 16.723 s |
+| `session-affinity` | 15 / 6 | 0 | 628.866 ms | 10.689 s |
+| `agent-locality-lease` | 9 / 12 | 1 | 572.188 ms | 10.873 s |
 
 Interpretation:
 
 - vs static affinity, leases reduced worker request imbalance by `66.7%`,
-  estimated prefill-token imbalance by `66.7%`, p95 latency by `16.0%`, and
-  duration by `7.0%`;
+  estimated prefill-token imbalance by `66.7%`, and p95 latency by `9.0%`;
 - vs round-robin, leases reduced session worker switches by `93.8%` and cold
   prefix recompute by `40.0%`;
 - tradeoff: leases accepted `20.0%` more cold-prefix recompute than static
-  affinity because the whale agent can move after expiry.
+  affinity and ran `1.7%` longer wall-clock than static affinity in this run
+  because the whale agent can move after expiry.
 
 This is worker-local prefix-cache routing evidence. The Modal runner starts two
 vLLM worker processes in one L4 container, so it is not a physical multi-GPU

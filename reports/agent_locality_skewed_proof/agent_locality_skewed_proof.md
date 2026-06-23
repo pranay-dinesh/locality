@@ -7,7 +7,7 @@ Claim: agent sessions have phases. Static affinity is too sticky; round-robin is
 Source: `data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json`
 Summary member: `data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json`
 
-Run URL: https://modal.com/apps/lootcopper/main/ap-Fdpue3muHHBuSpNVd2JYez
+Run URL: https://modal.com/apps/lootcopper/main/ap-xOnUGTul5DbaYwsDuBzoY0
 Model: `Qwen/Qwen2.5-1.5B-Instruct`
 Workload: `skewed-agent`, 5 sessions, 9 turns, one whale agent plus four normal agents
 Policy knobs: lease `250` ms, min prefix `1600` tokens, static context repetitions `48`
@@ -16,7 +16,7 @@ This Modal runner starts two vLLM worker processes in one L4 container. Treat re
 
 ## Headline
 
-Against static session affinity, the lease reduced worker request imbalance by 66.7% and estimated prefill-token imbalance by 66.7%, with p95 latency -16.0% and duration -7.0%.
+Against static session affinity, the lease reduced worker request imbalance by 66.7% and estimated prefill-token imbalance by 66.7%, with p95 latency -9.0% and duration +1.7%.
 
 Against round-robin, the lease cut session worker switches by 93.8% and cold prefix recompute by 40.0%, while preserving a balanced worker split.
 
@@ -24,13 +24,13 @@ Against round-robin, the lease cut session worker switches by 93.8% and cold pre
 
 | Policy | Worker split | Switches | Max worker share | Prefix hit | Cold recompute | Prefix value | Prefill imbalance | p95 latency | Duration |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `round-robin` | 11 / 10 | 16 | 52.4% | 52.4% | 26730 | 29403 | 2872 | 546.176 ms | 12.132 s |
-| `session-affinity` | 15 / 6 | 0 | 71.4% | 76.2% | 13365 | 42768 | 25857 | 701.186 ms | 11.019 s |
-| `agent-locality-lease` | 9 / 12 | 1 | 57.1% | 71.4% | 16038 | 40095 | 8616 | 589.331 ms | 10.247 s |
+| `round-robin` | 11 / 10 | 16 | 52.4% | 52.4% | 26730 | 29403 | 2875 | 1116.619 ms | 16.723 s |
+| `session-affinity` | 15 / 6 | 0 | 71.4% | 76.2% | 13365 | 42768 | 25851 | 628.866 ms | 10.689 s |
+| `agent-locality-lease` | 9 / 12 | 1 | 57.1% | 71.4% | 16038 | 40095 | 8619 | 572.188 ms | 10.873 s |
 
 ## Lease Behavior
 
-The whale agent under `agent-locality-lease` moved once after expiry: `sess-965ba36320f0` followed `worker-00 x3 -> worker-01 x6`. Normal agents stayed local for their three-turn hot burst.
+The whale agent under `agent-locality-lease` moved once after expiry: `sess-977fc1ea7a4e` followed `worker-00 x3 -> worker-01 x6`. Normal agents stayed local for their three-turn hot burst.
 
 This is the product behavior to preserve: keep a hot phase near its worker-local prefix cache, then release the route when the phase cools.
 
@@ -51,7 +51,7 @@ Run the Modal validation packet:
 Generate this proof report from a checked-in evidence summary or downloaded zip:
 
 ```powershell
-locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof --run-url https://modal.com/apps/lootcopper/main/ap-Fdpue3muHHBuSpNVd2JYez
+locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof --run-url https://modal.com/apps/lootcopper/main/ap-xOnUGTul5DbaYwsDuBzoY0
 ```
 
 ## Privacy
