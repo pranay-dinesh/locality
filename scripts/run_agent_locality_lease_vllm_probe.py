@@ -33,6 +33,7 @@ from run_agent_packet_probe import (
 
 
 SUPPORTED_POLICIES = ("round-robin", "session-affinity", "agent-locality-lease")
+SUPPORTED_WORKLOAD_SHAPES = ("uniform", "skewed-agent")
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,8 @@ class SessionPlan:
     workflow_id: str
     session_context: str
     prefix_hash: str
+    session_kind: str
+    active_turns: int
 
 
 @dataclass(frozen=True)
@@ -242,16 +245,31 @@ def build_session_plans(
     session_count: int,
     workflow_family: str,
     static_context: str,
+    total_turns: int = 5,
+    workload_shape: str = "uniform",
+    hot_burst_turns: int = 3,
 ) -> list[SessionPlan]:
     if session_count <= 0:
         raise ValueError("session_count must be positive")
+    if total_turns <= 0:
+        raise ValueError("total_turns must be positive")
+    if workload_shape not in SUPPORTED_WORKLOAD_SHAPES:
+        raise ValueError(f"workload_shape must be one of: {', '.join(SUPPORTED_WORKLOAD_SHAPES)}")
     plans: list[SessionPlan] = []
     for index in range(session_count):
         session_id = "sess-" + stable_hash(run_id, str(index), length=12)
         workflow_id = "wf-" + stable_hash(session_id, workflow_family, length=12)
+        session_kind = "normal-agent"
+        active_turns = total_turns
+        if workload_shape == "skewed-agent":
+            if index == 0:
+                session_kind = "whale-agent"
+            else:
+                active_turns = min(total_turns, max(1, hot_burst_turns))
         session_context = (
             "Repeated sanitized lease session identity: "
-            f"session {index + 1}; stable synthetic lease label "
+            f"session {index + 1}; kind {session_kind}; active turns {active_turns}; "
+            "stable synthetic lease label "
             f"{stable_hash(session_id, length=8)}; no secrets, code, tool output, or customer data."
         )
         prefix_hash = "prefix-" + stable_hash(
@@ -268,9 +286,19 @@ def build_session_plans(
                 workflow_id=workflow_id,
                 session_context=session_context,
                 prefix_hash=prefix_hash,
+                session_kind=session_kind,
+                active_turns=active_turns,
             )
         )
     return plans
+
+
+def active_plans_for_turn(
+    plans: list[SessionPlan],
+    *,
+    turn_index: int,
+) -> list[SessionPlan]:
+    return [plan for plan in plans if turn_index < plan.active_turns]
 
 
 def build_session_messages(
@@ -294,7 +322,8 @@ def build_session_messages(
         {
             "role": "user",
             "content": (
-                f"Session {plan.session_index + 1}, turn {turn_index + 1}/{total_turns}: "
+                f"Session {plan.session_index + 1}, kind {plan.session_kind}, "
+                f"turn {turn_index + 1}/{total_turns}: "
                 "return three terse labels for safe agent locality lease evidence."
             ),
         },
@@ -354,6 +383,7 @@ def percentile(values: list[float], q: float) -> float | None:
 def summarize_policy(
     *,
     policy: str,
+    workload_shape: str,
     endpoint_count: int,
     session_count: int,
     turns: int,
@@ -364,11 +394,28 @@ def summarize_policy(
 ) -> dict[str, Any]:
     sequence_by_session: dict[str, list[str]] = {}
     workers_by_session: dict[str, set[str]] = {}
+    calls_by_session: dict[str, int] = {}
+    session_kind_by_session: dict[str, str] = {}
+    estimated_prefill_tokens_by_worker: dict[str, int] = {}
+    estimated_cold_prefix_recompute_tokens = 0
+    estimated_worker_prefix_cache_value_tokens = 0
     for row in results:
         session_id = str(row["session_id"])
         worker_id = str(row["worker_id"])
         sequence_by_session.setdefault(session_id, []).append(worker_id)
         workers_by_session.setdefault(session_id, set()).add(worker_id)
+        calls_by_session[session_id] = calls_by_session.get(session_id, 0) + 1
+        session_kind = str(row.get("session_kind", "unknown"))
+        session_kind_by_session[session_id] = session_kind
+        prompt_tokens = int(row.get("prompt_tokens") or 0)
+        cacheable_prefix_tokens = int(row.get("cacheable_prefix_tokens_estimated") or 0)
+        estimated_prefill_tokens_by_worker[worker_id] = (
+            estimated_prefill_tokens_by_worker.get(worker_id, 0) + prompt_tokens
+        )
+        if row["repeated_prefix_observed"]:
+            estimated_worker_prefix_cache_value_tokens += cacheable_prefix_tokens
+        else:
+            estimated_cold_prefix_recompute_tokens += cacheable_prefix_tokens
     switches_by_session = {
         session_id: count_switches(sequence)
         for session_id, sequence in sequence_by_session.items()
@@ -401,8 +448,16 @@ def summarize_policy(
         if workers_by_session
         else None
     )
+    upstream_counts = count_values(str(row["worker_id"]) for row in results)
+    worker_request_imbalance = _distribution_imbalance(upstream_counts)
+    estimated_prefill_token_imbalance = _distribution_imbalance(
+        estimated_prefill_tokens_by_worker
+    )
+    max_worker_request_share = _max_share(upstream_counts)
+    max_worker_prefill_token_share = _max_share(estimated_prefill_tokens_by_worker)
     return {
         "policy": policy,
+        "workload_shape": workload_shape,
         "endpoint_count": endpoint_count,
         "session_count": session_count,
         "turns": turns,
@@ -414,10 +469,21 @@ def summarize_policy(
             len(warm) / len(results) if results else None
         ),
         "session_upstream_sequences": sequence_by_session,
+        "session_kind_by_session": session_kind_by_session,
+        "calls_by_session": calls_by_session,
         "session_worker_switch_count": sum(switches_by_session.values()),
         "session_worker_switches_by_session": switches_by_session,
         "avg_workers_per_session": avg_workers,
-        "upstream_counts": count_values(str(row["worker_id"]) for row in results),
+        "upstream_counts": upstream_counts,
+        "worker_request_imbalance": worker_request_imbalance,
+        "max_worker_request_share": max_worker_request_share,
+        "estimated_prefill_tokens_by_worker": estimated_prefill_tokens_by_worker,
+        "estimated_prefill_token_imbalance": estimated_prefill_token_imbalance,
+        "max_worker_prefill_token_share": max_worker_prefill_token_share,
+        "estimated_cold_prefix_recompute_tokens": estimated_cold_prefix_recompute_tokens,
+        "estimated_worker_prefix_cache_value_tokens": (
+            estimated_worker_prefix_cache_value_tokens
+        ),
         "agent_locality_lease_active_count": len(lease_rows),
         "agent_locality_lease_new_count": len(lease_new_rows),
         "agent_locality_lease_reused_count": len(lease_reused_rows),
@@ -453,6 +519,19 @@ def count_values(values: Any) -> dict[str, int]:
     return counts
 
 
+def _distribution_imbalance(values: dict[str, int]) -> int:
+    if not values:
+        return 0
+    return max(values.values()) - min(values.values())
+
+
+def _max_share(values: dict[str, int]) -> float | None:
+    total = sum(values.values())
+    if total <= 0:
+        return None
+    return max(values.values()) / total
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -470,6 +549,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--policy", choices=SUPPORTED_POLICIES, default="agent-locality-lease")
     parser.add_argument("--sessions", type=int, default=5)
     parser.add_argument("--turns", type=int, default=5)
+    parser.add_argument("--workload-shape", choices=SUPPORTED_WORKLOAD_SHAPES, default="uniform")
     parser.add_argument("--max-tokens", type=int, default=96)
     parser.add_argument("--timeout-sec", type=float, default=180.0)
     parser.add_argument("--static-context-repetitions", type=int, default=48)
@@ -524,6 +604,9 @@ def run_probe(args: argparse.Namespace) -> Path:
         session_count=args.sessions,
         workflow_family=workflow_family,
         static_context=static_context,
+        total_turns=args.turns,
+        workload_shape=args.workload_shape,
+        hot_burst_turns=args.lease_hot_burst_turns,
     )
     api_key = os.environ.get(args.api_key_env) if args.api_key_env else None
 
@@ -546,12 +629,13 @@ def run_probe(args: argparse.Namespace) -> Path:
                 in_lease_gap_ms=args.lease_in_window_gap_ms,
                 expiry_gap_ms=args.lease_expiry_gap_ms,
             )
-            for plan in plans:
+            active_plans = active_plans_for_turn(plans, turn_index=turn_index)
+            for plan in active_plans:
                 step_id = f"session-{plan.session_index + 1:02d}-turn-{turn_index + 1:02d}"
                 messages = build_session_messages(
                     plan=plan,
                     turn_index=turn_index,
-                    total_turns=args.turns,
+                    total_turns=plan.active_turns,
                     static_context=static_context,
                     developer_role=args.developer_role,
                 )
@@ -595,7 +679,10 @@ def run_probe(args: argparse.Namespace) -> Path:
                     "max_tokens": args.max_tokens,
                     "routing_policy": args.policy,
                     "affinity_policy": args.policy,
+                    "workload_shape": args.workload_shape,
                     "session_index": plan.session_index,
+                    "session_kind": plan.session_kind,
+                    "session_active_turns": plan.active_turns,
                     "turn_index": turn_index,
                     "worker_id": endpoint.worker_id,
                     "endpoint_index": decision.endpoint_index,
@@ -713,6 +800,8 @@ def run_probe(args: argparse.Namespace) -> Path:
                     {
                         "request_id": request_id,
                         "session_id": plan.session_id,
+                        "session_kind": plan.session_kind,
+                        "session_active_turns": plan.active_turns,
                         "worker_id": endpoint.worker_id,
                         "repeated_prefix_observed": repeated_on_worker,
                         "start_time": result.start_time,
@@ -721,6 +810,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                         "ttft_ms": result.ttft_ms,
                         "tpot_ms": result.tpot_ms,
                         "prompt_tokens": result.prompt_tokens,
+                        "cacheable_prefix_tokens_estimated": cacheable_prefix_tokens,
                         "output_tokens": result.output_tokens,
                         **{
                             key: payload_metadata[key]
@@ -741,7 +831,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                 wait_start = utc_now_iso()
                 time.sleep(args.tool_wait_sec)
                 wait_end = utc_now_iso()
-                for plan in plans:
+                for plan in active_plans_for_turn(plans, turn_index=turn_index + 1):
                     agent_rows.append(
                         build_tool_wait_row(
                             workflow_id=plan.workflow_id,
@@ -772,6 +862,13 @@ def run_probe(args: argparse.Namespace) -> Path:
             "worker_ids": [endpoint.worker_id for endpoint in endpoints],
             "sessions": args.sessions,
             "turns": args.turns,
+            "workload_shape": args.workload_shape,
+            "session_active_turns": {
+                plan.session_id: plan.active_turns for plan in plans
+            },
+            "session_kind_by_session": {
+                plan.session_id: plan.session_kind for plan in plans
+            },
             "lease_ms": args.lease_ms,
             "lease_hot_burst_turns": args.lease_hot_burst_turns,
             "agent_locality_min_prefix_tokens": args.min_prefix_tokens,
@@ -784,6 +881,7 @@ def run_probe(args: argparse.Namespace) -> Path:
     )
     summary = summarize_policy(
         policy=args.policy,
+        workload_shape=args.workload_shape,
         endpoint_count=len(endpoints),
         session_count=args.sessions,
         turns=args.turns,

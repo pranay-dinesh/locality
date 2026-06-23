@@ -341,6 +341,13 @@ workers, run the agent-locality lease probe with the same knobs:
 .venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy agent-locality-lease --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --lease-ms 250 --min-prefix-tokens 1600
 ```
 
+To make static session affinity show its production risk, run the Modal probe
+with a skewed agent workload:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --lease-ms 250 --min-prefix-tokens 1600
+```
+
 To join a replay prediction to recorded or live probe evidence, write a
 validation ledger:
 

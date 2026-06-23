@@ -80,6 +80,66 @@ def test_agent_locality_lease_reuses_then_reassigns_after_expiry() -> None:
     assert sequence_by_session[plans[4].session_id] == [0, 0, 0, 1, 1]
 
 
+def test_skewed_agent_workload_keeps_first_session_active_longer() -> None:
+    plans = probe.build_session_plans(
+        run_id="unit-run",
+        session_count=5,
+        workflow_family="lease-test",
+        static_context="static-safe-context",
+        total_turns=9,
+        workload_shape="skewed-agent",
+        hot_burst_turns=3,
+    )
+
+    assert [plan.session_kind for plan in plans] == [
+        "whale-agent",
+        "normal-agent",
+        "normal-agent",
+        "normal-agent",
+        "normal-agent",
+    ]
+    assert [plan.active_turns for plan in plans] == [9, 3, 3, 3, 3]
+    assert [plan.session_index for plan in probe.active_plans_for_turn(plans, turn_index=2)] == [
+        0,
+        1,
+        2,
+        3,
+        4,
+    ]
+    assert [plan.session_index for plan in probe.active_plans_for_turn(plans, turn_index=3)] == [
+        0
+    ]
+
+
+def test_skewed_agent_lease_reduces_static_affinity_worker_imbalance() -> None:
+    plans = probe.build_session_plans(
+        run_id="unit-run",
+        session_count=5,
+        workflow_family="lease-test",
+        static_context="static-safe-context",
+        total_turns=9,
+        workload_shape="skewed-agent",
+        hot_burst_turns=3,
+    )
+
+    affinity_counts = route_counts_for_policy(
+        plans=plans,
+        policy="session-affinity",
+        turns=9,
+    )
+    lease_counts = route_counts_for_policy(
+        plans=plans,
+        policy="agent-locality-lease",
+        turns=9,
+    )
+
+    assert affinity_counts == {0: 15, 1: 6}
+    assert lease_counts == {0: 9, 1: 12}
+    assert max(lease_counts.values()) - min(lease_counts.values()) < (
+        max(affinity_counts.values()) - min(affinity_counts.values())
+    )
+
+
 def test_score_agent_locality_respects_min_prefix_threshold() -> None:
     blocked_score, blocked_reason = probe.score_agent_locality(
         cacheable_prefix_tokens=256,
@@ -149,6 +209,7 @@ def test_summarize_policy_counts_switches_leases_and_latency_percentiles() -> No
 
     summary = probe.summarize_policy(
         policy="agent-locality-lease",
+        workload_shape="uniform",
         endpoint_count=2,
         session_count=1,
         turns=4,
@@ -161,12 +222,46 @@ def test_summarize_policy_counts_switches_leases_and_latency_percentiles() -> No
     assert summary["session_worker_switch_count"] == 1
     assert summary["agent_locality_min_prefix_tokens"] == 1600
     assert summary["avg_workers_per_session"] == 2
+    assert summary["worker_request_imbalance"] == 0
+    assert summary["estimated_cold_prefix_recompute_tokens"] == 100
     assert summary["expected_worker_prefix_hit_ratio"] == 0.5
     assert summary["agent_locality_lease_new_count"] == 2
     assert summary["agent_locality_lease_reused_count"] == 2
     assert summary["agent_locality_lease_expired_count"] == 1
     assert summary["ttft_p50_ms"] == 57.5
     assert summary["warm_ttft_p50_ms"] == 22.5
+
+
+def route_counts_for_policy(
+    *,
+    plans: list[Any],
+    policy: str,
+    turns: int,
+) -> dict[int, int]:
+    state = probe.RoutingState()
+    counts: dict[int, int] = {}
+    for turn_index in range(turns):
+        routing_time_ms = probe.routing_time_ms_for_turn(
+            turn_index=turn_index,
+            lease_ms=300,
+            hot_burst_turns=3,
+            in_lease_gap_ms=100,
+            expiry_gap_ms=200,
+        )
+        for plan in probe.active_plans_for_turn(plans, turn_index=turn_index):
+            decision = probe.select_endpoint(
+                policy=policy,
+                plan=plan,
+                turn_index=turn_index,
+                endpoint_count=2,
+                routing_state=state,
+                routing_time_ms=routing_time_ms,
+                lease_ms=300,
+                locality_score=100,
+                locality_reason="stable_prefix",
+            )
+            counts[decision.endpoint_index] = counts.get(decision.endpoint_index, 0) + 1
+    return counts
 
 
 def summary_row(
@@ -192,5 +287,7 @@ def summary_row(
         "end_time": "2026-06-22T00:00:01.000Z",
         "ttft_ms": ttft_ms,
         "latency_ms": latency_ms,
+        "prompt_tokens": 100,
+        "cacheable_prefix_tokens_estimated": 50,
         "output_tokens": 10,
     }

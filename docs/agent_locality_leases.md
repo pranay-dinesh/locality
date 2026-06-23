@@ -125,6 +125,25 @@ three-turn hot burst inside the lease window, then a synthetic expiry gap, then 
 two-turn renewed burst. That shape shows the intended behavior: reuse while hot,
 release after expiry, and avoid permanent stickiness.
 
+To stress the cost/risk difference between static affinity and leases, use the
+skewed agent workload:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 250 --lease-hot-burst-turns 3 --min-prefix-tokens 1600
+```
+
+In this mode, one long-running whale agent continues after the normal sessions
+finish their hot burst. Static session affinity keeps that whale pinned to its
+first worker; `agent-locality-lease` can move it after expiry and then keep the
+resumed phase local. The summary adds cost-facing counters:
+
+- `worker_request_imbalance`
+- `max_worker_request_share`
+- `estimated_prefill_token_imbalance`
+- `max_worker_prefill_token_share`
+- `estimated_cold_prefix_recompute_tokens`
+- `estimated_worker_prefix_cache_value_tokens`
+
 Observed on Modal L4 with two vLLM worker processes,
 `Qwen/Qwen2.5-1.5B-Instruct`, 5 sessions, 5 turns/session, context repetitions
 48, and a 300 ms lease:
