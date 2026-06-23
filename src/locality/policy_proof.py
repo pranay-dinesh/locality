@@ -293,7 +293,7 @@ def render_agent_locality_skewed_proof_markdown(proof: AgentLocalitySkewedProof)
             ),
             "```",
             "",
-            "Generate this proof report from a downloaded evidence zip:",
+            "Generate this proof report from a checked-in evidence summary or downloaded zip:",
             "",
             "```powershell",
             (

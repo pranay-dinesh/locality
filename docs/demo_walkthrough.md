@@ -1,11 +1,11 @@
 # Locality Joined-Context Demo Walkthrough
 
 Status: local example, evidence-safe
-Audience: people evaluating the agent-aware advisor pivot
+Audience: people evaluating the agent-aware evidence path
 
 ## What This Demo Shows
 
-This demo exercises the read-only advisor path for agentic LLM fleets:
+This demo exercises the local evidence path for agentic LLM fleets:
 
 ```text
 agent workflow trace
@@ -137,16 +137,14 @@ Unsafe conclusions:
 
 ## Next Engineering Step
 
-The highest-leverage next step is broadening the current normalized
-request/cache trace support into native vLLM, SGLang, Langfuse, Phoenix, and
-cache-manager exports:
+The highest-leverage next step is validating the locality-lease loop on
+sanitized partner traces:
 
 ```text
-agent span timestamps
-+ engine request/cache metrics
-+ GPU instance and pool labels
--> workflow-family rows with task p95, TTFT/TPOT, cache reuse, J/task,
-   thermal debt/task, and throttle risk from the same time window
+safe agent/session/cache counters
++ offline replay/autotune
++ live vLLM packet when useful
+-> confirmed, partially confirmed, failed, or inconclusive routing recommendation
 ```
 
 That is the bridge from a local example to design-partner evidence packets.

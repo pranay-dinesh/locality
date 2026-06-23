@@ -4,8 +4,8 @@ Claim: agent sessions have phases. Static affinity is too sticky; round-robin is
 
 ## Evidence
 
-Source: `runs\modal_vllm_agent_locality_lease_1782237961.zip`
-Summary member: `runs/modal_vllm_agent_locality_lease_20260623T175721Z/agent_locality_lease_comparison_summary.json`
+Source: `data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json`
+Summary member: `data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json`
 
 Run URL: https://modal.com/apps/lootcopper/main/ap-Fdpue3muHHBuSpNVd2JYez
 Model: `Qwen/Qwen2.5-1.5B-Instruct`
@@ -48,10 +48,10 @@ Run the Modal validation packet:
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --lease-ms 250 --min-prefix-tokens 1600
 ```
 
-Generate this proof report from a downloaded evidence zip:
+Generate this proof report from a checked-in evidence summary or downloaded zip:
 
 ```powershell
-locality agent-locality-proof --evidence runs\modal_vllm_agent_locality_lease_1782237961.zip --out reports\agent_locality_skewed_proof --run-url https://modal.com/apps/lootcopper/main/ap-Fdpue3muHHBuSpNVd2JYez
+locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof --run-url https://modal.com/apps/lootcopper/main/ap-Fdpue3muHHBuSpNVd2JYez
 ```
 
 ## Privacy

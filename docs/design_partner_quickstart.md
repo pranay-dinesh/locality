@@ -1,0 +1,167 @@
+# Locality Design-Partner Quickstart
+
+Status: external trial path
+Audience: GPU infra, LLM serving, and agent platform engineers
+
+Locality is an agent-aware, local-first, OpenAI-compatible inference routing lab.
+The current wedge is narrow:
+
+```text
+sanitized traces
+-> offline replay / sweep / autotune
+-> live vLLM validation packet
+-> explain when to keep agent context local, when to release it, and what it costs
+```
+
+It is not a production autopilot, Kubernetes scheduler, GPU cloud, inference
+engine, or replacement for vLLM/SGLang. Treat it as a way to test a routing
+hypothesis before production traffic changes.
+
+## Five-Minute No-GPU Proof
+
+From a fresh clone:
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+Run the offline replay lab on the bundled sanitized trace:
+
+```powershell
+.venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
+```
+
+Run phase-locality autotune:
+
+```powershell
+.venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
+```
+
+Expected recommendation:
+
+```text
+phase-locality-lease@250ms/min_prefix=1600
+```
+
+Package the checked-in Modal validation summary into a proof report:
+
+```powershell
+.venv\Scripts\locality.exe agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
+```
+
+Read:
+
+```text
+reports\agent_locality_skewed_proof\agent_locality_skewed_proof.md
+```
+
+The headline to verify is:
+
+- static session affinity preserved locality but overloaded the worker that held
+  the long-running whale agent,
+- round-robin balanced workers but repeatedly destroyed session locality,
+- `agent-locality-lease` moved the whale after expiry, then kept the resumed
+  phase local.
+
+## What The Current Proof Says
+
+The checked-in skewed validation summary comes from a Modal L4 run with two vLLM
+worker processes and `Qwen/Qwen2.5-1.5B-Instruct`:
+
+| Policy | Worker split | Session switches | p95 latency | Duration |
+|---|---:|---:|---:|---:|
+| `round-robin` | 11 / 10 | 16 | 546.176 ms | 12.132 s |
+| `session-affinity` | 15 / 6 | 0 | 701.186 ms | 11.019 s |
+| `agent-locality-lease` | 9 / 12 | 1 | 589.331 ms | 10.247 s |
+
+Interpretation:
+
+- vs static affinity, leases reduced worker request imbalance by `66.7%`,
+  estimated prefill-token imbalance by `66.7%`, p95 latency by `16.0%`, and
+  duration by `7.0%`;
+- vs round-robin, leases reduced session worker switches by `93.8%` and cold
+  prefix recompute by `40.0%`;
+- tradeoff: leases accepted `20.0%` more cold-prefix recompute than static
+  affinity because the whale can move after expiry.
+
+This is worker-local prefix-cache routing evidence, not a physical multi-GPU
+claim. The Modal runner starts two vLLM worker processes in one L4 container.
+
+## Optional Live vLLM Validation
+
+If you want to spend cloud time, run the same skewed workload on Modal:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e ".[dev,cloud]"
+.venv\Scripts\modal.exe setup
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --lease-ms 250 --min-prefix-tokens 1600
+```
+
+The runner downloads an evidence zip under `runs\`. Generate a proof report from
+that zip:
+
+```powershell
+.venv\Scripts\locality.exe agent-locality-proof --evidence runs\<downloaded_zip>.zip --out reports\agent_locality_skewed_proof_live --run-url <modal_run_url>
+```
+
+Use live numbers as validation evidence only after checking the generated
+`agent_locality_skewed_proof.md` caveat and policy table.
+
+## Bring Your Own Sanitized Trace
+
+For an offline replay, Locality needs sanitized agent trace rows, not prompts.
+The most useful fields are:
+
+```text
+workflow_id or hash
+session_id or hash
+span_kind
+workflow_family
+engine / model / worker or gpu_pool labels
+start_time / end_time
+prompt_tokens / output_tokens
+prefix_hash or cache key hash
+cache hit/miss counters when available
+agent_locality_* routing counters when exported from the gateway
+```
+
+Run:
+
+```powershell
+.venv\Scripts\locality.exe policy-autotune --trace <sanitized_trace_dir_or_file> --out reports\partner_policy_autotune
+```
+
+For a fuller advisor packet with serving and telemetry context, follow
+[Design-Partner Import Guide](design_partner_import_guide.md):
+
+```powershell
+.venv\Scripts\locality.exe advisor import-check --source <sanitized_source_dir> --strict-readiness
+```
+
+## Do Not Share
+
+Do not send Locality:
+
+- prompts or completions,
+- tool arguments or tool outputs,
+- customer text, tenant names, repository names, ticket IDs, or exact user IDs,
+- secrets, API keys, credentials, private URLs, or raw logs,
+- raw KV tensors or model weights.
+
+Use stable hashes, coarse workflow labels, token counts, timing, routing labels,
+and cache hit/miss counters instead.
+
+## Feedback That Helps Most
+
+The best first feedback is not "does this benchmark win?" It is:
+
+- does the lease proof match a routing pain you have seen in agent workloads?
+- can your trace system export the safe counters Locality expects?
+- which field names or formats should Locality accept next?
+- what would make the recommendation packet trustworthy enough to run a
+  production shadow test?
+
+The current bar is design-partner evidence and trace compatibility. Production
+routing, cluster scheduling, and automatic power control come later only if this
+offline loop earns trust.

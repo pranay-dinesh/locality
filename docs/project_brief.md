@@ -2,148 +2,167 @@
 
 ## What It Is
 
-Locality is an early read-only advisor for agentic LLM fleets.
+Locality is an agent-aware, local-first, OpenAI-compatible inference routing lab
+for agentic LLM GPU fleets.
 
-It ingests agent workflow traces, serving metrics, cache/locality signals, and
-GPU telemetry, then produces a suitability matrix for model-engine-GPU-pool
-settings. The MVP is not an autopilot. It is an evidence packet operators can
-inspect before changing routing, batching, cache, placement, or power settings.
+The current wedge is deliberately narrow:
 
-## Why Agents Need A Different GPU View
+```text
+sanitized traces
+-> offline replay / sweep / autotune
+-> live vLLM validation packet
+-> explain when to keep agent context local, when to release it, and what it costs
+```
 
-Agents do not behave like single-turn chatbots. A single user task may create:
+Locality is not trying to become a GPU cloud, Kubernetes scheduler, serving
+engine, benchmark zoo, kernel project, or production autopilot. The first useful
+product is a falsifiable evidence loop for agent locality decisions.
 
-- repeated system/tool/workspace prefixes,
-- long-lived sessions,
-- tool and retrieval waits between GPU-heavy spans,
-- multiple model calls with overlapping context,
-- prefill-heavy bursts followed by decode-heavy work,
-- KV-cache reuse opportunities,
-- task-level p95 that is not visible from request-level metrics alone.
+## The Claim
 
-That means GPU fleet decisions should be made around the workflow, not only
-around isolated inference requests.
+Agent sessions have phases.
+
+Static session affinity is too sticky: it preserves cache locality but can pin a
+long-running agent to one worker and create imbalance.
+
+Round-robin is too forgetful: it balances requests but repeatedly throws away
+worker-local prefix value.
+
+Locality leases are the measurable middle: keep an agent phase near useful
+worker-local context while a safe locality signal is hot, then release the route
+when that phase cools.
 
 ## What Works Today
 
 The current repo can:
 
-- parse JSONL/JSON agent traces, including nested OpenTelemetry/OpenInference
-  attributes, into workflow-family rows,
-- derive LLM calls/workflow, tool-wait ratio, repeated-prefix ratio,
-  cache-reuse score, session-affinity value, task p95, J/task, and
-  thermal-debt/task,
-- parse vLLM/SGLang-style benchmark JSON and Prometheus/OpenMetrics snapshots,
-- parse request-level serving trace JSONL for TTFT/TPOT, output-token
-  throughput, cache-hit ratio, and observed serving windows,
-- join agent trace rows with matching serving artifacts by engine/model labels,
-- require time-window overlap for serving artifacts that provide observed
-  start/end timestamps,
-- attach live serving context such as output tokens/sec, serving p95, TTFT, and
-  TPOT,
-- attach overlapping GPU telemetry windows from SQLite telemetry runs,
-- include thermal debt, energy, max temperature, throttle signals, and facility
-  proxy metrics when the source artifacts provide them,
-- generate advisor summaries, suitability CSVs, plots, evidence bundles, claim
-  reports, dossiers, and verification reports.
+- accept OpenAI-compatible chat-completion traffic through a local gateway;
+- emit sanitized packet files with hashes, counters, routing labels, worker
+  labels, token counts, and fixed reason strings;
+- replay sanitized agent traces offline across `round-robin`,
+  `session-affinity`, and `agent-locality-lease`;
+- sweep lease durations and autotune phase-locality parameters such as
+  `lease_ms` and `min_prefix_tokens`;
+- validate an offline recommendation against local or Modal vLLM worker
+  evidence;
+- package skewed-agent validation evidence into a concise proof artifact;
+- parse OpenInference-style JSON exports and normalized agent/serving/cache
+  evidence for advisor reports;
+- keep thermal and energy work as supporting evidence, not the product center.
 
-## Demo
+## Current Proof
 
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/run_joined_context_demo.ps1
+The checked-in skewed proof is:
+
+```text
+reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md
 ```
 
-Primary outputs:
+It is generated from:
 
-- `reports/advisor_joined_context_example/advisor_summary.md`
-- `reports/advisor_joined_context_example/suitability_matrix.csv`
-- `reports/advisor_joined_context_example/advisor_scores.png`
-- `reports/advisor_joined_context_example/advisor_thermal_tradeoff.png`
-
-See `docs/demo_walkthrough.md` for how to read the generated report and where
-the evidence boundary is. See `docs/design_partner_import_guide.md` for a
-sanitized bring-your-own-trace import path.
-
-The bring-your-own-trace check is:
-
-```powershell
-locality advisor import-check --source <sanitized_source_dir>
+```text
+data/agent_trace_examples/agent_locality_skewed_proof/agent_locality_lease_comparison_summary.json
 ```
 
-The joined demo shows two workflow families:
+Headline from the Modal L4 validation packet:
 
-- `coding-agent` on `vllm / example-7b / pool-a`
-- `research-agent` on `sglang / example-7b / pool-b`
+| Policy | Worker split | Switches | p95 latency | Duration |
+|---|---:|---:|---:|---:|
+| `round-robin` | 11 / 10 | 16 | 546.176 ms | 12.132 s |
+| `session-affinity` | 15 / 6 | 0 | 701.186 ms | 11.019 s |
+| `agent-locality-lease` | 9 / 12 | 1 | 589.331 ms | 10.247 s |
 
-Each agent row includes workflow signals and matching serving context.
-With the demo benchmark timestamps and telemetry DB, each agent row also
-includes request-level serving cache evidence, serving-window overlap,
-overlapping GPU sample counts, max temperature, average power, energy delta, and
-throttle counts.
+Interpretation:
 
-## Current Recommendation Classes
+- vs static affinity, leases reduced worker request imbalance by `66.7%`,
+  estimated prefill-token imbalance by `66.7%`, p95 latency by `16.0%`, and
+  duration by `7.0%`;
+- vs round-robin, leases reduced session worker switches by `93.8%` and cold
+  prefix recompute by `40.0%`;
+- tradeoff: leases accepted `20.0%` more cold-prefix recompute than static
+  affinity because the whale agent can move after expiry.
 
-Locality can currently emit read-only recommendations such as:
+This is worker-local prefix-cache routing evidence. The Modal runner starts two
+vLLM worker processes in one L4 container, so it is not a physical multi-GPU
+placement claim.
 
-- preserve session affinity when repeated-prefix/cache evidence is high,
-- audit prefix/KV cache retention before changing routing,
-- use tool-wait gaps as rebatching or cooling windows,
-- classify workflow families as prefill-heavy or decode-heavy,
-- review joined trace plus serving evidence before producing config changes,
-- prefer lower-risk or lower-energy observed configurations when comparable
-  evidence exists.
+## Demo Path
 
-These are recommendations for investigation and manual review, not automated
-actions.
+For external engineers, start with:
 
-## What The Thermal Work Became
+```text
+docs/design_partner_quickstart.md
+```
 
-The original thermal-credit scheduler research is still part of the project, but
-it is no longer the product headline.
+The no-GPU proof path is:
 
-It now supplies a systems edge for the advisor:
+```powershell
+locality policy-replay-lab --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_replay_lab_demo
+locality policy-autotune --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_autotune_demo
+locality agent-locality-proof --evidence data/agent_trace_examples/agent_locality_skewed_proof/agent_locality_lease_comparison_summary.json --out reports/agent_locality_skewed_proof
+```
 
-- thermal debt,
-- recent debt,
-- headroom,
-- temperature slope,
-- energy/task,
-- throttle-risk and max-temperature evidence.
+The live validation path is:
 
-Temperature by itself is not the product metric. It matters when it predicts
-SLO risk, throttling, energy/task, reliability, or whether a GPU pool should
-accept more agent work.
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --lease-ms 250 --min-prefix-tokens 1600
+```
+
+## Privacy Contract
+
+Safe Locality artifacts store:
+
+- stable workflow/session IDs or hashes,
+- prefix/cache hashes,
+- timestamps,
+- token counts,
+- routing labels,
+- worker or GPU-pool labels,
+- TTFT/TPOT/latency summaries,
+- cache hit/miss counters,
+- GPU telemetry summaries when supplied.
+
+They should not store:
+
+- prompts or completions,
+- tool arguments or tool outputs,
+- customer text,
+- secrets or credentials,
+- private logs,
+- raw KV tensors,
+- model weights.
 
 ## Honest Claim Boundary
 
 Safe to claim:
 
-- Locality is an early read-only advisor prototype.
-- It can ingest agent traces and serving artifacts into a joined suitability
-  matrix.
-- It can produce workflow-aware recommendations from observed evidence.
-- It preserves the thermal/power research as a risk and cost signal.
+- Locality is an early local-first routing lab for agentic LLM inference.
+- It can compare round-robin, static session affinity, and bounded locality
+  leases on sanitized traces.
+- It can autotune a phase-locality lease from safe counters and validate that
+  recommendation against local or Modal vLLM evidence.
+- It can produce an evidence packet that explains locality, balance, latency,
+  and tradeoffs before production routing changes.
 
 Not safe to claim yet:
 
 - production autopilot,
-- proven cost or latency wins on real production fleets,
+- proven wins on real production fleets,
 - superiority over vLLM, SGLang, Dynamo, or any serving engine,
-- automatic routing or power-cap actuation,
+- physical multi-GPU placement wins from the one-container Modal proof,
+- automatic routing, scheduling, or power-cap actuation,
 - a new inference engine.
 
-## Next Engineering Step
+## Next Engineering Bar
 
-Broaden the current normalized request/cache trace support into native
-vLLM/SGLang request dumps and Langfuse/Phoenix exports:
+Do not add horizontal platform sprawl. The next bar is external validation:
 
-```text
-agent spans
-+ vLLM/SGLang request and cache metrics
-+ DCGM/NVML telemetry
--> workflow-family suitability rows with task p95, cache locality, J/task,
-   thermal debt/task, throttle risk, and confidence.
-```
+1. design partners run the no-GPU proof and inspect the claim boundary;
+2. design partners export sanitized agent traces or OpenInference-style spans;
+3. Locality verifies whether safe prefix/session/cache counters are enough to
+   recommend a lease policy;
+4. live vLLM validation packets confirm, partially confirm, or reject that
+   offline recommendation.
 
-After that, the project can produce design-partner-style evidence packets from
-real exported traces without touching production routing.
+Only after that loop works on partner traces should Locality consider broader
+routing integrations.

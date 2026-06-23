@@ -104,7 +104,7 @@ def _render_readiness_card(rows: list[dict[str, str]], path: Path) -> None:
         "Import readiness",
         (
             f"{pass_count}/{len(rows)} evidence checks passed for the "
-            "read-only advisor packet."
+            "agent-locality evidence packet."
         ),
     )
     y = 0.78
@@ -157,7 +157,7 @@ def _render_readiness_card(rows: list[dict[str, str]], path: Path) -> None:
         if index == 2:
             ax.plot([0.09, 0.91], [y + 0.015, y + 0.015], color=LINE, lw=1.0)
 
-    _footer(ax, "Locality | read-only agent-aware GPU fleet advisor")
+    _footer(ax, "Locality | agent-aware local-first inference routing lab")
     _save(fig, path)
 
 

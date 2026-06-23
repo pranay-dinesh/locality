@@ -77,6 +77,29 @@ def test_agent_locality_skewed_proof_cli_writes_report(tmp_path: Path) -> None:
     assert (out_dir / "agent_locality_skewed_proof.md").exists()
 
 
+def test_agent_locality_skewed_proof_accepts_checked_in_fixture(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture_path = (
+        repo_root
+        / "data"
+        / "agent_trace_examples"
+        / "agent_locality_skewed_proof"
+        / "agent_locality_lease_comparison_summary.json"
+    )
+
+    proof = run_agent_locality_skewed_proof(
+        evidence_path=fixture_path,
+        out_dir=tmp_path / "fixture-proof",
+    )
+
+    assert proof.recommendation["policy_label"] == (
+        "phase-locality-lease@250ms/min_prefix=1600"
+    )
+    assert proof.key_deltas["lease_vs_session_affinity"][
+        "worker_request_imbalance"
+    ]["delta_pct"] == -66.66666666666666
+
+
 def comparison_summary() -> dict[str, object]:
     return {
         "schema": "locality-modal-agent-locality-lease-comparison-v1",

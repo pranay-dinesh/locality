@@ -3,37 +3,39 @@
 Status: early public narrative, evidence-safe
 Audience: GPU infra, LLM serving, agent platform, systems research
 
-Companion docs: `docs/project_brief.md`, `docs/demo_walkthrough.md`,
+Companion docs: `docs/project_brief.md`,
+`docs/design_partner_quickstart.md`, `docs/agent_locality_leases.md`,
 `docs/design_partner_import_guide.md`
 
 ## Short Positioning
 
-Locality is a read-only advisor for agentic LLM fleets.
+Locality is an agent-aware, local-first, OpenAI-compatible inference routing
+lab for agentic LLM fleets.
 
-It ingests agent workflow traces, serving metrics, cache/locality signals, and
-GPU telemetry, then produces a suitability matrix for model-engine-GPU-pool
-settings. The current wedge is offline recommendations, not autopilot.
+The current wedge is specific: prove when to keep agent context local, when to
+release it, and what that costs before anyone changes production traffic.
 
-The technical edge is cross-layer evidence:
+The technical edge is a falsifiable evidence loop:
 
-- agent workflow shape: repeated prefixes, tool waits, sessions, branching
-- serving shape: prefill/decode balance, task p95, engine labels
-- locality shape: prefix/cache keys, cache hit/miss evidence
-- GPU shape: energy, thermal debt, headroom, throttle risk
+- sanitized agent traces in,
+- offline replay/sweep/autotune across round-robin, static affinity, and leases,
+- live vLLM validation packet,
+- an explanation of locality, balance, latency, and tradeoffs.
 
 ## Honest Claim Boundary
 
 Safe to say:
 
-- Locality is an early read-only advisor prototype.
-- It now parses JSONL/JSON agent traces, including nested
-  OpenTelemetry/OpenInference-style attributes, into workload-family suitability
-  rows.
-- It derives task-level and workflow-level metrics such as repeated-prefix
-  ratio, tool-wait ratio, cache-reuse score, task p95, J/task, and
-  thermal-debt/task.
-- Thermal scheduling research remains part of the system, but as a signal for
-  risk/cost, not the whole product.
+- Locality is an early local-first routing lab for agentic LLM inference.
+- It can replay sanitized agent traces to compare `round-robin`,
+  `session-affinity`, and `agent-locality-lease`.
+- It can autotune phase-locality lease parameters such as `lease_ms` and
+  `min_prefix_tokens`.
+- It has a checked-in skewed Modal/vLLM proof artifact showing the tradeoff:
+  leases are less sticky than static affinity and less forgetful than
+  round-robin.
+- Thermal scheduling research remains part of the system, but as a supporting
+  risk/cost signal, not the product center.
 
 Do not say yet:
 
@@ -108,41 +110,39 @@ preflight, use `docs/first_public_post_checklist.md`.
 
 ## First LinkedIn Post
 
-I have been turning a GPU thermal-scheduling research repo into something more
-product-shaped: a read-only advisor for agentic LLM fleets.
+I have been turning a GPU scheduling research repo into a narrower systems
+lab for agentic inference routing.
 
-The thesis is simple: agents do not use GPUs like single-turn chatbots.
+The thesis is simple: agent sessions have phases.
 
-They create repeated prefixes, tool waits, long-lived sessions, branching
-workflows, prefill/decode bursts, and opportunities for KV-cache reuse. So the
-unit of optimization should not just be "one inference request." It should be
-the whole agent workflow.
+Static session affinity is too sticky: it preserves locality, but can pin a
+long-running agent to one worker.
 
-Locality now ingests exported agent traces, matching serving artifacts, and
-overlapping GPU telemetry windows, then turns them into workload-family metrics:
+Round-robin is too forgetful: it balances requests, but repeatedly throws away
+worker-local prefix value.
 
-- LLM calls per workflow
-- tool wait ratio
-- repeated prefix ratio
-- cache reuse score
-- task p95
-- joules per task
-- thermal debt per task
-- serving TTFT/TPOT context when engine metrics are present
-- GPU temperature, power, energy, and throttle context when telemetry is present
+Locality tests the middle: bounded locality leases.
 
-It is not an autopilot and not a new inference engine. The first version is an
-offline advisor: observe traces, rank model-engine-GPU-pool settings, and make
-recommendations a human can inspect.
+The loop is:
 
-The fun part is that the original thermal work did not get thrown away. It
-became the hidden systems edge: power/thermal risk as one signal inside a
-broader agent-aware fleet advisor.
+- sanitized agent traces in
+- offline replay/sweep/autotune
+- live vLLM validation packet
+- explain the routing recommendation and tradeoff before production changes
 
-Next step: broaden the current normalized request/cache trace support into
-native vLLM/SGLang request dumps and Langfuse/Phoenix exports so the
-recommendations can explain cache locality, p95, energy, and throttle risk from
-one evidence packet.
+The current checked-in proof uses a skewed agent workload on Modal/vLLM:
+
+- round-robin: balanced workers, but 16 session worker switches
+- static affinity: 0 switches, but a 15/6 worker split and worse p95 latency
+- locality leases: 1 switch, 9/12 worker split, and lower p95 than static
+  affinity
+
+It is not a production autopilot, not a new inference engine, and not a claim
+that it beats vLLM or SGLang. It is a local-first way to test whether an agent
+workload has enough safe locality signal to justify a bounded routing policy.
+
+I am looking for engineers running agentic workloads who can sanity-check the
+trace shape and the proof loop.
 
 ## Follow-Up Post Ideas
 
@@ -160,21 +160,20 @@ software:
 
 ```text
 If you run agentic workloads on vLLM, SGLang, or a similar serving stack, I am
-looking for sanitized traces to test Locality's read-only advisor path.
+looking for sanitized traces to test Locality's locality-lease proof loop.
 
 I do not need prompts, completions, customer text, or secrets. The useful shape
-is workflow/session IDs, span kind, model/engine/GPU-pool labels, timestamps,
-token counts, prefix/cache keys or hashes, TTFT/TPOT, cache hit/miss counts, and
-optional GPU telemetry.
+is workflow/session IDs, span kind, model/engine/worker labels, timestamps,
+token counts, prefix/cache hashes, routing labels, TTFT/TPOT, cache hit/miss
+counts, and optional GPU telemetry.
 
-The output is an evidence packet, not an autopilot: workflow-family rows,
-cache/locality signals, task p95, serving context, GPU telemetry overlap, and
-manual recommendations to inspect. It also reports import-readiness checks for
-agent traces, serving context, time-window overlap, and cache evidence.
+The output is an evidence packet, not an autopilot: replay/autotune results,
+live validation metrics when available, and a recommendation with the tradeoff
+spelled out.
 
 The local check is:
 
-locality advisor import-check --source <sanitized_source_dir>
+locality policy-autotune --trace <sanitized_trace_dir_or_file> --out reports/partner_policy_autotune
 ```
 
 ## One-Liner Replies

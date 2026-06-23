@@ -144,10 +144,10 @@ resumed phase local. The summary adds cost-facing counters:
 - `estimated_cold_prefix_recompute_tokens`
 - `estimated_worker_prefix_cache_value_tokens`
 
-To turn a downloaded skewed Modal evidence zip into a shareable proof artifact:
+To turn the checked-in skewed Modal evidence summary into a shareable proof artifact:
 
 ```powershell
-locality agent-locality-proof --evidence runs\modal_vllm_agent_locality_lease_1782237961.zip --out reports\agent_locality_skewed_proof
+locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 ```
 
 The current proof report is

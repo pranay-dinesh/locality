@@ -19,6 +19,7 @@ public-readiness report.
 
 Open:
 
+- `reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`
 - `reports/public_demo_packet/public_readiness_check.md`
 - `reports/public_demo_packet/linkedin_post_draft.md`
 - `reports/public_demo_packet/assets/01_import_readiness.png`
@@ -42,16 +43,20 @@ Use the PNG cards in this order:
 The cards are meant to show that Locality has a reproducible read-only evidence
 packet. They are not benchmark proof.
 
+The skewed locality proof is the current routing claim. Use it for the specific
+"static affinity is too sticky, round-robin is too forgetful" story.
+
 ## Keep The Caption Honest
 
 Safe wording:
 
-- read-only advisor,
+- local-first routing lab,
+- bounded locality leases,
 - agent workflow traces,
 - serving context,
 - GPU telemetry overlap,
 - import diagnostics,
-- manual recommendations before autopilot.
+- manual evidence before autopilot.
 
 Avoid:
 
@@ -67,8 +72,8 @@ End with a design-partner ask:
 
 ```text
 If you run agentic workloads on vLLM, SGLang, or a similar stack, I would love
-sanitized traces to test the read-only advisor path. I do not need prompts,
+sanitized traces to test the locality-lease proof loop. I do not need prompts,
 outputs, customer text, or secrets: just workflow/session/span shape, model and
-engine labels, token counts, timestamps, prefix/cache hashes, serving metrics,
-and optional GPU telemetry.
+engine/worker labels, token counts, timestamps, prefix/cache hashes, routing
+labels, serving metrics, and optional GPU telemetry.
 ```

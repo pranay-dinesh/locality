@@ -26,9 +26,11 @@ production autopilot. Today it is an offline advisor.
 
 If you are new to the repo:
 
-1. Read [Architecture](docs/architecture.md) for the gateway, packet, advisor,
+1. Read [Design-Partner Quickstart](docs/design_partner_quickstart.md) for the
+   shortest external trial path.
+2. Read [Architecture](docs/architecture.md) for the gateway, packet, advisor,
    and benchmark-lab shape.
-2. Run the offline [Policy Replay Lab](docs/policy_replay_lab.md) proof:
+3. Run the offline [Policy Replay Lab](docs/policy_replay_lab.md) proof:
 
    ```powershell
    locality policy-replay-lab --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_replay_lab_demo
@@ -38,15 +40,21 @@ If you are new to the repo:
    worker-local prefix value as static session affinity, `2.00x` round-robin,
    while avoiding static affinity's worker imbalance.
 
-3. Run the joined-context advisor demo:
+4. Generate the checked-in skewed validation proof:
+
+   ```powershell
+   locality agent-locality-proof --evidence data/agent_trace_examples/agent_locality_skewed_proof/agent_locality_lease_comparison_summary.json --out reports/agent_locality_skewed_proof
+   ```
+
+5. Run the joined-context advisor demo:
 
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts/run_joined_context_demo.ps1
    ```
 
-4. Inspect `reports/advisor_joined_context_example/advisor_summary.md` and
+6. Inspect `reports/advisor_joined_context_example/advisor_summary.md` and
    `reports/advisor_joined_context_example/suitability_matrix.csv`.
-5. Validate the public packet:
+7. Validate the public packet:
 
    ```powershell
    .venv\Scripts\python.exe scripts\check_public_readiness.py
@@ -348,10 +356,10 @@ with a skewed agent workload:
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --lease-ms 250 --min-prefix-tokens 1600
 ```
 
-Then package the downloaded validation zip into a concise proof artifact:
+Then package the checked-in validation summary into a concise proof artifact:
 
 ```powershell
-locality agent-locality-proof --evidence runs\modal_vllm_agent_locality_lease_1782237961.zip --out reports\agent_locality_skewed_proof
+locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 ```
 
 The checked-in skewed proof is in
@@ -557,6 +565,8 @@ data/
 
 docs/
   demo_walkthrough.md        How to run and read the joined-context demo
+  design_partner_quickstart.md
+                             Short no-GPU proof path for external engineers
   design_partner_import_guide.md
                              What external operators should export
   agent_trace_advisor_source.md
@@ -573,24 +583,27 @@ runs/                        Generated SQLite runs, ignored except .gitkeep
 
 The immediate plan is:
 
-1. Add native Langfuse/Phoenix/OpenTelemetry import paths.
-2. Broaden DCGM/NVML/Prometheus telemetry artifact coverage against real exports.
-3. Run a real agent workload through the advisor.
-4. Use that evidence to decide whether the product wedge is strong enough.
+1. Put the no-GPU replay/autotune/proof path in front of external engineers.
+2. Collect sanitized traces from real agent workloads.
+3. Validate whether safe prefix/session/cache counters are enough to recommend
+   `agent-locality-lease`.
+4. Run live vLLM packets only when the offline recommendation is specific enough
+   to confirm or reject.
 
-The useful product artifact is a claim-safe suitability matrix for an agent
-workflow family: task p95, cache/session locality, energy per task, thermal debt
-per task, telemetry overlap, and concrete read-only recommendations.
+The useful product artifact is a claim-safe routing recommendation for an agent
+workflow family: locality value, session switches, worker balance, latency,
+evidence gaps, and the tradeoff between static affinity, round-robin, and
+bounded leases.
 
 ## Claim Discipline
 
-Locality should be described as an advisor, not an autopilot.
+Locality should be described as a local-first routing lab, not an autopilot.
 
 Good current claim:
 
 ```text
-Locality imports agent workflow traces, serving metrics, cache/session events,
-and GPU telemetry to produce read-only GPU placement and routing recommendations.
+Locality replays sanitized agent traces to compare round-robin, static session
+affinity, and bounded locality leases before production routing changes.
 ```
 
 Avoid:

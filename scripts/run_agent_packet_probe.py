@@ -153,7 +153,7 @@ CODING_AGENT_STEP_TEMPLATES = (
         step_id="verify",
         user_message=(
             "Iteration {index}/{total}: list four generic verification signals for "
-            "a read-only advisor."
+            "a local-first routing lab."
         ),
     ),
     WorkflowStep(

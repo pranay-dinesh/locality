@@ -32,7 +32,7 @@ REQUIRED_PACKET_OUTPUTS = (
 )
 
 REQUIRED_DRAFT_PHRASES = (
-    "read-only advisor",
+    "locality leases",
     "not an autopilot",
     "not a new inference engine",
 )
@@ -231,7 +231,7 @@ def _check_linkedin_draft(packet_dir: Path, outputs: dict[str, Any]) -> dict[str
         "linkedin_draft_claim_safe",
         "pass",
         f"{len(text)} chars",
-        "Draft includes read-only and non-autopilot guardrails.",
+        "Draft includes locality-lease and non-autopilot guardrails.",
     )
 
 
@@ -282,7 +282,7 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
     classifier_text = " ".join(str(item) for item in classifiers)
     if (
         name != "locality"
-        or "read-only advisor" not in description.lower()
+        or "inference routing lab" not in description.lower()
         or "locality" not in scripts
         or "MIT" not in license_text
         or "MIT License" not in classifier_text
@@ -291,13 +291,13 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
             "project_metadata_pivoted",
             "fail",
             f"name={name}, description={description}, license={license_text}",
-            "Keep package metadata aligned with the Locality advisor pivot and license.",
+            "Keep package metadata aligned with the Locality routing-lab pivot and license.",
         )
     return _check(
         "project_metadata_pivoted",
         "pass",
         "locality / MIT",
-        "Project metadata matches the public product framing and license.",
+        "Project metadata matches the routing-lab product framing and license.",
     )
 
 

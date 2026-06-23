@@ -290,9 +290,10 @@ def _packet_markdown(
         "## Safe Caption",
         "",
         (
-            "Locality is an early read-only advisor for agentic LLM fleets. "
+            "Locality is an early local-first routing lab for agentic LLM fleets. "
             "This packet shows trace import coverage, readiness checks, and "
-            "workflow-family signals joined with serving context and optional GPU telemetry."
+            "workflow-family signals that can feed offline replay, autotune, and "
+            "locality-lease validation."
         ),
         "",
         "## Do Not Claim",
@@ -332,25 +333,26 @@ def _linkedin_draft(
     status_text = "passed" if readiness_ok else "surfaced missing evidence in"
     candidate_count = advisor.get("candidate_count", "n/a")
     return (
-        "I have been turning Locality from a thermal GPU scheduling research repo "
-        "into a read-only advisor for agentic LLM fleets.\n\n"
-        "The core idea: agents do not use GPUs like single-turn chatbots. They create "
-        "long-lived sessions, repeated prefixes, tool waits, prefill/decode bursts, "
-        "branching workflows, and KV-cache reuse opportunities.\n\n"
-        "The current demo imports a sanitized trace packet, joins it "
-        "with serving context and GPU telemetry, and produces an evidence packet with "
+        "I have been turning Locality into a narrow systems lab for agentic "
+        "inference routing.\n\n"
+        "The core idea: agent sessions have phases. Static affinity is often too "
+        "sticky, round-robin is often too forgetful, and locality leases are the "
+        "measurable middle.\n\n"
+        "The current demo imports a sanitized trace packet, joins it with serving "
+        "context and GPU telemetry when available, and produces an evidence packet with "
         f"{candidate_count} candidate rows. "
         f"{family_sentence}"
         "The import-readiness checks "
         f"{status_text} the sample, and the report shows exactly which trace fields "
         "were recognized, inferred, or missing.\n\n"
         "This is not an autopilot and not a new inference engine. It is a read-only "
-        "advisor: observe traces, rank model-engine-GPU-pool settings, and make "
-        "manual recommendations that an operator can inspect before trusting any "
-        "control loop.\n\n"
-        "The original thermal work is still there, but now it is a systems edge "
-        "inside a broader agent-aware fleet advisor: energy, thermal debt, and "
-        "throttle-risk signals alongside workflow and serving evidence.\n"
+        "evidence loop: replay traces, autotune a candidate policy, validate with "
+        "vLLM when possible, and spell out the routing tradeoff before production "
+        "traffic changes.\n\n"
+        "The current checked-in proof focuses on locality leases for skewed agent "
+        "workloads. I am looking for sanitized traces from real agent systems to see "
+        "whether the same safe counters are enough to recommend, confirm, or reject "
+        "a bounded locality policy.\n"
     )
 
 

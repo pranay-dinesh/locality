@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "locality"
 version = "0.1.0"
-description = "Read-only advisor prototype for agentic LLM GPU fleets"
+description = "Agent-aware local-first inference routing lab for agentic LLM GPU fleets"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
