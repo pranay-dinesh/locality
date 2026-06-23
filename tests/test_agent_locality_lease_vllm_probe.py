@@ -80,6 +80,24 @@ def test_agent_locality_lease_reuses_then_reassigns_after_expiry() -> None:
     assert sequence_by_session[plans[4].session_id] == [0, 0, 0, 1, 1]
 
 
+def test_score_agent_locality_respects_min_prefix_threshold() -> None:
+    blocked_score, blocked_reason = probe.score_agent_locality(
+        cacheable_prefix_tokens=256,
+        tool_wait_expected_ms=600,
+        min_prefix_tokens=1600,
+    )
+    allowed_score, allowed_reason = probe.score_agent_locality(
+        cacheable_prefix_tokens=1600,
+        tool_wait_expected_ms=600,
+        min_prefix_tokens=1600,
+    )
+
+    assert blocked_score == 0
+    assert blocked_reason == "below_min_prefix_tokens"
+    assert allowed_score == 1606
+    assert allowed_reason == "stable_prefix+tool_wait_expected+min_prefix_tokens_1600"
+
+
 def test_round_robin_and_session_affinity_baselines_stay_distinct() -> None:
     plan = probe.build_session_plans(
         run_id="unit-run",
@@ -137,9 +155,11 @@ def test_summarize_policy_counts_switches_leases_and_latency_percentiles() -> No
         lease_ms=300,
         hot_burst_turns=2,
         results=rows,
+        min_prefix_tokens=1600,
     )
 
     assert summary["session_worker_switch_count"] == 1
+    assert summary["agent_locality_min_prefix_tokens"] == 1600
     assert summary["avg_workers_per_session"] == 2
     assert summary["expected_worker_prefix_hit_ratio"] == 0.5
     assert summary["agent_locality_lease_new_count"] == 2

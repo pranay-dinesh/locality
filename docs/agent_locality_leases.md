@@ -25,11 +25,17 @@ If the score is positive, the gateway creates or refreshes a lease. If the score
 is zero, the gateway does normal round-robin routing and records
 `no_positive_locality_signal`.
 
+`min_prefix_tokens` makes the lease selective: if it is set and the safe
+stable-prefix estimate is below the threshold, the gateway does normal
+round-robin routing and records `below_min_prefix_tokens`. This is how an
+offline autotune result can be replayed live without exposing prompt text.
+
 Callers can set these optional fields under `metadata.locality`:
 
 ```json
 {
   "affinity_lease_ms": 300,
+  "min_prefix_tokens": 1600,
   "tool_wait_expected_ms": 600,
   "routing_time_ms": 700
 }
@@ -49,6 +55,7 @@ worker labels, and fixed reason strings:
 - `agent_locality_lease_expires_at_ms`
 - `agent_locality_lease_score`
 - `agent_locality_lease_reason`
+- `agent_locality_min_prefix_tokens`
 - `agent_locality_tool_wait_expected_ms`
 - `agent_locality_routing_time_ms`
 - `agent_locality_context_compaction_saved_tokens`
@@ -78,7 +85,7 @@ OpenAI-compatible endpoint and disables the gateway response cache so every call
 shows a routing decision. To point at two real local OpenAI-compatible servers:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_gateway_lease_probe.py --upstream-a-base-url http://127.0.0.1:8000/v1 --upstream-b-base-url http://127.0.0.1:8001/v1 --engine vllm --model Qwen/Qwen2.5-1.5B-Instruct
+.venv\Scripts\python.exe scripts\run_agent_gateway_lease_probe.py --upstream-a-base-url http://127.0.0.1:8000/v1 --upstream-b-base-url http://127.0.0.1:8001/v1 --engine vllm --model Qwen/Qwen2.5-1.5B-Instruct --min-prefix-tokens 1600
 ```
 
 The output summary compares `round-robin`, `session-affinity`, and
@@ -94,14 +101,14 @@ as physical multi-GPU performance.
 For real TTFT and request latency measurements, use the streamed vLLM benchmark:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy agent-locality-lease --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --lease-ms 300 --lease-hot-burst-turns 3
+.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy agent-locality-lease --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --lease-ms 250 --lease-hot-burst-turns 3 --min-prefix-tokens 1600
 ```
 
 To run the benchmark on Modal L4 and compare all three policies with fresh
 worker-local prefix caches for each policy:
 
 ```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 250 --lease-hot-burst-turns 3 --min-prefix-tokens 1600
 ```
 
 The Modal runner starts two vLLM worker processes in one remote container,

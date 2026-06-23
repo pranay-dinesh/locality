@@ -211,6 +211,31 @@ def select_endpoint(
     )
 
 
+def score_agent_locality(
+    *,
+    cacheable_prefix_tokens: int,
+    tool_wait_expected_ms: int,
+    min_prefix_tokens: int,
+) -> tuple[int, str]:
+    prefix_tokens = max(0, cacheable_prefix_tokens)
+    min_prefix = max(0, min_prefix_tokens)
+    if min_prefix > 0 and prefix_tokens < min_prefix:
+        return 0, "below_min_prefix_tokens"
+
+    tool_wait_score = max(0, tool_wait_expected_ms) // 100
+    score = prefix_tokens + tool_wait_score
+    reasons: list[str] = []
+    if prefix_tokens > 0:
+        reasons.append("stable_prefix")
+    if tool_wait_expected_ms > 0:
+        reasons.append("tool_wait_expected")
+    if not reasons:
+        return 0, "no_positive_locality_signal"
+    if min_prefix > 0:
+        reasons.append(f"min_prefix_tokens_{min_prefix}")
+    return score, "+".join(reasons)
+
+
 def build_session_plans(
     *,
     run_id: str,
@@ -335,6 +360,7 @@ def summarize_policy(
     lease_ms: int,
     hot_burst_turns: int,
     results: list[dict[str, Any]],
+    min_prefix_tokens: int = 0,
 ) -> dict[str, Any]:
     sequence_by_session: dict[str, list[str]] = {}
     workers_by_session: dict[str, set[str]] = {}
@@ -383,6 +409,7 @@ def summarize_policy(
         "call_count": len(results),
         "lease_ms": lease_ms,
         "hot_burst_turns": hot_burst_turns,
+        "agent_locality_min_prefix_tokens": min_prefix_tokens,
         "expected_worker_prefix_hit_ratio": (
             len(warm) / len(results) if results else None
         ),
@@ -449,6 +476,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--tool-wait-sec", type=float, default=0.25)
     parser.add_argument("--lease-ms", type=int, default=300)
     parser.add_argument("--lease-hot-burst-turns", type=int, default=3)
+    parser.add_argument("--min-prefix-tokens", type=int, default=0)
     parser.add_argument("--lease-in-window-gap-ms", type=int, default=100)
     parser.add_argument("--lease-expiry-gap-ms", type=int, default=200)
     parser.add_argument("--tool-wait-expected-ms", type=int, default=600)
@@ -475,6 +503,8 @@ def run_probe(args: argparse.Namespace) -> Path:
         raise ValueError("--sessions must be positive")
     if args.lease_ms < 0:
         raise ValueError("--lease-ms must be 0 or greater")
+    if args.min_prefix_tokens < 0:
+        raise ValueError("--min-prefix-tokens must be 0 or greater")
 
     packet_timestamp = run_timestamp()
     out_dir = (
@@ -533,9 +563,11 @@ def run_probe(args: argparse.Namespace) -> Path:
                         {"role": args.developer_role, "content": static_context},
                     ]
                 )
-                tool_wait_score = max(0, args.tool_wait_expected_ms) // 100
-                locality_score = cacheable_prefix_tokens + tool_wait_score
-                locality_reason = "stable_prefix+tool_wait_expected"
+                locality_score, locality_reason = score_agent_locality(
+                    cacheable_prefix_tokens=cacheable_prefix_tokens,
+                    tool_wait_expected_ms=args.tool_wait_expected_ms,
+                    min_prefix_tokens=args.min_prefix_tokens,
+                )
                 decision = select_endpoint(
                     policy=args.policy,
                     plan=plan,
@@ -581,6 +613,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                     "agent_locality_lease_expires_at_ms": decision.lease_expires_at_ms,
                     "agent_locality_lease_score": decision.lease_score,
                     "agent_locality_lease_reason": decision.lease_reason,
+                    "agent_locality_min_prefix_tokens": args.min_prefix_tokens,
                     "agent_locality_routing_time_ms": routing_time_ms,
                     "agent_locality_tool_wait_expected_ms": args.tool_wait_expected_ms,
                 }
@@ -741,6 +774,7 @@ def run_probe(args: argparse.Namespace) -> Path:
             "turns": args.turns,
             "lease_ms": args.lease_ms,
             "lease_hot_burst_turns": args.lease_hot_burst_turns,
+            "agent_locality_min_prefix_tokens": args.min_prefix_tokens,
             "static_context_repetitions": args.static_context_repetitions,
             "static_context_tokens_estimated": static_context_tokens_estimated,
             "stored_prompt_text": False,
@@ -755,6 +789,7 @@ def run_probe(args: argparse.Namespace) -> Path:
         turns=args.turns,
         lease_ms=args.lease_ms,
         hot_burst_turns=args.lease_hot_burst_turns,
+        min_prefix_tokens=args.min_prefix_tokens,
         results=summary_input_rows,
     )
     (out_dir / "agent_locality_lease_summary.json").write_text(

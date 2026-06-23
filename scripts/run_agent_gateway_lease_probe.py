@@ -50,7 +50,11 @@ class LeasePolicyResult:
     import_check_returncode: int | None
 
 
-def build_lease_payloads(*, model: str) -> list[tuple[str, dict[str, Any]]]:
+def build_lease_payloads(
+    *,
+    model: str,
+    min_prefix_tokens: int = 0,
+) -> list[tuple[str, dict[str, Any]]]:
     hot_session = "sess-lease-hot"
     cold_session = "sess-lease-cold"
     return [
@@ -59,36 +63,42 @@ def build_lease_payloads(*, model: str) -> list[tuple[str, dict[str, Any]]]:
             session_id=hot_session,
             label="hot-turn-1",
             routing_time_ms=0,
+            min_prefix_tokens=min_prefix_tokens,
         ),
         build_hot_payload(
             model=model,
             session_id=hot_session,
             label="hot-turn-2",
             routing_time_ms=100,
+            min_prefix_tokens=min_prefix_tokens,
         ),
         build_cold_payload(
             model=model,
             session_id=cold_session,
             label="cold-turn-1",
             routing_time_ms=0,
+            min_prefix_tokens=min_prefix_tokens,
         ),
         build_cold_payload(
             model=model,
             session_id=cold_session,
             label="cold-turn-2",
             routing_time_ms=100,
+            min_prefix_tokens=min_prefix_tokens,
         ),
         build_hot_payload(
             model=model,
             session_id=hot_session,
             label="hot-turn-3-after-expiry",
             routing_time_ms=700,
+            min_prefix_tokens=min_prefix_tokens,
         ),
         build_hot_payload(
             model=model,
             session_id=hot_session,
             label="hot-turn-4-renewed",
             routing_time_ms=800,
+            min_prefix_tokens=min_prefix_tokens,
         ),
     ]
 
@@ -99,8 +109,20 @@ def build_hot_payload(
     session_id: str,
     label: str,
     routing_time_ms: int,
+    min_prefix_tokens: int = 0,
 ) -> tuple[str, dict[str, Any]]:
     turn_number = label.rsplit("-", 1)[-1]
+    locality_metadata: dict[str, Any] = {
+        "session_id": session_id,
+        "session_affinity_key": session_id,
+        "workflow_id": "wf-agent-locality-lease-hot",
+        "step_id": f"hot-{turn_number}",
+        "affinity_lease_ms": 300,
+        "routing_time_ms": routing_time_ms,
+        "tool_wait_expected_ms": 600,
+    }
+    if min_prefix_tokens > 0:
+        locality_metadata["min_prefix_tokens"] = min_prefix_tokens
     return (
         label,
         {
@@ -128,15 +150,7 @@ def build_hot_payload(
                 },
             ],
             "metadata": {
-                "locality": {
-                    "session_id": session_id,
-                    "session_affinity_key": session_id,
-                    "workflow_id": "wf-agent-locality-lease-hot",
-                    "step_id": f"hot-{turn_number}",
-                    "affinity_lease_ms": 300,
-                    "routing_time_ms": routing_time_ms,
-                    "tool_wait_expected_ms": 600,
-                }
+                "locality": locality_metadata
             },
         },
     )
@@ -148,8 +162,19 @@ def build_cold_payload(
     session_id: str,
     label: str,
     routing_time_ms: int,
+    min_prefix_tokens: int = 0,
 ) -> tuple[str, dict[str, Any]]:
     turn_number = label.rsplit("-", 1)[-1]
+    locality_metadata: dict[str, Any] = {
+        "session_id": session_id,
+        "session_affinity_key": session_id,
+        "workflow_id": "wf-agent-locality-lease-cold",
+        "step_id": f"cold-{turn_number}",
+        "affinity_lease_ms": 300,
+        "routing_time_ms": routing_time_ms,
+    }
+    if min_prefix_tokens > 0:
+        locality_metadata["min_prefix_tokens"] = min_prefix_tokens
     return (
         label,
         {
@@ -163,14 +188,7 @@ def build_cold_payload(
                 },
             ],
             "metadata": {
-                "locality": {
-                    "session_id": session_id,
-                    "session_affinity_key": session_id,
-                    "workflow_id": "wf-agent-locality-lease-cold",
-                    "step_id": f"cold-{turn_number}",
-                    "affinity_lease_ms": 300,
-                    "routing_time_ms": routing_time_ms,
-                }
+                "locality": locality_metadata
             },
         },
     )
@@ -189,6 +207,7 @@ def run_lease_policy(
     port: int,
     timeout_sec: float,
     run_import_check: bool,
+    min_prefix_tokens: int = 0,
 ) -> LeasePolicyResult:
     config = GatewayConfig(
         upstream_base_url=upstream_a_base_url,
@@ -219,7 +238,10 @@ def run_lease_policy(
     call_results: list[LeaseCallResult] = []
     try:
         gateway_url = f"http://{host}:{gateway.server_port}/v1/chat/completions"
-        for label, payload in build_lease_payloads(model=model):
+        for label, payload in build_lease_payloads(
+            model=model,
+            min_prefix_tokens=min_prefix_tokens,
+        ):
             call_results.append(
                 post_chat_completion(
                     gateway_url=gateway_url,
@@ -302,6 +324,7 @@ def summarize_lease_trace(trace_dir: Path) -> dict[str, Any]:
     rows = read_jsonl(trace_dir / "request_dump.jsonl")
     sequence_by_session: dict[str, list[str]] = {}
     lease_reasons: list[str] = []
+    min_prefix_values: list[str] = []
     lease_active_count = 0
     lease_reused_count = 0
     for row in rows:
@@ -318,6 +341,9 @@ def summarize_lease_trace(trace_dir: Path) -> dict[str, Any]:
         reason = metadata.get("agent_locality_lease_reason")
         if isinstance(reason, str):
             lease_reasons.append(reason)
+        min_prefix = metadata.get("agent_locality_min_prefix_tokens")
+        if isinstance(min_prefix, int) and not isinstance(min_prefix, bool):
+            min_prefix_values.append(str(min_prefix))
 
     switches_by_session = {
         session_id: count_switches(sequence)
@@ -335,6 +361,7 @@ def summarize_lease_trace(trace_dir: Path) -> dict[str, Any]:
         "agent_locality_lease_reused_count": lease_reused_count,
         "agent_locality_no_lease_count": max(0, len(rows) - lease_active_count),
         "agent_locality_lease_reason_counts": count_values(lease_reasons),
+        "agent_locality_min_prefix_token_counts": count_values(min_prefix_values),
     }
 
 
@@ -371,6 +398,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--timeout-sec", type=float, default=120.0)
+    parser.add_argument("--min-prefix-tokens", type=int, default=0)
     parser.add_argument("--run-root", type=Path, default=None)
     parser.add_argument("--report-root", type=Path, default=Path("reports"))
     parser.add_argument("--skip-import-check", action="store_true")
@@ -379,6 +407,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    if args.min_prefix_tokens < 0:
+        print("--min-prefix-tokens must be 0 or greater", file=sys.stderr)
+        return 1
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     run_root = args.run_root or Path("runs") / f"agent_gateway_lease_probe_{timestamp}"
     run_root.mkdir(parents=True, exist_ok=True)
@@ -400,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
                     port=args.port,
                     timeout_sec=args.timeout_sec,
                     run_import_check=not args.skip_import_check,
+                    min_prefix_tokens=args.min_prefix_tokens,
                 )
             )
     except Exception as exc:
@@ -412,6 +444,7 @@ def main(argv: list[str] | None = None) -> int:
         "engine": args.engine,
         "upstream_a_base_url": args.upstream_a_base_url,
         "upstream_b_base_url": args.upstream_b_base_url,
+        "agent_locality_min_prefix_tokens": args.min_prefix_tokens,
         "policies": {
             result.policy: {
                 "trace_dir": str(result.trace_dir),

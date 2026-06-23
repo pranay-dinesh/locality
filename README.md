@@ -334,6 +334,13 @@ preserves the full `7,200` estimated worker-local prefix-token value while
 reducing static affinity's worker imbalance. See
 [Policy Autotune](docs/policy_autotune.md).
 
+To live-validate that exact offline recommendation against local or Modal vLLM
+workers, run the agent-locality lease probe with the same knobs:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy agent-locality-lease --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --lease-ms 250 --min-prefix-tokens 1600
+```
+
 To join a replay prediction to recorded or live probe evidence, write a
 validation ledger:
 

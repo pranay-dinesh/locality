@@ -233,6 +233,7 @@ def transform_chat_payload(
         compaction_metadata.get("context_compaction_saved_tokens_estimated")
     )
     affinity_lease_ms = _optional_nonnegative_int(locality_metadata.get("affinity_lease_ms"))
+    min_prefix_tokens = _optional_nonnegative_int(locality_metadata.get("min_prefix_tokens"))
     tool_wait_expected_ms = _optional_nonnegative_int(
         locality_metadata.get("tool_wait_expected_ms")
     )
@@ -263,6 +264,7 @@ def transform_chat_payload(
         "agent_locality_lease_expires_at_ms": None,
         "agent_locality_lease_score": 0,
         "agent_locality_lease_reason": "not_evaluated",
+        "agent_locality_min_prefix_tokens": min_prefix_tokens,
         "agent_locality_tool_wait_expected_ms": tool_wait_expected_ms,
         "agent_locality_routing_time_ms": routing_time_ms,
         "agent_locality_context_compaction_saved_tokens": context_compaction_saved_tokens,
@@ -600,6 +602,12 @@ def _routing_time_ms(transform: RequestTransform) -> int:
 
 def _agent_locality_score(transform: RequestTransform) -> tuple[int, str]:
     stable_prefix_tokens = max(0, transform.cacheable_prefix_tokens_estimated)
+    min_prefix_tokens = max(
+        0,
+        _metadata_int(transform, "agent_locality_min_prefix_tokens") or 0,
+    )
+    if min_prefix_tokens > 0 and stable_prefix_tokens < min_prefix_tokens:
+        return 0, "below_min_prefix_tokens"
     compaction_saved_tokens = max(
         0,
         _metadata_int(transform, "agent_locality_context_compaction_saved_tokens") or 0,
@@ -619,6 +627,8 @@ def _agent_locality_score(transform: RequestTransform) -> tuple[int, str]:
         reasons.append("tool_wait_expected")
     if not reasons:
         return 0, "no_positive_locality_signal"
+    if min_prefix_tokens > 0:
+        reasons.append(f"min_prefix_tokens_{min_prefix_tokens}")
     return score, "+".join(reasons)
 
 
@@ -1299,6 +1309,7 @@ def _context_metadata_for_trace(metadata: dict[str, Any]) -> dict[str, Any]:
         "agent_locality_lease_reason",
         "agent_locality_lease_reused",
         "agent_locality_lease_score",
+        "agent_locality_min_prefix_tokens",
         "agent_locality_routing_time_ms",
         "agent_locality_tool_wait_expected_ms",
         "context_compaction_requested",

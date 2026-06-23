@@ -81,6 +81,7 @@ def run_cloud_agent_locality_lease_probe(
     tool_wait_sec: float = 0.25,
     lease_ms: int = 300,
     lease_hot_burst_turns: int = 3,
+    min_prefix_tokens: int = 0,
     startup_timeout_sec: int = 900,
 ) -> bytes:
     import io
@@ -142,6 +143,8 @@ def run_cloud_agent_locality_lease_probe(
                 str(lease_ms),
                 "--lease-hot-burst-turns",
                 str(lease_hot_burst_turns),
+                "--min-prefix-tokens",
+                str(min_prefix_tokens),
                 "--capture-nvidia-smi",
                 "--out-dir",
                 str(packet_dir),
@@ -161,6 +164,7 @@ def run_cloud_agent_locality_lease_probe(
                         "static_context_repetitions": static_context_repetitions,
                         "lease_ms": lease_ms,
                         "lease_hot_burst_turns": lease_hot_burst_turns,
+                        "agent_locality_min_prefix_tokens": min_prefix_tokens,
                         "ports": list(VLLM_PORTS),
                         "prefix_caching": True,
                     },
@@ -202,6 +206,7 @@ def run_cloud_agent_locality_lease_probe(
         turns=turns,
         lease_ms=lease_ms,
         lease_hot_burst_turns=lease_hot_burst_turns,
+        min_prefix_tokens=min_prefix_tokens,
         static_context_repetitions=static_context_repetitions,
     )
     comparison_path = run_root / "agent_locality_lease_comparison_summary.json"
@@ -344,6 +349,7 @@ def _build_comparison_summary(
     turns: int,
     lease_ms: int,
     lease_hot_burst_turns: int,
+    min_prefix_tokens: int,
     static_context_repetitions: int,
 ) -> dict[str, object]:
     baseline = summaries.get("round-robin", {})
@@ -357,6 +363,7 @@ def _build_comparison_summary(
         "turns": turns,
         "lease_ms": lease_ms,
         "lease_hot_burst_turns": lease_hot_burst_turns,
+        "agent_locality_min_prefix_tokens": min_prefix_tokens,
         "static_context_repetitions": static_context_repetitions,
         "summaries": summaries,
         "lease_vs_round_robin": _delta_block(lease, baseline),
@@ -413,6 +420,7 @@ def main(
     tool_wait_sec: float = 0.25,
     lease_ms: int = 300,
     lease_hot_burst_turns: int = 3,
+    min_prefix_tokens: int = 0,
 ) -> None:
     zip_bytes = run_cloud_agent_locality_lease_probe.remote(
         model=model,
@@ -426,6 +434,7 @@ def main(
         tool_wait_sec=tool_wait_sec,
         lease_ms=lease_ms,
         lease_hot_burst_turns=lease_hot_burst_turns,
+        min_prefix_tokens=min_prefix_tokens,
     )
     output_dir = Path("runs")
     output_dir.mkdir(parents=True, exist_ok=True)

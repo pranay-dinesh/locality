@@ -395,6 +395,81 @@ def test_gateway_agent_locality_lease_reassigns_after_expiry(tmp_path: Path) -> 
         upstream_thread_b.join(timeout=5)
 
 
+def test_gateway_agent_locality_lease_respects_min_prefix_threshold(tmp_path: Path) -> None:
+    upstream_a, upstream_thread_a = start_fake_upstream("a")
+    upstream_b, upstream_thread_b = start_fake_upstream("b")
+    config = GatewayConfig(
+        upstream_base_url="http://unused.invalid/v1",
+        trace_dir=tmp_path,
+        engine="openai-compatible",
+        affinity_policy="agent-locality-lease",
+        enable_response_cache=False,
+        upstreams=(
+            GatewayUpstream(
+                upstream_id="worker-a",
+                base_url=f"http://127.0.0.1:{upstream_a.server_port}/v1",
+                worker_id="worker-a",
+            ),
+            GatewayUpstream(
+                upstream_id="worker-b",
+                base_url=f"http://127.0.0.1:{upstream_b.server_port}/v1",
+                worker_id="worker-b",
+            ),
+        ),
+    )
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), build_gateway_handler(config_state(config)))
+    gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+    gateway_thread.start()
+    try:
+        for index, routing_time_ms in enumerate([0, 100, 200], start=1):
+            post_json(
+                gateway.server_port,
+                build_lease_payload(
+                    session_id="sess-lease-small-prefix",
+                    step_id=f"lease-small-prefix-{index}",
+                    routing_time_ms=routing_time_ms,
+                    affinity_lease_ms=1_000,
+                    min_prefix_tokens=1_000_000,
+                    user_text=f"lease threshold turn {index}",
+                ),
+            )
+
+        request_rows = read_jsonl(tmp_path / "request_dump.jsonl")
+        agent_rows = read_jsonl(tmp_path / "agent_trace.jsonl")
+        assert [row["upstream_id"] for row in request_rows] == [
+            "worker-a",
+            "worker-b",
+            "worker-a",
+        ]
+        assert all(
+            row["payload_metadata"]["agent_locality_lease_active"] is False
+            for row in request_rows
+        )
+        assert all(
+            row["payload_metadata"]["agent_locality_lease_score"] == 0
+            for row in request_rows
+        )
+        assert all(
+            row["payload_metadata"]["agent_locality_lease_reason"]
+            == "below_min_prefix_tokens"
+            for row in request_rows
+        )
+        assert all(
+            row["payload_metadata"]["agent_locality_min_prefix_tokens"] == 1_000_000
+            for row in request_rows
+        )
+        assert all(row["agent_locality_min_prefix_tokens"] == 1_000_000 for row in agent_rows)
+    finally:
+        gateway.shutdown()
+        gateway.server_close()
+        upstream_a.shutdown()
+        upstream_a.server_close()
+        upstream_b.shutdown()
+        upstream_b.server_close()
+        upstream_thread_a.join(timeout=5)
+        upstream_thread_b.join(timeout=5)
+
+
 def test_gateway_does_not_cache_nondeterministic_temperature(tmp_path: Path) -> None:
     FakeOpenAIHandler.requests = []
     upstream = ThreadingHTTPServer(("127.0.0.1", 0), FakeOpenAIHandler)
@@ -464,8 +539,18 @@ def build_lease_payload(
     step_id: str,
     routing_time_ms: int,
     affinity_lease_ms: int,
+    min_prefix_tokens: int | None = None,
     user_text: str,
 ) -> dict[str, Any]:
+    locality_metadata: dict[str, Any] = {
+        "session_id": session_id,
+        "session_affinity_key": session_id,
+        "step_id": step_id,
+        "affinity_lease_ms": affinity_lease_ms,
+        "routing_time_ms": routing_time_ms,
+    }
+    if min_prefix_tokens is not None:
+        locality_metadata["min_prefix_tokens"] = min_prefix_tokens
     return {
         "model": "unit-model",
         "temperature": 0,
@@ -474,13 +559,7 @@ def build_lease_payload(
             {"role": "user", "content": user_text},
         ],
         "metadata": {
-            "locality": {
-                "session_id": session_id,
-                "session_affinity_key": session_id,
-                "step_id": step_id,
-                "affinity_lease_ms": affinity_lease_ms,
-                "routing_time_ms": routing_time_ms,
-            }
+            "locality": locality_metadata
         },
     }
 
