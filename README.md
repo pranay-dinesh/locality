@@ -348,6 +348,15 @@ with a skewed agent workload:
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --lease-ms 250 --min-prefix-tokens 1600
 ```
 
+Then package the downloaded validation zip into a concise proof artifact:
+
+```powershell
+locality agent-locality-proof --evidence runs\modal_vllm_agent_locality_lease_1782237961.zip --out reports\agent_locality_skewed_proof
+```
+
+The checked-in skewed proof is in
+`reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`.
+
 To join a replay prediction to recorded or live probe evidence, write a
 validation ledger:
 

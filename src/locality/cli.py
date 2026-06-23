@@ -89,6 +89,7 @@ from locality.policy_autotune import (
     DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     run_policy_autotune,
 )
+from locality.policy_proof import run_agent_locality_skewed_proof
 from locality.policy_replay import (
     DEFAULT_POLICY_SWEEP_LEASE_MS,
     REPLAY_POLICIES,
@@ -2209,6 +2210,60 @@ def policy_autotune_cmd(
     console.print(f"Recommended policy: {winner_label}")
     console.print(str(report.recommendation["reason"]), soft_wrap=True)
     console.print(f"Report: {report.out_dir}")
+
+
+@app.command("agent-locality-proof")
+def agent_locality_proof_cmd(
+    evidence: Path = typer.Option(
+        ...,
+        "--evidence",
+        help=(
+            "Modal agent-locality lease evidence zip, directory, or "
+            "agent_locality_lease_comparison_summary.json path."
+        ),
+    ),
+    out: Path = typer.Option(..., "--out", help="Output proof report directory."),
+    run_url: Optional[str] = typer.Option(
+        None,
+        "--run-url",
+        help="Optional Modal run URL to include in the proof artifact.",
+    ),
+) -> None:
+    """Package skewed agent locality lease evidence into a concise proof report."""
+
+    try:
+        proof = run_agent_locality_skewed_proof(
+            evidence_path=evidence,
+            out_dir=out,
+            run_url=run_url,
+        )
+    except Exception as exc:
+        console.print(f"[red]Agent locality proof failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Agent Locality Skewed Proof")
+    table.add_column("Policy", no_wrap=True)
+    table.add_column("Split", justify="right")
+    table.add_column("Switches", justify="right")
+    table.add_column("Imbal", justify="right")
+    table.add_column("p95 latency", justify="right")
+    table.add_column("Duration", justify="right")
+    for observation in proof.observations:
+        split = " / ".join(
+            str(count) for _, count in sorted(observation.upstream_counts.items())
+        )
+        table.add_row(
+            observation.policy,
+            split,
+            str(observation.session_worker_switch_count),
+            str(observation.worker_request_imbalance),
+            f"{observation.latency_p95_ms:.3f} ms",
+            f"{observation.duration_sec:.3f} s",
+        )
+    console.print(table)
+    console.print(f"Recommendation: {proof.recommendation['policy_label']}")
+    console.print(str(proof.recommendation["why"]), soft_wrap=True)
+    console.print(f"Report: {proof.out_dir}")
 
 
 @app.command("compare-runs")

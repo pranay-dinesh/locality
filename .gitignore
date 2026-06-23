@@ -22,3 +22,5 @@ runs/*
 !runs/.gitkeep
 reports/*
 !reports/.gitkeep
+!reports/agent_locality_skewed_proof/
+!reports/agent_locality_skewed_proof/**

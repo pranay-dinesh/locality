@@ -144,6 +144,17 @@ resumed phase local. The summary adds cost-facing counters:
 - `estimated_cold_prefix_recompute_tokens`
 - `estimated_worker_prefix_cache_value_tokens`
 
+To turn a downloaded skewed Modal evidence zip into a shareable proof artifact:
+
+```powershell
+locality agent-locality-proof --evidence runs\modal_vllm_agent_locality_lease_1782237961.zip --out reports\agent_locality_skewed_proof
+```
+
+The current proof report is
+`reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`. It records
+only aggregate routing counters, latency summaries, token counts, and worker id
+sequences from `agent_locality_lease_comparison_summary.json`.
+
 Observed on Modal L4 with two vLLM worker processes,
 `Qwen/Qwen2.5-1.5B-Instruct`, 5 sessions, 5 turns/session, context repetitions
 48, and a 300 ms lease:
