@@ -6,7 +6,11 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from locality.cli import app
-from locality.policy_replay import run_policy_replay_lab, run_policy_sweep
+from locality.policy_replay import (
+    run_policy_discovery_suite,
+    run_policy_replay_lab,
+    run_policy_sweep,
+)
 
 
 def test_policy_replay_lab_compares_routing_policies(tmp_path: Path) -> None:
@@ -139,6 +143,78 @@ def test_policy_sweep_cli_writes_reports(tmp_path: Path) -> None:
     assert "Discovered lease: 250 ms" in result.output
     assert (out_dir / "policy_sweep_report.json").exists()
     assert (out_dir / "policy_sweep_report.md").exists()
+
+
+def test_policy_discovery_suite_recommends_different_policies(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    suite_dir = repo_root / "data" / "agent_trace_examples" / "policy_discovery_suite"
+    out_dir = tmp_path / "discovery-suite"
+
+    report = run_policy_discovery_suite(
+        trace_dir=suite_dir,
+        out_dir=out_dir,
+        lease_ms_candidates=(0, 50, 100, 250, 400, 500, 1000),
+    )
+
+    winners = {
+        scenario.name: (
+            scenario.winner.policy,
+            scenario.winner.lease_ms,
+        )
+        for scenario in report.scenarios
+    }
+    assert winners == {
+        "lease_phase_shift": ("agent-locality-lease", 250),
+        "no_locality_many_sessions": ("round-robin", None),
+        "response_cache_heavy": ("round-robin", None),
+        "sticky_single_session": ("session-affinity", None),
+    }
+    assert report.winner_counts == {
+        "agent-locality-lease": 1,
+        "round-robin": 2,
+        "session-affinity": 1,
+    }
+
+    summary = json.loads(
+        (out_dir / "policy_discovery_suite_report.json").read_text(encoding="utf-8")
+    )
+    assert summary["schema"] == "locality-policy-discovery-suite-v1"
+    assert summary["recommendation"]["scenario_winners"] == {
+        "lease_phase_shift": "agent-locality-lease@250ms",
+        "no_locality_many_sessions": "round-robin",
+        "response_cache_heavy": "round-robin",
+        "sticky_single_session": "session-affinity",
+    }
+    assert summary["privacy"]["stored_prompt_text"] is False
+
+    markdown = (out_dir / "policy_discovery_suite_report.md").read_text(
+        encoding="utf-8"
+    )
+    assert "agent-locality-lease won 1, round-robin won 2" in markdown
+    assert "| sticky_single_session | session-affinity |" in markdown
+
+
+def test_policy_discovery_suite_cli_writes_reports(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    suite_dir = repo_root / "data" / "agent_trace_examples" / "policy_discovery_suite"
+    out_dir = tmp_path / "cli-discovery-suite"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "policy-discovery-suite",
+            "--trace-dir",
+            str(suite_dir),
+            "--out",
+            str(out_dir),
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert "Policy Discovery Suite" in result.output
+    assert "agent-locality-lease won 1, round-robin won 2" in result.output
+    assert (out_dir / "policy_discovery_suite_report.json").exists()
+    assert (out_dir / "policy_discovery_suite_report.md").exists()
 
 
 def test_policy_replay_lab_demo_fixture_has_sharp_winner(tmp_path: Path) -> None:

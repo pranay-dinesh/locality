@@ -107,6 +107,38 @@ class PolicySweepReport:
 
 
 @dataclass(frozen=True)
+class PolicyDiscoveryChoice:
+    policy: ReplayPolicy
+    lease_ms: int | None
+    result: PolicyReplayResult
+
+
+@dataclass(frozen=True)
+class PolicyDiscoveryScenario:
+    name: str
+    trace_path: Path
+    worker_ids: tuple[str, ...]
+    request_count: int
+    routed_request_count: int
+    skipped_non_llm_count: int
+    inferred_worker_count: int | None
+    worker_inference_warnings: tuple[str, ...]
+    choices: tuple[PolicyDiscoveryChoice, ...]
+    winner: PolicyDiscoveryChoice
+    explanation: str
+
+
+@dataclass(frozen=True)
+class PolicyDiscoverySuiteReport:
+    trace_dir: Path
+    out_dir: Path
+    scenario_count: int
+    scenarios: tuple[PolicyDiscoveryScenario, ...]
+    winner_counts: dict[str, int]
+    recommendation: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class _RawReplayRow:
     row_index: int
     row: dict[str, Any]
@@ -216,6 +248,64 @@ def run_policy_sweep(
     )
     write_policy_sweep_report(report)
     return report
+
+
+def run_policy_discovery_suite(
+    *,
+    trace_dir: Path,
+    out_dir: Path,
+    workers: Iterable[str] = (),
+    lease_ms_candidates: Iterable[int] = DEFAULT_POLICY_SWEEP_LEASE_MS,
+    default_lease_ms: int = DEFAULT_AGENT_LOCALITY_LEASE_MS,
+) -> PolicyDiscoverySuiteReport:
+    """Evaluate policy choices across a suite of sanitized agent trace scenarios."""
+
+    candidates_ms = _normalize_lease_ms_candidates(lease_ms_candidates)
+    trace_paths = discover_policy_suite_traces(trace_dir)
+    scenarios = tuple(
+        _run_policy_discovery_scenario(
+            trace_path=trace_path,
+            suite_root=trace_dir,
+            workers=workers,
+            lease_ms_candidates=candidates_ms,
+            default_lease_ms=default_lease_ms,
+        )
+        for trace_path in trace_paths
+    )
+    winner_counts = _policy_discovery_winner_counts(scenarios)
+    recommendation = recommend_policy_discovery_suite(scenarios, winner_counts)
+    report = PolicyDiscoverySuiteReport(
+        trace_dir=trace_dir,
+        out_dir=out_dir,
+        scenario_count=len(scenarios),
+        scenarios=scenarios,
+        winner_counts=winner_counts,
+        recommendation=recommendation,
+    )
+    write_policy_discovery_suite_report(report)
+    return report
+
+
+def discover_policy_suite_traces(trace_dir: Path) -> tuple[Path, ...]:
+    direct_trace = resolve_agent_trace_path(trace_dir)
+    if direct_trace.exists():
+        return (direct_trace,)
+    if not trace_dir.exists():
+        raise FileNotFoundError(trace_dir)
+    if not trace_dir.is_dir():
+        raise ValueError(f"policy discovery suite path is not a directory: {trace_dir}")
+
+    trace_paths = tuple(
+        child / "agent_trace.jsonl"
+        for child in sorted(trace_dir.iterdir(), key=lambda path: path.name)
+        if child.is_dir() and (child / "agent_trace.jsonl").exists()
+    )
+    if not trace_paths:
+        raise ValueError(
+            "policy discovery suite requires an agent_trace.jsonl file or child "
+            "directories containing agent_trace.jsonl"
+        )
+    return trace_paths
 
 
 def resolve_agent_trace_path(trace_path: Path) -> Path:
@@ -613,6 +703,37 @@ def recommend_policy_sweep(
     }
 
 
+def recommend_policy_discovery_suite(
+    scenarios: tuple[PolicyDiscoveryScenario, ...],
+    winner_counts: dict[str, int],
+) -> dict[str, Any]:
+    if not scenarios:
+        raise ValueError("policy discovery suite requires at least one scenario")
+
+    lease_wins = winner_counts.get("agent-locality-lease", 0)
+    round_robin_wins = winner_counts.get("round-robin", 0)
+    affinity_wins = winner_counts.get("session-affinity", 0)
+    return {
+        "headline": (
+            f"Evaluated {len(scenarios)} sanitized agent workload scenarios: "
+            f"agent-locality-lease won {lease_wins}, round-robin won "
+            f"{round_robin_wins}, and session-affinity won {affinity_wins}."
+        ),
+        "winner_counts": winner_counts,
+        "scenario_winners": {
+            scenario.name: _policy_discovery_choice_label(scenario.winner)
+            for scenario in scenarios
+        },
+        "decision_basis": [
+            "choose round-robin when there is no reusable locality signal",
+            "otherwise maximize estimated worker-local prefix-cache token value",
+            "then minimize worker distribution imbalance",
+            "then minimize session worker switches",
+            "then avoid lease complexity on exact ties with static affinity",
+        ],
+    }
+
+
 def write_policy_replay_report(report: PolicyReplayReport) -> None:
     report.out_dir.mkdir(parents=True, exist_ok=True)
     payload = policy_replay_report_to_dict(report)
@@ -639,6 +760,19 @@ def write_policy_sweep_report(report: PolicySweepReport) -> None:
     )
 
 
+def write_policy_discovery_suite_report(report: PolicyDiscoverySuiteReport) -> None:
+    report.out_dir.mkdir(parents=True, exist_ok=True)
+    payload = policy_discovery_suite_report_to_dict(report)
+    (report.out_dir / "policy_discovery_suite_report.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (report.out_dir / "policy_discovery_suite_report.md").write_text(
+        render_policy_discovery_suite_markdown(report),
+        encoding="utf-8",
+    )
+
+
 def policy_replay_report_to_dict(report: PolicyReplayReport) -> dict[str, Any]:
     return {
         "schema": "locality-policy-replay-lab-v1",
@@ -654,6 +788,28 @@ def policy_replay_report_to_dict(report: PolicyReplayReport) -> dict[str, Any]:
             policy: _policy_result_to_dict(result)
             for policy, result in sorted(report.policies.items())
         },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": "sanitized identifiers, hashes, counts, and token estimates only",
+        },
+    }
+
+
+def policy_discovery_suite_report_to_dict(
+    report: PolicyDiscoverySuiteReport,
+) -> dict[str, Any]:
+    return {
+        "schema": "locality-policy-discovery-suite-v1",
+        "trace_dir": str(report.trace_dir),
+        "scenario_count": report.scenario_count,
+        "recommendation": report.recommendation,
+        "winner_counts": report.winner_counts,
+        "scenarios": [
+            _policy_discovery_scenario_to_dict(scenario)
+            for scenario in report.scenarios
+        ],
         "privacy": {
             "stored_prompt_text": False,
             "stored_completion_text": False,
@@ -892,6 +1048,90 @@ def render_policy_sweep_markdown(report: PolicySweepReport) -> str:
     return "\n".join(lines)
 
 
+def render_policy_discovery_suite_markdown(report: PolicyDiscoverySuiteReport) -> str:
+    lines = [
+        "# Locality Policy Discovery Suite",
+        "",
+        f"Input suite: `{report.trace_dir}`",
+        f"Scenarios: {report.scenario_count}",
+        "",
+        "## Headline",
+        "",
+        str(report.recommendation["headline"]),
+        "",
+        "## Scenario Winners",
+        "",
+        (
+            "| Scenario | Winner | Requests | Routed | Switches | Imbalance | "
+            "Locality/cache tokens | Why |"
+        ),
+        "|---|---|---:|---:|---:|---:|---:|---|",
+    ]
+    for scenario in report.scenarios:
+        winner = scenario.winner
+        lines.append(
+            f"| {scenario.name} | {_policy_discovery_choice_label(winner)} | "
+            f"{scenario.request_count} | "
+            f"{scenario.routed_request_count} | "
+            f"{winner.result.session_worker_switch_count} | "
+            f"{winner.result.worker_distribution_imbalance} | "
+            f"{winner.result.estimated_locality_cache_value_tokens} | "
+            f"{scenario.explanation} |"
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Winner Counts",
+            "",
+            "| Winner | Scenario count |",
+            "|---|---:|",
+        ]
+    )
+    for winner_label, count in sorted(report.winner_counts.items()):
+        lines.append(f"| {winner_label} | {count} |")
+
+    for scenario in report.scenarios:
+        lines.extend(
+            [
+                "",
+                f"## Scenario: {scenario.name}",
+                "",
+                f"Trace: `{scenario.trace_path}`",
+                "",
+                "| Choice | Switches | Worker counts | Imbalance | Lease reuse | Locality/cache tokens |",
+                "|---|---:|---|---:|---:|---:|",
+            ]
+        )
+        for choice in scenario.choices:
+            lines.append(
+                f"| {_policy_discovery_choice_label(choice)} | "
+                f"{choice.result.session_worker_switch_count} | "
+                f"{_format_worker_counts(choice.result.worker_counts)} | "
+                f"{choice.result.worker_distribution_imbalance} | "
+                f"{choice.result.locality_lease_reuse_count} | "
+                f"{choice.result.estimated_locality_cache_value_tokens} |"
+            )
+        if scenario.worker_inference_warnings:
+            lines.extend(["", "Warnings:"])
+            lines.extend(f"- {warning}" for warning in scenario.worker_inference_warnings)
+
+    lines.extend(
+        [
+            "",
+            "## Privacy",
+            "",
+            (
+                "This suite uses sanitized identifiers, prefix hashes, counts, and token "
+                "estimates. It does not write prompts, completions, tool outputs, code, logs, "
+                "secrets, or customer text."
+            ),
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def _snapshot_row(
     label: str,
     preferred_policy: Any,
@@ -1004,6 +1244,207 @@ def _normalize_lease_ms_candidates(candidates: Iterable[int]) -> tuple[int, ...]
 
 def _format_worker_counts(worker_counts: dict[str, int]) -> str:
     return ", ".join(f"{worker_id}={count}" for worker_id, count in worker_counts.items())
+
+
+def _run_policy_discovery_scenario(
+    *,
+    trace_path: Path,
+    suite_root: Path,
+    workers: Iterable[str],
+    lease_ms_candidates: tuple[int, ...],
+    default_lease_ms: int,
+) -> PolicyDiscoveryScenario:
+    requests, skipped_non_llm_count = load_replay_requests(
+        trace_path,
+        default_lease_ms=default_lease_ms,
+    )
+    if not requests:
+        raise ValueError(f"agent trace does not contain any LLM rows: {trace_path}")
+
+    worker_ids, warnings, inferred_worker_count = infer_replay_workers(requests, workers)
+    baseline_choices = (
+        PolicyDiscoveryChoice(
+            policy="round-robin",
+            lease_ms=None,
+            result=simulate_policy(
+                policy="round-robin",
+                requests=requests,
+                worker_ids=worker_ids,
+            ),
+        ),
+        PolicyDiscoveryChoice(
+            policy="session-affinity",
+            lease_ms=None,
+            result=simulate_policy(
+                policy="session-affinity",
+                requests=requests,
+                worker_ids=worker_ids,
+            ),
+        ),
+    )
+    lease_choices = tuple(
+        PolicyDiscoveryChoice(
+            policy="agent-locality-lease",
+            lease_ms=lease_ms,
+            result=simulate_policy(
+                policy="agent-locality-lease",
+                requests=_requests_with_lease_ms(requests, lease_ms),
+                worker_ids=worker_ids,
+            ),
+        )
+        for lease_ms in lease_ms_candidates
+    )
+    choices = baseline_choices + lease_choices
+    winner = _select_policy_discovery_winner(choices)
+    return PolicyDiscoveryScenario(
+        name=_policy_discovery_scenario_name(trace_path, suite_root),
+        trace_path=trace_path,
+        worker_ids=worker_ids,
+        request_count=len(requests),
+        routed_request_count=sum(1 for request in requests if request.gpu_call_required),
+        skipped_non_llm_count=skipped_non_llm_count,
+        inferred_worker_count=inferred_worker_count,
+        worker_inference_warnings=tuple(warnings),
+        choices=choices,
+        winner=winner,
+        explanation=_policy_discovery_explanation(choices, winner),
+    )
+
+
+def _select_policy_discovery_winner(
+    choices: tuple[PolicyDiscoveryChoice, ...],
+) -> PolicyDiscoveryChoice:
+    max_locality_value = max(
+        choice.result.estimated_locality_cache_value_tokens for choice in choices
+    )
+    return min(
+        choices,
+        key=lambda choice: _policy_discovery_choice_rank(
+            choice,
+            max_locality_value=max_locality_value,
+        ),
+    )
+
+
+def _policy_discovery_choice_rank(
+    choice: PolicyDiscoveryChoice,
+    *,
+    max_locality_value: int,
+) -> tuple[int, int, int, int, int]:
+    result = choice.result
+    if max_locality_value <= 0:
+        no_locality_tie_order = {
+            "round-robin": 0,
+            "agent-locality-lease": 1,
+            "session-affinity": 2,
+        }
+        return (
+            result.worker_distribution_imbalance,
+            result.session_worker_switch_count,
+            no_locality_tie_order[choice.policy],
+            choice.lease_ms or 0,
+            0,
+        )
+
+    locality_tie_order = {
+        "session-affinity": 0,
+        "agent-locality-lease": 1,
+        "round-robin": 2,
+    }
+    return (
+        -result.estimated_locality_cache_value_tokens,
+        result.worker_distribution_imbalance,
+        result.session_worker_switch_count,
+        locality_tie_order[choice.policy],
+        choice.lease_ms or 0,
+    )
+
+
+def _policy_discovery_explanation(
+    choices: tuple[PolicyDiscoveryChoice, ...],
+    winner: PolicyDiscoveryChoice,
+) -> str:
+    round_robin = _policy_discovery_choice_for_policy(choices, "round-robin")
+    session_affinity = _policy_discovery_choice_for_policy(choices, "session-affinity")
+    max_locality_value = max(
+        choice.result.estimated_locality_cache_value_tokens for choice in choices
+    )
+    if winner.policy == "round-robin" and max_locality_value <= 0:
+        return "No reusable locality signal; round-robin keeps the safest balance."
+    if winner.policy == "round-robin":
+        return "Round-robin has the best balance after locality and switch tradeoffs."
+    if winner.policy == "session-affinity":
+        return "Static affinity preserves locality and the lease sweep found no balance gain."
+
+    locality_delta = (
+        winner.result.estimated_locality_cache_value_tokens
+        - round_robin.result.estimated_locality_cache_value_tokens
+    )
+    imbalance_delta = (
+        winner.result.worker_distribution_imbalance
+        - session_affinity.result.worker_distribution_imbalance
+    )
+    return (
+        f"Lease keeps {locality_delta:+d} locality tokens versus round-robin "
+        f"and changes imbalance by {imbalance_delta:+d} versus static affinity."
+    )
+
+
+def _policy_discovery_choice_for_policy(
+    choices: tuple[PolicyDiscoveryChoice, ...],
+    policy: ReplayPolicy,
+) -> PolicyDiscoveryChoice:
+    for choice in choices:
+        if choice.policy == policy and choice.lease_ms is None:
+            return choice
+    raise ValueError(f"missing policy discovery baseline: {policy}")
+
+
+def _policy_discovery_choice_label(choice: PolicyDiscoveryChoice) -> str:
+    if choice.lease_ms is None:
+        return choice.policy
+    return f"{choice.policy}@{choice.lease_ms}ms"
+
+
+def _policy_discovery_scenario_name(trace_path: Path, suite_root: Path) -> str:
+    if trace_path.parent == suite_root:
+        return trace_path.stem
+    return trace_path.parent.name
+
+
+def _policy_discovery_winner_counts(
+    scenarios: tuple[PolicyDiscoveryScenario, ...],
+) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for scenario in scenarios:
+        counts[scenario.winner.policy] = counts.get(scenario.winner.policy, 0) + 1
+    return dict(sorted(counts.items()))
+
+
+def _policy_discovery_scenario_to_dict(
+    scenario: PolicyDiscoveryScenario,
+) -> dict[str, Any]:
+    return {
+        "name": scenario.name,
+        "trace_path": str(scenario.trace_path),
+        "worker_ids": list(scenario.worker_ids),
+        "request_count": scenario.request_count,
+        "routed_request_count": scenario.routed_request_count,
+        "skipped_non_llm_count": scenario.skipped_non_llm_count,
+        "inferred_worker_count": scenario.inferred_worker_count,
+        "worker_inference_warnings": list(scenario.worker_inference_warnings),
+        "winner": _policy_discovery_choice_to_dict(scenario.winner),
+        "explanation": scenario.explanation,
+        "choices": [_policy_discovery_choice_to_dict(choice) for choice in scenario.choices],
+    }
+
+
+def _policy_discovery_choice_to_dict(choice: PolicyDiscoveryChoice) -> dict[str, Any]:
+    payload = _policy_result_to_dict(choice.result)
+    payload["label"] = _policy_discovery_choice_label(choice)
+    payload["policy"] = choice.policy
+    payload["lease_ms"] = choice.lease_ms
+    return payload
 
 
 def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:

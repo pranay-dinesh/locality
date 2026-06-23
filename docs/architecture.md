@@ -56,7 +56,9 @@ deterministic JSON and Markdown reports with worker-switch counts, worker
 distribution imbalance, lease reuse, estimated worker-local prefix value,
 response-cache savings, compaction savings, and a claim-bounded recommendation.
 The companion policy sweep reruns bounded lease durations to find the shortest
-lease window that preserves locality without becoming static stickiness.
+lease window that preserves locality without becoming static stickiness. The
+policy discovery suite runs multiple sanitized workload shapes and can choose
+`round-robin`, `session-affinity`, or a bounded lease when each is appropriate.
 It does not require a live model server or raw request text.
 
 ## Current Policy Experiments

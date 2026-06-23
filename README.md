@@ -305,6 +305,19 @@ session affinity's imbalance. Longer `500 ms` and `1000 ms` candidates preserve
 the same cache value but become sticky (`worker-a=7, worker-b=1`), which is the
 kind of threshold an operator wants to find offline before changing production.
 
+To test whether the lab can say more than "always use leases", run the
+multi-scenario discovery suite:
+
+```powershell
+locality policy-discovery-suite --trace-dir data/agent_trace_examples/policy_discovery_suite --out reports/policy_discovery_suite_demo
+```
+
+The bundled suite evaluates four sanitized workload shapes and produces mixed
+recommendations: `agent-locality-lease@250ms` for a phase-shifted hot burst,
+`round-robin` for no-locality and response-cache-heavy workloads, and
+`session-affinity` when a single long-running session gets no balance benefit
+from lease complexity.
+
 To run a true cloud vLLM packet without installing WSL, use:
 
 ```powershell

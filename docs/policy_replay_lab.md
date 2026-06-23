@@ -107,3 +107,30 @@ static stickiness:
 
 The command writes `policy_sweep_report.json` and `policy_sweep_report.md`.
 Use repeated `--lease-ms` flags to provide a custom grid.
+
+## Discovery suite
+
+The strongest offline proof is the multi-scenario discovery suite:
+
+```powershell
+locality policy-discovery-suite --trace-dir data/agent_trace_examples/policy_discovery_suite --out reports/policy_discovery_suite_demo
+```
+
+Expected headline:
+
+```text
+Evaluated 4 sanitized agent workload scenarios: agent-locality-lease won 1,
+round-robin won 2, and session-affinity won 1.
+```
+
+The bundled scenarios are intentionally different:
+
+| Scenario | Expected winner | Why |
+|---|---|---|
+| `lease_phase_shift` | `agent-locality-lease@250ms` | Bounded leases keep both hot phases worker-local while avoiding static affinity's imbalance. |
+| `no_locality_many_sessions` | `round-robin` | There is no reusable prefix/cache signal, so balance wins. |
+| `response_cache_heavy` | `round-robin` | Most calls are response-cache hits and do not need a GPU route. |
+| `sticky_single_session` | `session-affinity` | Static affinity preserves locality and the lease sweep gives no balance improvement. |
+
+This is the point of the lab: it can recommend the boring policy when the trace
+does not support a cache/locality intervention.
