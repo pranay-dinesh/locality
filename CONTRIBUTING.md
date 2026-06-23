@@ -1,9 +1,9 @@
 # Contributing To Locality
 
-Thanks for taking a look. Locality is an early read-only advisor and benchmark
-lab for agent-aware LLM serving policies. The most useful contributions improve
-trace ingestion, evidence quality, reproducible probes, and careful
-documentation.
+Thanks for taking a look. Locality is an early local-first routing lab for
+agent-aware LLM serving policies. The most useful contributions improve
+sanitized trace ingestion, evidence quality, reproducible replay/validation
+probes, and careful documentation.
 
 ## Local Setup
 
@@ -39,15 +39,15 @@ For public-demo changes, also run:
 
 Good first areas:
 
-- safer import adapters for vLLM, SGLang, OpenTelemetry, OpenInference,
-  Langfuse, Phoenix, DCGM, and Prometheus exports,
+- safer import adapters for agent traces, OpenTelemetry/OpenInference spans,
+  and vLLM/SGLang request/cache evidence,
 - small deterministic probes that do not require live GPUs for unit tests,
-- advisor metrics that are traceable to sanitized evidence,
+- routing/evidence metrics that are traceable to sanitized evidence,
 - documentation that helps operators reproduce or falsify a claim.
 
-Please keep Locality local-first and read-only unless a change explicitly says
-otherwise. Avoid adding Kubernetes control loops, cloud orchestration, custom
-CUDA kernels, or backend inference-engine behavior here.
+Please keep Locality local-first and evidence-first unless a change explicitly
+says otherwise. Avoid adding Kubernetes control loops, cloud orchestration,
+custom CUDA kernels, or backend inference-engine behavior here.
 
 ## Evidence And Privacy Rules
 
@@ -58,7 +58,7 @@ latency fields, and telemetry summaries.
 
 ## Claim Boundaries
 
-It is fine to say Locality parses traces, creates evidence packets, and suggests
-manual recommendations. Avoid claiming that it is a production autopilot, beats
-vLLM/SGLang/Dynamo, or proves production cost/latency wins without a
-reproducible benchmark packet.
+It is fine to say Locality replays sanitized traces, autotunes bounded locality
+leases, creates evidence packets, and suggests manual routing experiments.
+Avoid claiming that it is a production autopilot, beats vLLM/SGLang/Dynamo, or
+proves production cost/latency wins without a reproducible validation packet.
