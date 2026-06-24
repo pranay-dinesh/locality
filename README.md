@@ -3,8 +3,8 @@
 [![CI](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Locality is a local-first, OpenAI-compatible routing lab for agentic LLM
-inference.
+Locality is a local-first agent runtime optimization lab for self-hosted,
+OpenAI-compatible LLM inference.
 
 It helps answer a narrow systems question before you change production traffic:
 
@@ -18,14 +18,15 @@ The current loop is:
 
 ```text
 sanitized traces
+-> workload profile
 -> offline replay / sweep / autotune
--> live vLLM validation packet
--> explain the recommendation and tradeoffs
+-> report-only runtime policy pack
+-> live validation packet when needed
 ```
 
 Locality is not an inference engine, GPU cloud, Kubernetes controller, model
 server, custom CUDA project, or production autopilot. It is an evidence tool for
-agent-aware routing decisions.
+finding token, cache, and routing waste in agent workloads.
 
 ## Current Status
 
@@ -99,7 +100,22 @@ python3.11 -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-Run the no-GPU proof path:
+Run the no-GPU demo:
+
+```powershell
+.venv\Scripts\locality.exe demo
+```
+
+It writes a report-only policy pack:
+
+```text
+.locality/demo/profile.json
+.locality/demo/policy.yaml
+.locality/demo/replay_results.csv
+.locality/demo/report.md
+```
+
+For the underlying commands, run the no-GPU proof path manually:
 
 ```powershell
 .venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
@@ -604,6 +620,7 @@ Use these as lab tools, not public product claims.
 
 | Command | Purpose |
 |---|---|
+| `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, `policy.yaml`, replay CSV, and report. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 | `locality collect` | Collect GPU telemetry into SQLite from `mock`, `auto`, or NVIDIA providers. |
@@ -979,6 +996,8 @@ data/agent_trace_examples/
 docs/
   design_partner_quickstart.md
   design_partner_import_guide.md
+  policies.md
+  prior_art.md
   agent_locality_leases.md
   policy_replay_lab.md
   policy_autotune.md
@@ -1023,6 +1042,8 @@ Later, only if the evidence loop earns trust:
 
 - [Design-Partner Quickstart](docs/design_partner_quickstart.md)
 - [Architecture](docs/architecture.md)
+- [Runtime Policies](docs/policies.md)
+- [Prior Art And Boundaries](docs/prior_art.md)
 - [Agent Locality Leases](docs/agent_locality_leases.md)
 - [Policy Replay Lab](docs/policy_replay_lab.md)
 - [Policy Autotune](docs/policy_autotune.md)
