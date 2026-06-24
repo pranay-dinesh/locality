@@ -3,613 +3,1036 @@
 [![CI](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Locality is a local-first, OpenAI-compatible agent gateway and offline policy
-replay lab for agentic LLM GPU fleets.
+Locality is a local-first, OpenAI-compatible routing lab for agentic LLM
+inference.
 
-It ingests agent traces, serving metrics, cache/session events, and GPU
-telemetry, then produces a suitability matrix that explains which
-model-engine-GPU-pool choices look safer or more efficient for a workflow.
-It can also replay sanitized gateway traces offline to compare routing/cache
-policies before anyone changes production traffic.
-
-The project started as thermal scheduling research. That work is still useful,
-but it now sits underneath the bigger product thesis: agent workloads use GPUs
-differently than ordinary single-turn LLM serving. Agents create repeated
-prefixes, tool waits, long-lived sessions, cache reuse, prefill/decode bursts,
-and multi-step workflows. Locality tries to reason about that full workflow
-before anyone trusts automatic routing or control.
-
-Locality is not an inference engine, GPU cloud, Kubernetes controller, or
-production autopilot. Today it is an offline advisor.
-
-## Start Here
-
-If you are new to the repo:
-
-1. Read [Design-Partner Quickstart](docs/design_partner_quickstart.md) for the
-   shortest external trial path.
-2. Read [Architecture](docs/architecture.md) for the gateway, packet, advisor,
-   and benchmark-lab shape.
-3. Run the offline [Policy Replay Lab](docs/policy_replay_lab.md) proof:
-
-   ```powershell
-   locality policy-replay-lab --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_replay_lab_demo
-   ```
-
-   Expected headline: `agent-locality-lease` preserves the same estimated
-   worker-local prefix value as static session affinity, `2.00x` round-robin,
-   while avoiding static affinity's worker imbalance.
-
-4. Generate the checked-in skewed validation proof:
-
-   ```powershell
-   locality agent-locality-proof --evidence data/agent_trace_examples/agent_locality_skewed_proof/agent_locality_lease_comparison_summary.json --out reports/agent_locality_skewed_proof
-   ```
-
-5. Run the joined-context advisor demo:
-
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts/run_joined_context_demo.ps1
-   ```
-
-6. Inspect `reports/advisor_joined_context_example/advisor_summary.md` and
-   `reports/advisor_joined_context_example/suitability_matrix.csv`.
-7. Validate the public packet:
-
-   ```powershell
-   .venv\Scripts\python.exe scripts\check_public_readiness.py
-   ```
-
-For contribution workflow and claim boundaries, see
-[CONTRIBUTING.md](CONTRIBUTING.md). For sensitive trace handling, see
-[SECURITY.md](SECURITY.md).
-
-## What Works Today
-
-- Agent trace parsing from JSONL/JSON, including nested
-  OpenTelemetry/OpenInference-style attributes.
-- Request-level serving trace parsing for TTFT, TPOT, latency, throughput, and
-  cache hit/miss context, including native-ish vLLM/SGLang request dumps.
-- Cache/session event parsing for session binds, artifact matches, evictions,
-  restores, transfers, restore latency, and residency movement.
-- GPU telemetry collection into SQLite from mock and NVIDIA providers.
-- Advisor reports with a ranked suitability matrix, import diagnostics,
-  warnings, and claim-bounded recommendations.
-- Offline Policy Replay Lab reports that compare `round-robin`,
-  `session-affinity`, and `agent-locality-lease` on sanitized gateway traces.
-- Thermal scheduling research paths, including simulator experiments, external
-  CUDA workload tests, and policy comparison tooling.
-- Tests that pass without requiring an NVIDIA GPU.
-
-## What Is Not Built Yet
-
-- Native production adapters for every vLLM, SGLang, Langfuse, Phoenix, DCGM, or
-  Prometheus export shape.
-- Live traffic routing.
-- Cluster-wide GPU placement.
-- Kubernetes actuation.
-- Automatic power-limit or cooling control.
-- Production autopilot.
-
-The next real bar is external validation on real or realistic agent traces, not
-more synthetic scheduler tuning.
-
-## Open Source Status
-
-Locality is licensed under the [MIT License](LICENSE). The project is
-alpha-stage: useful for local experiments, trace import validation, and
-reproducible benchmark packets, but not a production control plane.
-
-## Install
-
-Requires Python 3.11 or newer.
-
-```bash
-pip install -e ".[dev]"
-```
-
-The CLI is exposed as `locality`.
-
-Optional torch workloads require:
-
-```bash
-pip install -e ".[dev,torch]"
-```
-
-## Quick Demo
-
-Run the joined-context agent advisor demo:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/run_joined_context_demo.ps1
-```
-
-This creates a small mock telemetry DB, reads example agent/serving/cache
-fixtures from `data/agent_trace_examples/joined_context`, and writes:
-
-- `reports/advisor_joined_context_example/advisor_summary.md`
-- `reports/advisor_joined_context_example/suitability_matrix.csv`
-- `reports/advisor_joined_context_example/advisor_scores.png`
-- `reports/advisor_joined_context_example/advisor_thermal_tradeoff.png`
-
-Start with the Markdown summary for the narrative report and the CSV for the
-machine-readable integration artifact.
-
-For a guided explanation, see `docs/demo_walkthrough.md`.
-
-## Bring Your Own Trace
-
-For design-partner or external data, start with:
-
-- `docs/design_partner_import_guide.md`
-- `docs/agent_trace_advisor_source.md`
-- `docs/real_packet_probe.md`
-
-Minimum useful packet:
+It helps answer a narrow systems question before you change production traffic:
 
 ```text
-source-directory/
-  agent_trace.jsonl
-  serving_requests.jsonl or vllm_request_dump.json / sglang_request_dump.jsonl
-  cache_events.jsonl
-  dcgm_telemetry.csv or dcgm_metrics.prom   # optional GPU telemetry artifact
+When should an agent session stay near worker-local context,
+when should it be released,
+and what does that trade off in locality, balance, latency, and cost?
 ```
 
-Locality does not need prompts, completions, customer text, raw KV tensors, or
-secrets. It works best with redacted identifiers, timestamps, model/engine/GPU
-labels, token counts, cache keys or hashes, latency fields, and telemetry
-windows.
+The current loop is:
 
-Validate an import packet with:
+```text
+sanitized traces
+-> offline replay / sweep / autotune
+-> live vLLM validation packet
+-> explain the recommendation and tradeoffs
+```
+
+Locality is not an inference engine, GPU cloud, Kubernetes controller, model
+server, custom CUDA project, or production autopilot. It is an evidence tool for
+agent-aware routing decisions.
+
+## Current Status
+
+Locality is alpha-stage research software with a focused, reproducible proof
+path. It is useful for local experiments, sanitized trace validation, and design
+partner conversations. It is not ready to route production traffic.
+
+The central claim today:
+
+> Agent sessions have phases. Static affinity is too sticky; round-robin is too
+> forgetful; bounded locality leases are the measurable middle.
+
+The latest checked-in skewed-agent Modal/vLLM proof:
+
+| Policy | Worker split | Session switches | p95 latency | Duration |
+|---|---:|---:|---:|---:|
+| `round-robin` | 11 / 10 | 16 | 1116.619 ms | 16.723 s |
+| `session-affinity` | 15 / 6 | 0 | 628.866 ms | 10.689 s |
+| `agent-locality-lease` | 9 / 12 | 1 | 572.188 ms | 10.873 s |
+
+Interpretation:
+
+- vs static affinity, leases reduced worker request imbalance by `66.7%`,
+  estimated prefill-token imbalance by `66.7%`, and p95 latency by `9.0%`;
+- vs round-robin, leases reduced session worker switches by `93.8%` and cold
+  prefix recompute by `40.0%`;
+- tradeoff: leases accepted `20.0%` more cold-prefix recompute than static
+  affinity and ran `1.7%` longer wall-clock than static affinity in this run.
+
+This proof starts two vLLM worker processes in one Modal L4 container. Treat it
+as worker-local prefix-cache routing evidence, not a physical multi-GPU
+placement claim.
+
+## Table Of Contents
+
+- [Quickstart](#quickstart)
+- [GPU And Serving Primer](#gpu-and-serving-primer)
+- [What Locality Does](#what-locality-does)
+- [Core Concepts](#core-concepts)
+- [End-To-End Workflows](#end-to-end-workflows)
+- [Command And Script Map](#command-and-script-map)
+- [Input Data Formats](#input-data-formats)
+- [Outputs And How To Read Them](#outputs-and-how-to-read-them)
+- [Privacy And Security Model](#privacy-and-security-model)
+- [Project Boundaries](#project-boundaries)
+- [Development](#development)
+- [Repository Map](#repository-map)
+- [Roadmap](#roadmap)
+- [License](#license)
+
+## Quickstart
+
+Requirements:
+
+- Python `3.11+`
+- Windows PowerShell, Linux shell, or macOS shell
+- No GPU required for the first proof path
+
+Set up a local environment:
 
 ```powershell
-locality advisor import-check --source data/agent_trace_examples/joined_context
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-`--telemetry-db` is still supported for Locality SQLite telemetry runs. Design
-partners can also include small DCGM/NVML CSV or DCGM/OpenMetrics files in the
-source directory.
+On Linux/macOS:
 
-On Windows, the wrapper is:
+```bash
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e ".[dev]"
+```
+
+Run the no-GPU proof path:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/validate_design_partner_import.ps1 -Source data/agent_trace_examples/joined_context -TelemetryDb runs/agent_trace_joined_context_telemetry.sqlite
+.venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
+.venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
+.venv\Scripts\locality.exe agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 ```
 
-Use `--strict-readiness` once a packet is meant to be evaluated seriously.
+Read:
 
-To create a first real local packet from an OpenAI-compatible server, start
-vLLM and run the packet probe:
+```text
+reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md
+```
+
+Run the joined advisor demo:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_joined_context_demo.ps1
+```
+
+Then inspect:
+
+```text
+reports/advisor_joined_context_example/advisor_summary.md
+reports/advisor_joined_context_example/suitability_matrix.csv
+```
+
+Run the full local test suite:
+
+```powershell
+.venv\Scripts\ruff.exe check
+.venv\Scripts\mypy.exe src
+.venv\Scripts\pytest.exe -q
+```
+
+The current suite passes without an NVIDIA GPU.
+
+## GPU And Serving Primer
+
+This section is for ML/software engineers who are new to GPU serving.
+
+### GPU
+
+A GPU is an accelerator built for doing many numeric operations in parallel.
+LLM inference spends most of its time doing matrix multiplications and attention
+operations, which map well to GPUs.
+
+In Locality, "GPU" usually means the accelerator that runs an LLM serving
+worker such as vLLM or SGLang. Locality itself does not implement kernels or
+serve model weights.
+
+### Model Server
+
+A model server accepts API requests and runs the model on a GPU. Examples:
+
+- `vLLM`
+- `SGLang`
+- `Ollama`
+- any OpenAI-compatible `/v1/chat/completions` endpoint
+
+Locality can sit in front of these servers as a thin gateway, or it can read
+their exported request traces after the fact.
+
+### Worker
+
+A worker is a serving process or instance that handles model requests. In a
+single machine, you might run two vLLM worker processes on different ports. In
+a real fleet, workers may map to different GPUs or hosts.
+
+Locality records worker labels such as `worker-00`, not raw topology secrets.
+
+### Prefill
+
+Prefill is the first part of an LLM request, where the model reads the prompt
+tokens and builds internal attention state. Long prompts make prefill expensive.
+
+Agent workloads often have long repeated system/developer/tool/workspace
+prefixes, so prefill can dominate cost and latency.
+
+### Decode
+
+Decode is the part after prefill where the model generates output tokens one by
+one. Decode is often measured by per-output-token time.
+
+### TTFT
+
+TTFT means "time to first token." It is the user-visible delay before streaming
+starts. Long prompts, cold prefix cache, queueing, or overloaded workers can
+raise TTFT.
+
+### TPOT
+
+TPOT means "time per output token." It measures decode speed once generation
+has started.
+
+### KV Cache
+
+Transformer inference stores intermediate attention state in a key/value cache,
+usually called the KV cache. If a future request repeats the same prefix on the
+same worker, the server may reuse cached state instead of recomputing it.
+
+That is why locality matters: the same session on the same worker can be
+faster, but pinning every session forever can overload one worker.
+
+### Prefix Cache
+
+Prefix caching is a common KV-cache optimization. If two requests share the
+same beginning of the prompt, the server can reuse work for that stable prefix.
+
+Locality treats prefix identity as a hash or token count, not as raw prompt
+text.
+
+### Round-Robin
+
+Round-robin routing sends each request to the next worker in order. It balances
+request counts, but it can destroy locality because related turns bounce across
+workers.
+
+### Session Affinity
+
+Session affinity keeps a session on one worker. It preserves locality, but it
+can be too sticky when one long-running "whale" agent keeps one worker busy
+while others are idle.
+
+### Locality Lease
+
+A locality lease keeps a session on a worker only while a safe locality signal
+is hot. After the lease expires, the route can be released and reassigned.
+
+This is Locality's current wedge: bounded locality rather than permanent
+affinity.
+
+### GPU Telemetry
+
+Telemetry is hardware observation: temperature, power draw, energy counters,
+throttle flags, utilization, and memory use. Locality can ingest GPU telemetry
+when available, but the locality-lease proof does not require physical GPU
+telemetry.
+
+### Modal
+
+Modal is a cloud runtime used here to launch reproducible vLLM probes on an L4
+GPU. Modal credits are only needed for live validation packets. The first
+offline proof path runs locally without cloud spend.
+
+## What Locality Does
+
+Locality has four main surfaces.
+
+### 1. Agent Gateway
+
+The gateway accepts OpenAI-compatible chat-completion requests and forwards
+them to one or more local upstreams.
+
+It can:
+
+- canonicalize stable system/developer context;
+- map `developer` messages to `system` for local engine compatibility;
+- deduplicate deterministic repeated calls when `temperature=0`;
+- route across workers with `round-robin`, `session-affinity`, or
+  `agent-locality-lease`;
+- write sanitized packet files under `runs/locality_gateway_<timestamp>/`.
+
+It should not record prompts, completions, raw tool output, secrets, or
+customer data in packet metadata.
+
+### 2. Offline Policy Lab
+
+The policy lab reads sanitized traces and simulates routing policies without a
+live model server.
+
+It can:
+
+- replay `round-robin`, `session-affinity`, and `agent-locality-lease`;
+- sweep lease durations;
+- run a multi-scenario discovery suite;
+- autotune `lease_ms` and `min_prefix_tokens`;
+- write deterministic JSON/Markdown reports.
+
+This is the fastest way to test whether a trace contains useful locality
+signal.
+
+### 3. Live Validation Packets
+
+The live probe scripts run real OpenAI-compatible model calls against vLLM,
+SGLang, Ollama, or Modal-hosted vLLM.
+
+They produce packet directories with:
+
+- `agent_trace.jsonl`
+- `cache_events.jsonl`
+- request dumps such as `vllm_request_dump.json`
+- summary JSON files
+- optional `nvidia_smi.csv`
+
+The goal is to confirm, partially confirm, reject, or qualify an offline
+recommendation.
+
+### 4. Advisor And Import Checks
+
+The advisor reads local evidence files and produces human-readable reports and
+CSV matrices.
+
+It can join:
+
+- agent workflow spans;
+- serving request traces;
+- cache/session events;
+- live-engine benchmark summaries;
+- GPU telemetry files or SQLite telemetry runs.
+
+This path is useful for design partners who can export sanitized evidence but
+do not want to run Locality in front of production traffic.
+
+## Core Concepts
+
+### Sanitized Trace
+
+A sanitized trace is a JSON/JSONL file that keeps safe metadata:
+
+- workflow/session IDs or hashes;
+- span kind;
+- timestamps;
+- token counts;
+- model/engine/worker labels;
+- prefix/cache hashes;
+- cache hit/miss counters;
+- routing labels.
+
+It does not contain prompts, completions, customer text, tool outputs, secrets,
+raw logs, raw code, raw KV tensors, or model weights.
+
+### Workflow Family
+
+A workflow family is a coarse label such as `coding-agent`, `research-agent`,
+or `support-agent`. It lets Locality compare behavior by kind of agent work
+rather than by individual user or customer.
+
+### Stable Prefix
+
+A stable prefix is repeated prompt context: system instructions, developer
+messages, tool schemas, workspace summaries, or other safe repeated context.
+Locality estimates how much stable prefix exists without storing the text.
+
+### `min_prefix_tokens`
+
+`min_prefix_tokens` is a threshold used by phase-locality leases. If a request
+does not have enough reusable prefix, Locality should not create a lease.
+
+The checked-in autotune proof discovers:
+
+```text
+phase-locality-lease@250ms/min_prefix=1600
+```
+
+### Whale Agent
+
+A whale agent is a session that runs longer or heavier than the rest of the
+workload. Static affinity can overload the worker holding that whale.
+
+The skewed proof creates one whale agent and four normal agents to expose this
+risk.
+
+### Evidence Packet
+
+An evidence packet is the output of a Locality run: traces, summaries, reports,
+and CSVs that explain a recommendation. It is a decision aid, not an automatic
+config change.
+
+## End-To-End Workflows
+
+### Workflow 1: Five-Minute No-GPU Lease Proof
+
+Use this when someone wants to understand the core idea quickly.
+
+```powershell
+.venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
+.venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
+.venv\Scripts\locality.exe agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
+```
+
+What happens:
+
+1. `policy-replay-lab` replays the bundled trace across routing policies.
+2. `policy-autotune` searches the phase-locality lease parameter space.
+3. `agent-locality-proof` packages checked-in live Modal/vLLM evidence into a
+   concise report.
+
+Main output:
+
+```text
+reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md
+```
+
+### Workflow 2: Run The Agent Gateway Locally
+
+Use this when you have an OpenAI-compatible local model server.
+
+Start vLLM:
 
 ```powershell
 vllm serve Qwen/Qwen2.5-1.5B-Instruct --host 0.0.0.0 --port 8000 --generation-config vllm --enable-prefix-caching
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py
 ```
 
-The probe writes `agent_trace.jsonl` plus a vLLM or SGLang request dump under
-`runs/agent_packet_probe_<timestamp>/` and prints the matching
-`advisor import-check --strict-readiness` command.
+Start Locality in front of it:
 
-For a Windows-native smoke test without WSL, Ollama can be used as a generic
-OpenAI-compatible server:
+```powershell
+.venv\Scripts\locality.exe agent-gateway --upstream-base-url http://127.0.0.1:8000/v1 --port 8088
+```
+
+Point an agent SDK at:
+
+```text
+http://127.0.0.1:8088/v1
+```
+
+For two upstream workers:
+
+```powershell
+.venv\Scripts\locality.exe agent-gateway --upstream worker-a=http://127.0.0.1:8000/v1 --upstream worker-b=http://127.0.0.1:8001/v1 --affinity-policy agent-locality-lease --port 8088
+```
+
+Useful request metadata:
+
+```json
+{
+  "metadata": {
+    "locality": {
+      "session_id": "sess-123",
+      "step_id": "edit-04",
+      "affinity_lease_ms": 250,
+      "min_prefix_tokens": 1600,
+      "tool_wait_expected_ms": 600
+    }
+  }
+}
+```
+
+What gets written:
+
+```text
+runs/locality_gateway_<timestamp>/agent_trace.jsonl
+runs/locality_gateway_<timestamp>/request_dump.jsonl
+```
+
+### Workflow 3: Validate A Design-Partner Import Packet
+
+Use this when an external team gives you sanitized files.
+
+Expected shape:
+
+```text
+partner_source/
+  agent_trace.jsonl
+  serving_requests.jsonl
+  cache_events.jsonl
+  vllm_benchmark.json or sglang_benchmark.json
+  dcgm_telemetry.csv or dcgm_metrics.prom
+```
+
+Run:
+
+```powershell
+.venv\Scripts\locality.exe advisor import-check --source partner_source --strict-readiness --out reports/partner_import
+```
+
+Windows wrapper:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\validate_design_partner_import.ps1 -Source partner_source -StrictReadiness
+```
+
+Primary outputs:
+
+```text
+reports/partner_import/evidence_bundle.md
+reports/partner_import/evidence_bundle.json
+reports/partner_import/advisor_report/advisor_summary.md
+reports/partner_import/advisor_report/suitability_matrix.csv
+```
+
+### Workflow 4: Create A Local Packet From A Model Server
+
+Use this when you want fresh local evidence from vLLM, SGLang, Ollama, or a
+generic OpenAI-compatible endpoint.
+
+Generic local vLLM:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine vllm --base-url http://127.0.0.1:8000/v1 --model Qwen/Qwen2.5-1.5B-Instruct
+```
+
+Windows/Ollama smoke:
 
 ```powershell
 ollama pull qwen2.5-coder:1.5b
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
 ```
 
-For a longer local RTX 5060 pressure run:
+Longer agent-shaped run:
 
 ```powershell
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
-To put a thin agent-aware gateway in front of a local OpenAI-compatible server:
+The script prints the exact `advisor import-check` command for the packet it
+writes.
+
+### Workflow 5: Run Fresh Modal/vLLM Validation
+
+Use this when offline evidence is specific enough to justify cloud spend.
+
+Install cloud dependencies:
 
 ```powershell
-locality agent-gateway --upstream-base-url http://127.0.0.1:8000/v1 --port 8088
+.venv\Scripts\python.exe -m pip install -e ".[dev,cloud]"
+.venv\Scripts\modal.exe setup
 ```
 
-Point an agent SDK at `http://127.0.0.1:8088/v1`. The gateway forwards
-`/v1/chat/completions`, canonicalizes stable system/developer context ahead of
-dynamic turns, maps `developer` messages to `system` by default for broad local
-engine compatibility, deduplicates deterministic repeated calls when
-`temperature` is `0`, and writes sanitized `agent_trace.jsonl` plus
-`request_dump.jsonl` packet files under `runs/locality_gateway_<timestamp>/`.
-For local routing experiments, pass multiple upstreams with `--upstream
-worker-a=http://127.0.0.1:8000/v1 --upstream worker-b=http://127.0.0.1:8001/v1`
-and set `--affinity-policy round-robin`, `--affinity-policy session-affinity`,
-or `--affinity-policy agent-locality-lease`. The lease policy keeps a session on
-one upstream while a safe, local score says cache/workflow locality is useful,
-then releases it after the lease expires instead of sticking forever. Callers can
-set `metadata.locality.affinity_lease_ms`, `tool_wait_expected_ms`, and
-`routing_time_ms` for deterministic local probes; traces record only numeric
-lease facts and fixed reason labels, not raw prompts, completions, or tool
-outputs. See [Agent Locality Leases](docs/agent_locality_leases.md) for details.
-
-Agents can opt into safe context compaction by adding request metadata:
-
-```json
-{
-  "metadata": {
-    "locality": {
-      "compact_history": true,
-      "compacted_context": "safe summary of prior history; no raw tool output",
-      "session_id": "sess-local",
-      "step_id": "edit-03"
-    }
-  }
-}
-```
-
-To run a reproducible gateway smoke against a local Ollama-compatible endpoint
-and validate the resulting packet:
+Run the skewed-agent lease validation:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_gateway_smoke.py
-```
-
-The smoke runs two interleaved sessions through the gateway, records
-observe-only session-affinity labels, exercises deterministic response-cache
-hits, and validates the resulting packet with `advisor import-check`.
-
-For vLLM, pass the upstream and model explicitly:
-
-```powershell
-.venv\Scripts\python.exe scripts\run_agent_gateway_smoke.py --upstream-base-url http://127.0.0.1:8000/v1 --engine vllm --model Qwen/Qwen2.5-1.5B-Instruct
-```
-
-To compare two-upstream routing labels locally, run:
-
-```powershell
-.venv\Scripts\python.exe scripts\run_agent_gateway_routing_probe.py
-```
-
-By default this uses the local Ollama OpenAI-compatible endpoint twice, with
-two distinct worker labels. To point at two real local servers:
-
-```powershell
-.venv\Scripts\python.exe scripts\run_agent_gateway_routing_probe.py --upstream-a-base-url http://127.0.0.1:8000/v1 --upstream-b-base-url http://127.0.0.1:8001/v1 --engine vllm --model Qwen/Qwen2.5-1.5B-Instruct
-```
-
-The probe writes separate packets for `round-robin` and `session-affinity`,
-then records per-session worker switches in `routing_probe_summary.json`.
-
-To compare bounded Agent Locality Leases against both baselines:
-
-```powershell
-.venv\Scripts\python.exe scripts\run_agent_gateway_lease_probe.py
-```
-
-The lease probe writes separate packets for `round-robin`, `session-affinity`,
-and `agent-locality-lease`, then records per-session switches, lease reuse
-counts, and fixed lease reason labels in `lease_probe_summary.json`. When both
-upstream URLs point at the same local server, this is routing and packet evidence
-only; it is not a physical multi-GPU performance result.
-
-To replay an already-sanitized gateway trace offline without starting any model
-server:
-
-```powershell
-locality policy-replay-lab --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_replay_lab_demo
-```
-
-The bundled fixture produces a deterministic winner: `agent-locality-lease`
-preserves `7,200` estimated worker-local prefix tokens, `2.00x` the
-round-robin value, while matching static session affinity's locality value and
-avoiding its sticky worker-count imbalance (`0` vs `6`). See
-[Policy Replay Lab](docs/policy_replay_lab.md) for the report shape and input
-contract.
-
-To turn the replay into a small offline policy search, sweep lease windows:
-
-```powershell
-locality policy-sweep --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_sweep_demo
-```
-
-The bundled sweep discovers a `250 ms` lease as the shortest candidate that
-keeps the full `7,200` worker-local prefix-token value while avoiding static
-session affinity's imbalance. Longer `500 ms` and `1000 ms` candidates preserve
-the same cache value but become sticky (`worker-a=7, worker-b=1`), which is the
-kind of threshold an operator wants to find offline before changing production.
-
-To test whether the lab can say more than "always use leases", run the
-multi-scenario discovery suite:
-
-```powershell
-locality policy-discovery-suite --trace-dir data/agent_trace_examples/policy_discovery_suite --out reports/policy_discovery_suite_demo
-```
-
-The bundled suite evaluates four sanitized workload shapes and produces mixed
-recommendations: `agent-locality-lease@250ms` for a phase-shifted hot burst,
-`round-robin` for no-locality and response-cache-heavy workloads, and
-`session-affinity` when a single long-running session gets no balance benefit
-from lease complexity.
-
-The replay path also accepts JSON exports with top-level `spans` or `events`
-arrays and nested OpenInference-style attributes, so a sanitized export such as
-`data/agent_trace_examples/openinference_trace.json` can be replayed directly.
-
-To search a richer phase-locality policy space, autotune policy parameters:
-
-```powershell
-locality policy-autotune --trace data/agent_trace_examples/policy_replay_lab --out reports/policy_autotune_demo
-```
-
-The bundled autotune run discovers
-`phase-locality-lease@250ms/min_prefix=1600`: a selective lease policy that
-preserves the full `7,200` estimated worker-local prefix-token value while
-reducing static affinity's worker imbalance. See
-[Policy Autotune](docs/policy_autotune.md).
-
-To live-validate that exact offline recommendation against local or Modal vLLM
-workers, run the agent-locality lease probe with the same knobs:
-
-```powershell
-.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy agent-locality-lease --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --lease-ms 250 --min-prefix-tokens 1600
-```
-
-To make static session affinity show its production risk, run the Modal probe
-with a skewed agent workload:
-
-```powershell
+$env:PYTHONIOENCODING='utf-8'
+$env:PYTHONUTF8='1'
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --workload-shape skewed-agent --sessions 5 --turns 9 --lease-ms 250 --min-prefix-tokens 1600
 ```
 
-Then package the checked-in validation summary into a concise proof artifact:
+The UTF-8 environment variables avoid Windows console encoding issues when
+Modal prints Unicode status characters.
+
+Package the downloaded zip:
 
 ```powershell
-locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
+.venv\Scripts\locality.exe agent-locality-proof --evidence runs\<downloaded_zip>.zip --out reports\agent_locality_skewed_proof_live --run-url <modal_run_url>
 ```
 
-The checked-in skewed proof is in
-`reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`.
+### Workflow 6: Generate Public Demo Material
 
-To join a replay prediction to recorded or live probe evidence, write a
-validation ledger:
+Use this before posting or sending screenshots.
 
 ```powershell
-locality policy-validation-ledger --prediction reports/policy_validation_prediction_demo/policy_sweep_report.json --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/policy_validation_ledger_demo
+powershell -ExecutionPolicy Bypass -File scripts\create_public_demo_packet.ps1
 ```
 
-The bundled ledger fixture confirms the replay prediction
-`agent-locality-lease@250ms` against recorded aggregate vLLM-style evidence. See
-[Policy Validation Ledger](docs/policy_validation_ledger.md).
+It writes:
 
-To run a true cloud vLLM packet without installing WSL, use:
+```text
+reports/public_demo_packet/public_demo_packet.md
+reports/public_demo_packet/linkedin_post_draft.md
+reports/public_demo_packet/public_readiness_check.md
+reports/public_demo_packet/assets/01_import_readiness.png
+reports/public_demo_packet/assets/02_trace_import_diagnostics.png
+reports/public_demo_packet/assets/03_workflow_signals.png
+```
+
+Readiness gate:
 
 ```powershell
-.venv\Scripts\python.exe -m pip install ".[cloud]"
-.venv\Scripts\python.exe -m modal setup
-.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py
+.venv\Scripts\python.exe scripts\check_public_readiness.py
 ```
 
-To test a cache-locality action, run the same long-prefix workload with prefix
-caching off and on:
+Post only when the readiness report says `pass`.
+
+### Workflow 7: Collect And Analyze GPU Telemetry
+
+Hardware-free mock telemetry:
 
 ```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py --prefix-caching off --static-context-repetitions 48 --max-tokens 128
-.venv\Scripts\modal.exe run scripts\modal_vllm_packet_probe.py --prefix-caching on --static-context-repetitions 48 --max-tokens 128
-```
-
-On Modal L4 with Qwen2.5-1.5B-Instruct, this cut warm p95 TTFT from about
-184.8 ms to 42.3 ms and improved useful output tokens/sec by about 14%.
-
-With prefix caching on, prompt layout also matters. The same long repeated
-context ran faster when static context came before per-step dynamic context:
-warm p95 TTFT dropped from about 192.4 ms to 39.0 ms on the Modal L4 probe,
-with the same median prompt token count.
-Packets that expose this safe layout metadata now produce an
-`agent_prompt_layout_canonicalization` advisor recommendation.
-
-To test worker-local cache affinity under interleaved sessions, run the Modal
-two-worker duel:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_session_affinity_probe.py --policy round-robin --sessions 8 --turns 3 --static-context-repetitions 48 --max-tokens 128 --gpu-memory-utilization 0.40
-.venv\Scripts\modal.exe run scripts\modal_vllm_session_affinity_probe.py --policy affinity --sessions 8 --turns 3 --static-context-repetitions 48 --max-tokens 128 --gpu-memory-utilization 0.40
-```
-
-In the first Modal L4 run, affinity doubled worker-local prefix reuse
-(`33.3% -> 66.7%`), cut p50 TTFT from about `186.2 ms` to `36.9 ms`, and cut
-p50 latency by about `23.5%`.
-
-To benchmark bounded Agent Locality Leases with the same streamed vLLM timing
-path and fresh worker caches for each policy:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
-```
-
-The runner compares `round-robin`, `session-affinity`, and
-`agent-locality-lease`, then writes `agent_locality_lease_comparison_summary.json`
-inside the downloaded zip. It starts two vLLM worker processes in one Modal L4
-container, so treat results as worker-local prefix-cache routing evidence, not a
-physical multi-GPU placement claim.
-
-Observed on Modal L4 with two vLLM workers, Qwen2.5-1.5B-Instruct, 5 sessions,
-5 turns/session, and a 300 ms lease: the lease policy reduced session worker
-switches versus round-robin (`20 -> 5`), improved p50 TTFT (`43.0 ms -> 37.2 ms`)
-and p50 latency (`507.3 ms -> 415.8 ms`), while still releasing every session
-once after expiry instead of sticking forever like static affinity.
-Packets with safe lease counters or worker-switch evidence now produce the
-`agent_locality_lease_routing` advisor recommendation.
-
-To test using tool-wait time to prewarm a stable prefix before the next real
-agent call:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_prefix_prewarm_probe.py --variant baseline --sessions 8 --static-context-repetitions 48 --max-tokens 128 --prewarm-max-tokens 4
-.venv\Scripts\modal.exe run scripts\modal_vllm_prefix_prewarm_probe.py --variant prewarm --sessions 8 --static-context-repetitions 48 --max-tokens 128 --prewarm-max-tokens 4
-```
-
-On Modal L4, prewarm raised real-call prefix hits from `0%` to `100%`, cut
-post-tool p50 TTFT from about `189.7 ms` to `35.9 ms`, and cut p50 real-call
-latency by about `37.4%`. Locality now emits
-`agent_prefix_prewarm_candidate` for traces with tool waits, long stable
-context, and low cache reuse.
-
-To test whether long-prefill agent calls block short post-tool calls on one
-vLLM worker:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode default --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-seqs 16 --warmup-calls 1
-.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode chunked-small --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-batched-tokens 512 --max-num-seqs 16 --warmup-calls 1
-.venv\Scripts\modal.exe run scripts\modal_vllm_mixed_prefill_probe.py --scheduler-mode default --dispatch-policy short-priority --long-requests 4 --short-requests 8 --short-delay-sec 0.05 --static-context-repetitions 64 --long-max-tokens 64 --short-max-tokens 32 --gpu-memory-utilization 0.80 --max-num-seqs 16 --warmup-calls 1
-```
-
-This exposed real queue interference: short calls launched 50 ms after four
-long-prefill calls saw about `1.22 s` p50 TTFT on the default run. Explicit
-chunked prefill with `--max-num-batched-tokens 512` did not improve it, and
-`256` was worse. The useful action was agent-side short-priority dispatch:
-hold long prefills briefly and release short post-tool calls first. On the
-same Modal L4 workload, short p50 TTFT fell from `1108.7 ms` to `116.2 ms`
-with duration moving from `1.415 s` to `1.460 s`. Locality now emits
-`agent_short_priority_dispatch` for traces that show short followups queued
-behind long-prefill work.
-
-To test agent response deduplication for deterministic repeated subcalls:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_response_cache_probe.py --variant baseline --calls 8 --unique-prompts 2 --max-tokens 128 --gpu-memory-utilization 0.80 --max-num-seqs 16
-.venv\Scripts\modal.exe run scripts\modal_vllm_response_cache_probe.py --variant response-cache --calls 8 --unique-prompts 2 --max-tokens 128 --gpu-memory-utilization 0.80 --max-num-seqs 16
-```
-
-On Modal L4, response-cache dedup reduced GPU calls from `8` to `2`, avoided
-`6` duplicate GPU requests, and cut wall time from `4.48 s` to `1.98 s`.
-Locality now emits `agent_response_cache_dedup` when traces show repeated
-sanitized response-cache keys with little or no hit rate.
-
-To test context compaction for agents that carry large prior tool/history
-blocks through every turn:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_context_compaction_probe.py --variant full-history --turns 8 --history-blocks 64 --max-tokens 48 --gpu-memory-utilization 0.80 --max-num-seqs 16
-.venv\Scripts\modal.exe run scripts\modal_vllm_context_compaction_probe.py --variant compacted --turns 8 --history-blocks 64 --max-tokens 48 --gpu-memory-utilization 0.80 --max-num-seqs 16
-```
-
-The local version works against any OpenAI-compatible vLLM/SGLang endpoint and
-writes `context_compaction_summary.json` plus the usual `agent_trace.jsonl` and
-request dump. Locality emits `agent_context_compaction` when a trace shows full
-history being carried while a compact state would remove substantial repeated
-prompt tokens.
-
-On Modal L4, the compacted variant cut prompt tokens from `15,744` to `1,751`
-for the same 8-turn workflow, reduced carried-history tokens by about `97%`,
-cut warm p50 TTFT from `46.1 ms` to `31.7 ms`, and cut warm p95 latency from
-`208.7 ms` to `190.7 ms`.
-
-To test decode-side acceleration, compare normal vLLM with speculative decoding:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_decode_accel_probe.py --variant baseline --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80
-.venv\Scripts\modal.exe run scripts\modal_vllm_decode_accel_probe.py --variant speculative --draft-model Qwen/Qwen2.5-0.5B-Instruct --num-speculative-tokens 4 --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80
-```
-
-On this Modal L4 workload, draft-model speculative decoding regressed p50 TPOT
-from `13.2 ms` to `19.0 ms`, so Locality treats it as a guardrail result, not
-an optimization to promote.
-
-For independent post-tool branches, fanout release is the strong decode-side
-win:
-
-```powershell
-.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant sequential --calls 8 --max-tokens 192 --gpu-memory-utilization 0.80 --max-num-seqs 16
-.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --gpu-memory-utilization 0.80 --max-num-seqs 16
-.venv\Scripts\modal.exe run scripts\modal_vllm_fanout_batch_probe.py --variant fanout --calls 8 --max-tokens 192 --batch-window-sec 0.0 --fanout-width 4 --gpu-memory-utilization 0.80 --max-num-seqs 16
-```
-
-Fanout release cut wall time from `10.96 s` to `3.02 s` (`-72.5%`) and raised
-output tokens/sec from `68.5` to `242.0` (`+253%`). The tradeoff is worse
-per-request latency. Bounded fanout width `4` kept most of the wall-clock win
-(`3.74 s`, `201.8` output tok/s) while lowering p95 request latency from
-`2719.5 ms` to `2157.0 ms`. Locality emits
-`agent_parallel_fanout_batching` only when traces explicitly mark independent
-branches that are safe to release together.
-
-See `docs/modal_vllm_probe_runbook.md`.
-
-## Local Telemetry Smoke Test
-
-Hardware-free smoke test:
-
-```bash
-locality doctor
-locality collect --provider mock --duration-sec 10 --db runs/mock.sqlite
-locality analyze --db runs/mock.sqlite --run-id latest --out reports/mock
-pytest
+.venv\Scripts\locality.exe doctor
+.venv\Scripts\locality.exe collect --provider mock --duration-sec 10 --db runs/mock.sqlite
+.venv\Scripts\locality.exe analyze --db runs/mock.sqlite --run-id latest --out reports/mock
 ```
 
 Local NVIDIA telemetry:
 
-```bash
-locality collect --provider auto --duration-sec 60 --interval-sec 1 --db runs/gpu_smoke.sqlite
-locality analyze --db runs/gpu_smoke.sqlite --run-id latest --out reports/gpu_smoke
+```powershell
+.venv\Scripts\locality.exe collect --provider auto --duration-sec 60 --interval-sec 1 --db runs/gpu_smoke.sqlite
+.venv\Scripts\locality.exe analyze --db runs/gpu_smoke.sqlite --run-id latest --out reports/gpu_smoke
 ```
+
+Telemetry is useful for energy, thermal debt, temperature, and throttle-risk
+context. It is not required for the no-GPU lease proof.
+
+### Workflow 8: Run Research Simulators And Control Experiments
+
+These commands preserve earlier thermal/control research. They are not the
+current product wedge, but they remain useful for experiments.
+
+Examples:
+
+```powershell
+.venv\Scripts\locality.exe workload synthetic --duration-sec 5 --mode idle --db runs/mock_workload.sqlite
+.venv\Scripts\locality.exe experiment synthetic --config configs/experiment.synthetic.yaml --db runs/synthetic.sqlite
+.venv\Scripts\locality.exe experiment llm-serving-sim --config configs/experiment.llm_serving_sim.yaml --out reports/llm_serving_sim
+.venv\Scripts\locality.exe compare-runs --run baseline=reports/a/summary.json --run candidate=reports/b/summary.json --out reports/compare
+```
+
+Use these as lab tools, not public product claims.
+
+## Command And Script Map
+
+### Top-Level CLI Commands
+
+| Command | Purpose |
+|---|---|
+| `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |
+| `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
+| `locality collect` | Collect GPU telemetry into SQLite from `mock`, `auto`, or NVIDIA providers. |
+| `locality analyze` | Analyze a telemetry DB and write summary reports. |
+| `locality calibrate-mpc` | Calibrate thermal-headroom MPC settings from prior experiment summaries. |
+| `locality replay-control` | Replay a control policy against recorded telemetry/events. |
+| `locality compare-runs` | Compare analyzed run summaries. |
+| `locality summarize-comparisons` | Aggregate multiple comparison reports into a robustness summary. |
+
+### Policy Lab Commands
+
+| Command | Purpose |
+|---|---|
+| `locality policy-replay-lab` | Replay a sanitized trace across `round-robin`, `session-affinity`, and `agent-locality-lease`. |
+| `locality policy-sweep` | Sweep lease durations to find the shortest useful bounded lease. |
+| `locality policy-discovery-suite` | Run replay/sweep across multiple scenario directories. |
+| `locality policy-autotune` | Search `lease_ms` and `min_prefix_tokens` for phase-locality leases. |
+| `locality policy-validation-ledger` | Join an offline prediction to live or recorded validation evidence. |
+| `locality agent-locality-proof` | Package skewed validation evidence into a concise proof report. |
+
+### Advisor Commands
+
+| Command | Purpose |
+|---|---|
+| `locality advisor report` | Generate a standard advisor report from source evidence. |
+| `locality advisor bundle` | Generate a report plus bundle artifacts. |
+| `locality advisor import-check` | Validate design-partner import readiness and write evidence bundles. |
+| `locality advisor local-bundle` | Package local evidence for inspection. |
+| `locality advisor matrix-bundle` | Package matrix-style advisor evidence. |
+| `locality advisor evidence-suite` | Run a broader evidence suite. |
+| `locality advisor serving-study` | Build a serving-focused study report. |
+| `locality advisor brief` | Generate a concise study brief. |
+| `locality advisor claim-report` | Generate claim-bounded report text. |
+| `locality advisor dossier` | Generate a deeper evidence dossier. |
+| `locality advisor verify-dossier` | Verify a generated dossier. |
+
+### Workload And Experiment Commands
+
+| Command | Purpose |
+|---|---|
+| `locality workload synthetic` | Run a synthetic workload and log workload events. |
+| `locality experiment synthetic` | Run synthetic thermal/control experiments. |
+| `locality experiment controlled-synthetic` | Run controlled synthetic experiments with policy decisions. |
+| `locality experiment external` | Run arbitrary external subprocess workloads. |
+| `locality experiment controlled-external` | Run external jobs through a controlled policy loop. |
+| `locality experiment controlled-external-plan` | Run a YAML plan of external jobs. |
+| `locality experiment generate-external-serving-plan` | Generate external serving request plans. |
+| `locality experiment controlled-external-serving` | Run controlled serving-style external workloads. |
+| `locality experiment stable44-chunked-matrix` | Run Stable 44 chunked serving matrix experiments. |
+| `locality experiment stable44-chunked-repeats` | Repeat Stable 44 chunked experiments. |
+| `locality experiment llm-serving-sim` | Run the local LLM serving simulator. |
+| `locality experiment llm-serving-matrix` | Run a matrix of serving simulator configs. |
+| `locality experiment webgl` | Run WebGL-related experiment helpers. |
+
+### Local Probe Scripts
+
+| Script | Purpose |
+|---|---|
+| `scripts/run_agent_packet_probe.py` | Create a sanitized packet from a real OpenAI-compatible model endpoint. |
+| `scripts/run_agent_gateway_smoke.py` | Smoke test the gateway and validate the packet. |
+| `scripts/run_agent_gateway_routing_probe.py` | Compare local round-robin vs session-affinity routing labels. |
+| `scripts/run_agent_gateway_lease_probe.py` | Compare local round-robin, static affinity, and locality leases. |
+| `scripts/run_agent_locality_lease_vllm_probe.py` | Stream real calls against vLLM/SGLang/Ollama endpoints for one lease policy. |
+| `scripts/run_session_affinity_probe.py` | Test worker-local session affinity behavior. |
+| `scripts/run_prefix_prewarm_probe.py` | Test prefix prewarm after tool waits. |
+| `scripts/run_mixed_prefill_probe.py` | Test short calls queued behind long-prefill calls. |
+| `scripts/run_response_cache_probe.py` | Test deterministic response-cache deduplication. |
+| `scripts/run_context_compaction_probe.py` | Test compaction of repeated carried history. |
+| `scripts/run_decode_accel_probe.py` | Test decode acceleration variants such as speculative decoding. |
+| `scripts/run_fanout_batch_probe.py` | Test releasing independent post-tool branches together. |
+| `scripts/validate_design_partner_import.ps1` | Windows wrapper for strict design-partner import checks. |
+| `scripts/create_public_demo_packet.ps1` | Build the public demo packet and readiness report. |
+
+### Modal Probe Scripts
+
+These run vLLM on Modal and may spend cloud credits.
+
+| Script | Purpose |
+|---|---|
+| `scripts/modal_vllm_agent_locality_lease_probe.py` | Compare round-robin, static affinity, and locality leases on Modal/vLLM. |
+| `scripts/modal_vllm_packet_probe.py` | Run a general Modal/vLLM packet probe. |
+| `scripts/modal_vllm_session_affinity_probe.py` | Validate worker-local session affinity. |
+| `scripts/modal_vllm_prefix_prewarm_probe.py` | Validate prefix prewarm during tool waits. |
+| `scripts/modal_vllm_mixed_prefill_probe.py` | Validate prefill interference and short-priority dispatch. |
+| `scripts/modal_vllm_response_cache_probe.py` | Validate deterministic response-cache dedup. |
+| `scripts/modal_vllm_context_compaction_probe.py` | Validate context compaction. |
+| `scripts/modal_vllm_decode_accel_probe.py` | Validate decode acceleration variants. |
+| `scripts/modal_vllm_fanout_batch_probe.py` | Validate independent fanout release. |
+
+## Input Data Formats
+
+### `agent_trace.jsonl`
+
+One JSON object per span/event. Useful fields:
+
+```json
+{
+  "workflow_id": "wf-hash",
+  "session_id": "sess-hash",
+  "step_id": "step-001",
+  "span_kind": "llm",
+  "workflow_family": "coding-agent",
+  "engine": "vllm",
+  "model": "example-7b",
+  "gpu_pool": "pool-a",
+  "start_time": "2026-06-17T00:00:00Z",
+  "end_time": "2026-06-17T00:00:02.400Z",
+  "prompt_tokens": 1800,
+  "output_tokens": 140,
+  "prefix_hash": "hash-system-tools-v1",
+  "prefix_cache_hits": 1
+}
+```
+
+OpenTelemetry/OpenInference-style nested `attributes` are accepted. See:
+
+```text
+data/agent_trace_examples/openinference_trace.json
+```
+
+### `serving_requests.jsonl`
+
+One JSON object per model-server request. Useful fields:
+
+```json
+{
+  "request_id": "req-hash",
+  "engine": "vllm",
+  "model_id": "example-7b",
+  "gpu_pool": "pool-a",
+  "workload_label": "coding-agent",
+  "start_time": "2026-06-17T00:00:00Z",
+  "end_time": "2026-06-17T00:00:02.400Z",
+  "ttft_ms": 96,
+  "tpot_ms": 24,
+  "prompt_tokens": 1800,
+  "output_tokens": 140,
+  "prefix_cache_hit": true
+}
+```
+
+Locality also accepts native-ish vLLM/SGLang request dumps such as:
+
+```text
+vllm_request_dump.json
+sglang_request_dump.jsonl
+request_dump.jsonl
+```
+
+### `cache_events.jsonl`
+
+Cache/session metadata events. Useful event types:
+
+```text
+SessionOpened
+SessionBound
+ArtifactStored
+ArtifactMatched
+ArtifactEvicted
+ArtifactTransferred
+ArtifactRestored
+ArtifactPinned
+ArtifactUnpinned
+```
+
+Locality does not import raw KV tensors. It imports cache/session metadata so a
+report can discuss locality, eviction pressure, restore cost, and session
+spread.
+
+### GPU Telemetry Files
+
+Accepted telemetry artifacts include:
+
+```text
+dcgm_telemetry.csv
+gpu_telemetry.csv
+gpu_metrics.csv
+nvml_telemetry.csv
+nvidia_smi.csv
+dcgm_metrics.prom
+dcgm_metrics.openmetrics
+dcgm_exporter.prom
+```
+
+Useful fields:
+
+- timestamp
+- GPU UUID or coarse pool label
+- GPU temperature
+- power draw
+- energy counter
+- throttle reason
+- utilization
+- memory used/total
+
+Timestamps are strongly preferred. Without timestamps, Locality can say
+telemetry exists, but it cannot prove overlap with an agent workflow.
+
+## Outputs And How To Read Them
+
+### Policy Reports
+
+Policy lab commands write JSON and Markdown reports under `reports/`.
+
+Important fields:
+
+- `session_worker_switch_count`: how often sessions move between workers;
+- `worker_distribution_imbalance`: how uneven the worker request counts are;
+- `estimated_locality_cache_value_tokens`: estimated useful worker-local prefix
+  value;
+- `estimated_cold_prefix_recompute_tokens`: tokens likely recomputed because
+  locality was lost;
+- `recommendation`: the chosen policy and reason.
+
+### Agent Locality Proof
+
+The proof report summarizes one validation packet:
+
+```text
+reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md
+```
+
+Read this first when explaining the project to another infra engineer.
+
+### Advisor Summary
+
+`advisor_summary.md` is the narrative report. It explains top candidates,
+recommendations, warnings, and evidence boundaries.
+
+### Suitability Matrix
+
+`suitability_matrix.csv` is the machine-readable table. Use it when integrating
+Locality output into notebooks, dashboards, or downstream analysis.
+
+### Evidence Bundle
+
+`evidence_bundle.md` and `evidence_bundle.json` record import readiness,
+recognized fields, missing evidence, and the exact artifacts used.
+
+### Public Packet
+
+`reports/public_demo_packet/` contains a claim-safe Markdown packet, LinkedIn
+draft, readiness report, CSV tables, and PNG cards.
+
+## Privacy And Security Model
+
+Locality should not require or store:
+
+- prompts;
+- completions;
+- tool arguments;
+- tool outputs;
+- customer text;
+- customer names;
+- tenant IDs;
+- repository names;
+- ticket IDs;
+- secrets;
+- credentials;
+- raw logs;
+- raw code;
+- raw KV tensors;
+- model weights.
+
+Safe artifacts should use:
+
+- stable hashes;
+- coarse workflow labels;
+- token counts;
+- timestamps;
+- routing labels;
+- worker or GPU-pool labels;
+- cache hit/miss counters;
+- latency summaries;
+- telemetry summaries.
+
+If a gateway, advisor, or probe writes raw sensitive data into packet metadata,
+treat it as a security bug. See [SECURITY.md](SECURITY.md).
+
+## Project Boundaries
+
+Locality should stay narrow.
+
+In scope:
+
+- local OpenAI-compatible gateway experiments;
+- sanitized trace replay;
+- bounded locality lease policies;
+- vLLM/SGLang/Ollama packet probes;
+- import/readiness checks;
+- evidence reports;
+- GPU telemetry as supporting context;
+- thermal research as a supporting signal.
+
+Out of scope for now:
+
+- production autopilot;
+- Kubernetes controller;
+- cluster-wide scheduler;
+- GPU cloud;
+- custom CUDA kernels;
+- replacing vLLM/SGLang/Ollama;
+- generic benchmark zoo;
+- automatic power-cap actuation;
+- claiming production cost/latency wins without partner validation.
+
+## Development
+
+Install dev dependencies:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
+
+Optional extras:
+
+```powershell
+.venv\Scripts\python.exe -m pip install -e ".[dev,cloud]"
+.venv\Scripts\python.exe -m pip install -e ".[dev,torch]"
+```
+
+Run checks:
+
+```powershell
+.venv\Scripts\ruff.exe check
+.venv\Scripts\mypy.exe src
+.venv\Scripts\pytest.exe -q
+```
+
+Run public readiness:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\create_public_demo_packet.ps1
+.venv\Scripts\python.exe scripts\check_public_readiness.py
+```
+
+Contribution priorities:
+
+- improve sanitized trace import coverage;
+- make evidence packets easier to verify;
+- add deterministic tests for routing policy behavior;
+- improve docs for design partners;
+- keep public claims falsifiable.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Repository Map
 
 ```text
 src/locality/
-  advisor.py                 Advisor parser, scoring, reports, bundles
-  cli.py                     CLI commands exposed as locality
+  agent_gateway.py           OpenAI-compatible gateway and routing logic
+  advisor.py                 Import parsing, scoring, reports, evidence bundles
+  policy_replay.py           Offline replay, sweep, discovery suite
+  policy_autotune.py         Phase-locality parameter search
+  policy_validation.py       Prediction vs validation ledger
+  policy_proof.py            Skewed locality proof packager
+  cli.py                     Typer CLI exposed as locality
   telemetry/                 Mock/NVIDIA telemetry providers and SQLite storage
   workloads/                 Synthetic, external, and serving workload helpers
   experiments/               Experiment runners and serving simulators
   control/                   Thermal/reactive policy prototypes
   analysis/                  Metrics, reports, robustness, comparisons
 
-data/
-  advisor_examples/          Tiny live-engine style fixtures
-  agent_trace_examples/      Agent trace, cache event, and joined-context fixtures
+data/agent_trace_examples/
+  policy_replay_lab/         Minimal replay/autotune trace
+  policy_discovery_suite/    Scenario traces for mixed policy outcomes
+  policy_validation_ledger/  Recorded validation fixture
+  agent_locality_skewed_proof/
+                             Checked-in Modal/vLLM skewed proof summary
+  joined_context/            Advisor import demo with trace/serving/cache/telemetry
+  openinference_trace.json   OpenInference-style import fixture
 
 docs/
-  demo_walkthrough.md        How to run and read the joined-context demo
   design_partner_quickstart.md
-                             Short no-GPU proof path for external engineers
   design_partner_import_guide.md
-                             What external operators should export
-  agent_trace_advisor_source.md
-                             Parser contract and accepted fields
-  agentic_gpu_control_plane_pivot.md
-                             Product pivot and roadmap
-  thermal_findings.md        Research history and evidence notes
+  agent_locality_leases.md
+  policy_replay_lab.md
+  policy_autotune.md
+  policy_validation_ledger.md
+  modal_vllm_probe_runbook.md
+  real_packet_probe.md
+  architecture.md
+  project_brief.md
 
-reports/                     Generated output, ignored except .gitkeep
-runs/                        Generated SQLite runs, ignored except .gitkeep
+scripts/
+  run_*                      Local probes and experiment helpers
+  modal_vllm_*               Modal/vLLM validation probes
+  create_public_demo_packet.ps1
+  check_public_readiness.py
+
+reports/                     Generated reports; mostly ignored except proof artifacts
+runs/                        Generated run data and downloaded zips; ignored
+configs/                     Experiment and controller configs
+tests/                       Unit and integration tests
 ```
 
-## Current Direction
+## Roadmap
 
-The immediate plan is:
+Immediate:
 
 1. Put the no-GPU replay/autotune/proof path in front of external engineers.
 2. Collect sanitized traces from real agent workloads.
-3. Validate whether safe prefix/session/cache counters are enough to recommend
+3. Verify whether safe prefix/session/cache counters are enough to recommend
    `agent-locality-lease`.
-4. Run live vLLM packets only when the offline recommendation is specific enough
-   to confirm or reject.
+4. Use live vLLM packets to confirm, partially confirm, or reject offline
+   recommendations.
 
-The useful product artifact is a claim-safe routing recommendation for an agent
-workflow family: locality value, session switches, worker balance, latency,
-evidence gaps, and the tradeoff between static affinity, round-robin, and
-bounded leases.
+Later, only if the evidence loop earns trust:
 
-## Claim Discipline
+- broader trace adapters;
+- production shadow-mode validation;
+- safer routing integrations;
+- more robust multi-worker/multi-host validation;
+- stronger telemetry and cost accounting.
 
-Locality should be described as a local-first routing lab, not an autopilot.
+## Related Docs
 
-Good current claim:
+- [Design-Partner Quickstart](docs/design_partner_quickstart.md)
+- [Architecture](docs/architecture.md)
+- [Agent Locality Leases](docs/agent_locality_leases.md)
+- [Policy Replay Lab](docs/policy_replay_lab.md)
+- [Policy Autotune](docs/policy_autotune.md)
+- [Policy Validation Ledger](docs/policy_validation_ledger.md)
+- [Design-Partner Import Guide](docs/design_partner_import_guide.md)
+- [Modal vLLM Probe Runbook](docs/modal_vllm_probe_runbook.md)
+- [Real Packet Probe](docs/real_packet_probe.md)
+- [Security Policy](SECURITY.md)
+- [Contributing](CONTRIBUTING.md)
 
-```text
-Locality replays sanitized agent traces to compare round-robin, static session
-affinity, and bounded locality leases before production routing changes.
-```
+## License
 
-Avoid:
-
-```text
-Locality automatically optimizes GPU fleets in production.
-```
-
-That is the future direction, not the current product.
+Locality is licensed under the [MIT License](LICENSE).

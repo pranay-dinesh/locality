@@ -21,8 +21,17 @@ jobs:
           python-version: "3.11"
           cache: pip
 
+      - name: Upgrade installer
+        run: python -m pip install --upgrade pip
+
       - name: Install package
         run: python -m pip install -e ".[dev]"
+
+      - name: Environment diagnostics
+        run: |
+          python --version
+          python -m pip check
+          python -m pip freeze
 
       - name: Ruff
         run: python -m ruff check .
@@ -31,4 +40,4 @@ jobs:
         run: python -m mypy src
 
       - name: Tests
-        run: python -m pytest -q
+        run: python -m pytest -q --basetemp "${{ runner.temp }}/pytest"
