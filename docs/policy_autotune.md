@@ -43,6 +43,7 @@ By default, autotune evaluates:
 
 - baseline `round-robin`
 - baseline `session-affinity`
+- baseline `prefix-aware-load-fallback`
 - phase-locality leases across lease windows
 - phase-locality leases across minimum reusable-prefix thresholds
 
@@ -52,15 +53,16 @@ The ranking is deterministic:
 2. otherwise maximize estimated worker-local prefix-cache value,
 3. then minimize worker distribution imbalance,
 4. then minimize session worker switches,
-5. then prefer selective phase-locality leases over broad leases,
-6. then prefer baseline policies on exact ties.
+5. then prefer simpler baselines on exact ties.
 
 ## Why This Matters
 
 Round-robin and session affinity are known policies. The useful Locality idea is
 not that those exist; it is that agent workloads expose phase-local structure
-through safe counters. Autotune turns that structure into a concrete policy
-proposal with parameters.
+through safe counters. Prefix-aware routing is known prior art too, so autotune
+uses a prefix-aware load-fallback baseline to avoid strawman comparisons.
+Autotune turns the remaining structure into a concrete policy proposal with
+parameters only when the trace earns it.
 
 The claim is still incomplete until validation. Use the Policy Validation Ledger
 to check the autotuned prediction against live or recorded serving evidence:

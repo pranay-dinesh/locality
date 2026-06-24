@@ -288,7 +288,8 @@ live model server.
 
 It can:
 
-- replay `round-robin`, `session-affinity`, and `agent-locality-lease`;
+- replay `round-robin`, `session-affinity`,
+  `prefix-aware-load-fallback`, and `agent-locality-lease`;
 - sweep lease durations;
 - run a multi-scenario discovery suite;
 - autotune `lease_ms` and `min_prefix_tokens`;
@@ -398,7 +399,8 @@ Use this when someone wants to understand the core idea quickly.
 
 What happens:
 
-1. `policy-replay-lab` replays the bundled trace across routing policies.
+1. `policy-replay-lab` replays the bundled trace across routing policies,
+   including a prefix-aware load-fallback prior-art baseline.
 2. `policy-autotune` searches the phase-locality lease parameter space.
 3. `agent-locality-proof` packages checked-in live Modal/vLLM evidence into a
    concise report.
@@ -634,8 +636,8 @@ Use these as lab tools, not public product claims.
 
 | Command | Purpose |
 |---|---|
-| `locality policy-replay-lab` | Replay a sanitized trace across `round-robin`, `session-affinity`, and `agent-locality-lease`. |
-| `locality policy-sweep` | Sweep lease durations to find the shortest useful bounded lease. |
+| `locality policy-replay-lab` | Replay a sanitized trace across `round-robin`, `session-affinity`, `prefix-aware-load-fallback`, and `agent-locality-lease`. |
+| `locality policy-sweep` | Sweep lease durations against non-lease baselines to find the shortest useful bounded lease. |
 | `locality policy-discovery-suite` | Run replay/sweep across multiple scenario directories. |
 | `locality policy-autotune` | Search `lease_ms` and `min_prefix_tokens` for phase-locality leases. |
 | `locality policy-validation-ledger` | Join an offline prediction to live or recorded validation evidence. |
@@ -1026,7 +1028,7 @@ Immediate:
 1. Put the no-GPU replay/autotune/proof path in front of external engineers.
 2. Collect sanitized traces from real agent workloads.
 3. Verify whether safe prefix/session/cache counters are enough to recommend
-   `agent-locality-lease`.
+   `agent-locality-lease` over known baselines.
 4. Use live vLLM packets to confirm, partially confirm, or reject offline
    recommendations.
 

@@ -124,6 +124,14 @@ else:
 Ray Serve's `PrefixCacheAffinityRouter`, AIBrix prefix-cache routing, llm-d,
 and vLLM production-stack routing all make this family important prior art.
 
+Locality implements a deterministic offline version of this family as
+`prefix-aware-load-fallback`. It is a replay/autotune baseline, not a live
+gateway mode. It keeps a request on a worker that has already seen the same
+sanitized locality key when doing so does not exceed the configured imbalance
+guard; otherwise it falls back to the least-loaded worker. This gives the lease
+policy a fairer comparison than plain round-robin without widening Locality into
+a production scheduler.
+
 ## Runtime Policy Pack
 
 `locality demo` writes a report-only policy pack:
@@ -143,7 +151,6 @@ for what to try first on a self-hosted OpenAI-compatible backend.
 
 The highest-value policy extensions are:
 
-- prefix-aware load fallback
 - least-loaded / power-of-two routing baselines
 - tool-gap-aware lease expiry
 - context-compaction-aware lease release

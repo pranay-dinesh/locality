@@ -18,7 +18,8 @@ release it, and what that costs before anyone changes production traffic.
 The technical edge is a falsifiable evidence loop:
 
 - sanitized agent traces in,
-- offline replay/sweep/autotune across round-robin, static affinity, and leases,
+- offline replay/sweep/autotune across round-robin, static affinity,
+  prefix-aware load fallback, and leases,
 - live vLLM validation packet,
 - an explanation of locality, balance, latency, and tradeoffs.
 
@@ -28,7 +29,8 @@ Safe to say:
 
 - Locality is an early local-first routing lab for agentic LLM inference.
 - It can replay sanitized agent traces to compare `round-robin`,
-  `session-affinity`, and `agent-locality-lease`.
+  `session-affinity`, `prefix-aware-load-fallback`, and
+  `agent-locality-lease`.
 - It can autotune phase-locality lease parameters such as `lease_ms` and
   `min_prefix_tokens`.
 - It has a checked-in skewed Modal/vLLM proof artifact showing the tradeoff:

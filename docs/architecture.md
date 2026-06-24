@@ -11,7 +11,7 @@ flowchart LR
     Gateway --> BackendB["Local backend B<br/>optional second worker"]
     Gateway --> Trace["Sanitized packet files<br/>agent_trace.jsonl<br/>request_dump.jsonl"]
     Probe["Probe scripts<br/>local or Modal"] --> Gateway
-    Trace --> ReplayLab["Policy Replay Lab<br/>round-robin vs affinity vs leases"]
+    Trace --> ReplayLab["Policy Replay Lab<br/>round-robin vs affinity vs prefix-aware fallback vs leases"]
     ReplayLab --> ReplayReport["Replay report<br/>winner, deltas, privacy contract"]
     Trace --> Advisor["Offline Advisor"]
     Cache["Cache/session events"] --> Advisor
@@ -51,19 +51,21 @@ control action.
 ## Policy Replay Path
 
 The Policy Replay Lab reads sanitized `agent_trace.jsonl` output and simulates
-`round-robin`, `session-affinity`, and `agent-locality-lease` locally. It writes
-deterministic JSON and Markdown reports with worker-switch counts, worker
-distribution imbalance, lease reuse, estimated worker-local prefix value,
-response-cache savings, compaction savings, and a claim-bounded recommendation.
-The companion policy sweep reruns bounded lease durations to find the shortest
-lease window that preserves locality without becoming static stickiness. The
-policy discovery suite runs multiple sanitized workload shapes and can choose
-`round-robin`, `session-affinity`, or a bounded lease when each is appropriate.
-Policy Autotune searches phase-locality lease parameters such as lease duration
-and minimum reusable-prefix tokens. The policy validation ledger then joins a
-replay or autotune prediction to live or recorded probe evidence and marks it
-confirmed, partially confirmed, failed, or inconclusive. The replay path does not
-require a live model server or raw request text.
+`round-robin`, `session-affinity`, `prefix-aware-load-fallback`, and
+`agent-locality-lease` locally. It writes deterministic JSON and Markdown
+reports with worker-switch counts, worker distribution imbalance, lease reuse,
+estimated worker-local prefix value, response-cache savings, compaction savings,
+and a claim-bounded recommendation. The companion policy sweep reruns bounded
+lease durations against the non-lease baselines to find the shortest lease
+window that preserves locality without becoming static stickiness. The policy
+discovery suite runs multiple sanitized workload shapes and can choose
+`round-robin`, `session-affinity`, prefix-aware fallback, or a bounded lease when
+each is appropriate. Policy Autotune searches phase-locality lease parameters
+such as lease duration and minimum reusable-prefix tokens while keeping the
+prefix-aware fallback as a prior-art baseline. The policy validation ledger then
+joins a replay or autotune prediction to live or recorded probe evidence and
+marks it confirmed, partially confirmed, failed, or inconclusive. The replay path
+does not require a live model server or raw request text.
 
 ## Current Policy Experiments
 

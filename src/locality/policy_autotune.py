@@ -17,7 +17,12 @@ from locality.policy_replay import (
     simulate_policy,
 )
 
-AutotunePolicyName = Literal["round-robin", "session-affinity", "phase-locality-lease"]
+AutotunePolicyName = Literal[
+    "round-robin",
+    "session-affinity",
+    "prefix-aware-load-fallback",
+    "phase-locality-lease",
+]
 
 DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS: tuple[int, ...] = (0, 256, 512, 1000, 1200, 1600, 2000)
 
@@ -84,9 +89,15 @@ def run_policy_autotune(
         requests=requests,
         worker_ids=worker_ids,
     )
+    prefix_aware = simulate_policy(
+        policy="prefix-aware-load-fallback",
+        requests=requests,
+        worker_ids=worker_ids,
+    )
     max_static_locality = max(
         round_robin.estimated_locality_cache_value_tokens,
         session_affinity.estimated_locality_cache_value_tokens,
+        prefix_aware.estimated_locality_cache_value_tokens,
     )
     baseline_candidates = (
         _candidate_from_result(
@@ -105,6 +116,16 @@ def run_policy_autotune(
             lease_ms=None,
             min_prefix_tokens=None,
             result=session_affinity,
+            round_robin=round_robin,
+            session_affinity=session_affinity,
+            max_static_locality=max_static_locality,
+        ),
+        _candidate_from_result(
+            policy_name="prefix-aware-load-fallback",
+            replay_policy="prefix-aware-load-fallback",
+            lease_ms=None,
+            min_prefix_tokens=None,
+            result=prefix_aware,
             round_robin=round_robin,
             session_affinity=session_affinity,
             max_static_locality=max_static_locality,
@@ -200,8 +221,7 @@ def recommend_policy_autotune(
             "otherwise maximize estimated worker-local prefix-cache token value",
             "then minimize worker distribution imbalance",
             "then minimize session worker switches",
-            "then prefer selective phase-locality leases over broad leases",
-            "then prefer baseline policies on exact ties",
+            "then prefer simpler baselines on exact ties",
         ],
         "deltas": {
             "locality_cache_tokens_vs_round_robin": winner.locality_tokens_vs_round_robin,
@@ -419,19 +439,23 @@ def _autotune_candidate_rank(
 
 
 def _locality_policy_complexity(candidate: PolicyAutotuneCandidate) -> int:
-    if candidate.policy_name == "session-affinity":
+    if candidate.policy_name == "round-robin":
         return 0
-    if candidate.policy_name == "phase-locality-lease":
+    if candidate.policy_name == "session-affinity":
         return 1
-    return 2
+    if candidate.policy_name == "prefix-aware-load-fallback":
+        return 2
+    return 3
 
 
 def _no_locality_policy_complexity(candidate: PolicyAutotuneCandidate) -> int:
     if candidate.policy_name == "round-robin":
         return 0
-    if candidate.policy_name == "phase-locality-lease":
+    if candidate.policy_name == "prefix-aware-load-fallback":
         return 1
-    return 2
+    if candidate.policy_name == "phase-locality-lease":
+        return 2
+    return 3
 
 
 def _autotune_candidate_to_dict(candidate: PolicyAutotuneCandidate) -> dict[str, Any]:

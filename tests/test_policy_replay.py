@@ -25,6 +25,7 @@ def test_policy_replay_lab_compares_routing_policies(tmp_path: Path) -> None:
 
     round_robin = report.policies["round-robin"]
     affinity = report.policies["session-affinity"]
+    prefix_aware = report.policies["prefix-aware-load-fallback"]
     lease = report.policies["agent-locality-lease"]
 
     assert report.request_count == 5
@@ -36,11 +37,14 @@ def test_policy_replay_lab_compares_routing_policies(tmp_path: Path) -> None:
     assert round_robin.estimated_missed_locality_cache_value_tokens == 100
     assert affinity.session_worker_switch_count == 0
     assert affinity.estimated_locality_cache_value_tokens == 200
+    assert prefix_aware.worker_counts == {"worker-a": 2, "worker-b": 2}
+    assert prefix_aware.estimated_locality_cache_value_tokens == 100
     assert lease.locality_lease_reuse_count == 2
     assert lease.estimated_locality_cache_value_tokens == 200
     assert lease.estimated_response_cache_saved_tokens == 220
     assert lease.estimated_compaction_saved_tokens == 50
-    assert report.recommendation["preferred_policy"] == "agent-locality-lease"
+    assert report.recommendation["preferred_policy"] == "session-affinity"
+    assert report.recommendation["runner_up_policy"] == "agent-locality-lease"
 
     summary = json.loads((out_dir / "policy_replay_report.json").read_text(encoding="utf-8"))
     assert summary["schema"] == "locality-policy-replay-lab-v1"
@@ -75,7 +79,7 @@ def test_policy_replay_lab_cli_writes_reports(tmp_path: Path) -> None:
 
     assert result.exit_code == 0
     assert "Policy Replay Lab" in result.output
-    assert "Recommendation: agent-locality-lease" in result.output
+    assert "Recommendation: session-affinity" in result.output
     assert (out_dir / "policy_replay_report.json").exists()
     assert (out_dir / "policy_replay_report.md").exists()
 
@@ -109,10 +113,12 @@ def test_policy_sweep_discovers_shortest_balanced_lease(tmp_path: Path) -> None:
     summary = json.loads((out_dir / "policy_sweep_report.json").read_text(encoding="utf-8"))
     assert summary["schema"] == "locality-policy-sweep-v1"
     assert summary["winner"]["lease_ms"] == 250
+    assert "prefix-aware-load-fallback" in summary["baselines"]
     assert summary["privacy"]["stored_prompt_text"] is False
 
     markdown = (out_dir / "policy_sweep_report.md").read_text(encoding="utf-8")
     assert "**Winner:** `agent-locality-lease` at `250 ms`" in markdown
+    assert "| prefix-aware-load-fallback |" in markdown
     assert "| 500 | 0 | worker-a=7, worker-b=1 | 6 | 5 | 7200 | 3600 | 0 |" in markdown
 
 
@@ -238,7 +244,8 @@ def test_policy_replay_lab_accepts_openinference_json_export(tmp_path: Path) -> 
     assert affinity.estimated_locality_cache_value_tokens == 1100
     assert report.policies["agent-locality-lease"].estimated_locality_cache_value_tokens == 1100
     assert report.policies["agent-locality-lease"].locality_lease_reuse_count == 1
-    assert report.recommendation["preferred_policy"] == "agent-locality-lease"
+    assert report.recommendation["preferred_policy"] == "session-affinity"
+    assert report.recommendation["runner_up_policy"] == "agent-locality-lease"
 
     summary = json.loads((out_dir / "policy_replay_report.json").read_text(encoding="utf-8"))
     assert summary["schema"] == "locality-policy-replay-lab-v1"
@@ -266,7 +273,7 @@ def test_policy_replay_lab_cli_accepts_openinference_json_export(tmp_path: Path)
     )
 
     assert result.exit_code == 0
-    assert "Recommendation: agent-locality-lease" in result.output
+    assert "Recommendation: session-affinity" in result.output
     assert (out_dir / "policy_replay_report.json").exists()
     assert (out_dir / "policy_replay_report.md").exists()
 
