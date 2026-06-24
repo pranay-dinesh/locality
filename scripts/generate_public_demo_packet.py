@@ -293,7 +293,8 @@ def _packet_markdown(
             "Locality is an early local-first routing lab for agentic LLM fleets. "
             "This packet shows trace import coverage, readiness checks, and "
             "workflow-family signals that can feed offline replay, autotune, and "
-            "locality-lease validation."
+            "locality-lease validation against round-robin, static affinity, and "
+            "prefix-aware load fallback baselines."
         ),
         "",
         "## Do Not Claim",
@@ -336,8 +337,9 @@ def _linkedin_draft(
         "I have been turning Locality into a narrow systems lab for agentic "
         "inference routing.\n\n"
         "The core idea: agent sessions have phases. Static affinity is often too "
-        "sticky, round-robin is often too forgetful, and locality leases are the "
-        "measurable middle.\n\n"
+        "sticky, round-robin is often too forgetful, and prefix-aware load fallback "
+        "is the known baseline a lease has to beat. Locality leases are the "
+        "measurable middle only when the trace earns it.\n\n"
         "The current demo imports a sanitized trace packet, joins it with serving "
         "context and GPU telemetry when available, and produces an evidence packet with "
         f"{candidate_count} candidate rows. "
@@ -350,9 +352,10 @@ def _linkedin_draft(
         "vLLM when possible, and spell out the routing tradeoff before production "
         "traffic changes.\n\n"
         "The current checked-in proof focuses on locality leases for skewed agent "
-        "workloads. I am looking for sanitized traces from real agent systems to see "
-        "whether the same safe counters are enough to recommend, confirm, or reject "
-        "a bounded locality policy.\n"
+        "workloads, with round-robin, static affinity, and prefix-aware load "
+        "fallback kept as baselines. I am looking for sanitized traces from real "
+        "agent systems to see whether the same safe counters are enough to "
+        "recommend, confirm, or reject a bounded locality policy.\n"
     )
 
 
