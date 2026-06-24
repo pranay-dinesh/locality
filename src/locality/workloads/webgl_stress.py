@@ -16,7 +16,7 @@ WEBGL_STRESS_HTML = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>TCS WebGL Stress</title>
+  <title>Locality WebGL Stress</title>
   <style>
     html, body, canvas { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #050505; }
     #status { position: fixed; left: 12px; top: 10px; color: #d8f3dc; font: 13px system-ui, sans-serif; }
@@ -24,7 +24,7 @@ WEBGL_STRESS_HTML = """<!doctype html>
 </head>
 <body>
   <canvas id="gl"></canvas>
-  <div id="status">TCS WebGL stress running</div>
+  <div id="status">Locality WebGL stress running</div>
   <script>
     const canvas = document.getElementById("gl");
     const gl = canvas.getContext("webgl2", { powerPreference: "high-performance", antialias: false });
@@ -90,7 +90,7 @@ WEBGL_STRESS_HTML = """<!doctype html>
     function frame(now) {
       frames += 1;
       if (now - last > 1000) {
-        status.textContent = `TCS WebGL stress running - ${frames} fps`;
+        status.textContent = `Locality WebGL stress running - ${frames} fps`;
         frames = 0;
         last = now;
       }

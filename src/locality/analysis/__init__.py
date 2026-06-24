@@ -1,1 +1,1 @@
-"""Analysis helpers for collected TCS runs."""
+"""Analysis helpers for collected Locality runs."""

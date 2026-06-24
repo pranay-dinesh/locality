@@ -120,7 +120,7 @@ from locality.workloads.external_serving_plan import (
 
 app = typer.Typer(
     name="locality",
-    help="Locality telemetry, experiments, and read-only GPU fleet advisor CLI.",
+    help="Locality agent runtime optimization lab CLI.",
     no_args_is_help=True,
 )
 workload_app = typer.Typer(help="Run workloads and log workload events.", no_args_is_help=True)
@@ -131,6 +131,15 @@ advisor_app = typer.Typer(
 app.add_typer(workload_app, name="workload")
 app.add_typer(experiment_app, name="experiment")
 app.add_typer(advisor_app, name="advisor")
+
+DEMO_TRACE_PATH = Path("data") / "agent_trace_examples" / "policy_replay_lab"
+DEMO_PROOF_EVIDENCE_PATH = (
+    Path("data")
+    / "agent_trace_examples"
+    / "agent_locality_skewed_proof"
+    / "agent_locality_lease_comparison_summary.json"
+)
+DEFAULT_DEMO_OUT = Path(".locality") / "demo"
 
 
 def _module_available(name: str) -> bool:
@@ -406,6 +415,249 @@ def _build_max_temperature_abort(max_temp_c: float | None) -> MaxTemperatureAbor
     return MaxTemperatureAbortConfig(max_temp_c=max_temp_c)
 
 
+@app.command("demo")
+def demo_cmd(
+    out: Path = typer.Option(
+        DEFAULT_DEMO_OUT,
+        "--out",
+        help="Output directory for the no-GPU demo and policy-pack artifact.",
+    ),
+) -> None:
+    """Run the no-GPU Locality demo and write a small policy-pack artifact."""
+
+    try:
+        replay = run_policy_replay_lab(
+            trace_path=DEMO_TRACE_PATH,
+            out_dir=out / "policy_replay_lab",
+        )
+        autotune = run_policy_autotune(
+            trace_path=DEMO_TRACE_PATH,
+            out_dir=out / "policy_autotune",
+        )
+        proof = run_agent_locality_skewed_proof(
+            evidence_path=DEMO_PROOF_EVIDENCE_PATH,
+            out_dir=out / "agent_locality_skewed_proof",
+        )
+        _write_demo_policy_pack(out=out, replay=replay, autotune=autotune, proof=proof)
+    except Exception as exc:
+        console.print(f"[red]Demo failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Locality No-GPU Demo")
+    table.add_column("Step")
+    table.add_column("Result", no_wrap=True)
+    table.add_row("Replay", str(out / "policy_replay_lab" / "policy_replay_report.md"))
+    table.add_row("Autotune", str(out / "policy_autotune" / "policy_autotune_report.md"))
+    table.add_row(
+        "Proof",
+        str(out / "agent_locality_skewed_proof" / "agent_locality_skewed_proof.md"),
+    )
+    table.add_row("Policy pack", str(out / "policy.yaml"))
+    console.print(table)
+
+    winner = autotune.winner
+    winner_label = (
+        winner.policy_name
+        if winner.policy_name != "phase-locality-lease"
+        else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
+    )
+    console.print(f"Recommended policy: {winner_label}")
+    console.print(str(proof.recommendation["why"]), soft_wrap=True)
+    console.print(f"Open the report: {out / 'report.md'}")
+
+
+def _write_demo_policy_pack(
+    *,
+    out: Path,
+    replay: Any,
+    autotune: Any,
+    proof: Any,
+) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    winner = autotune.winner
+    lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
+    min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
+    generated_at = datetime.now(UTC).isoformat()
+    profile = {
+        "schema": "locality-agent-performance-profile-v1",
+        "generated_at": generated_at,
+        "source": {
+            "trace": str(DEMO_TRACE_PATH),
+            "proof_evidence": str(DEMO_PROOF_EVIDENCE_PATH),
+        },
+        "workload": {
+            "kind": "bundled-demo",
+            "request_count": replay.request_count,
+            "routed_request_count": replay.routed_request_count,
+            "session_count": max(
+                result.session_count for result in replay.policies.values()
+            ),
+            "live_validation_shape": proof.workload_shape,
+            "live_validation_model": proof.model,
+        },
+        "signals": {
+            "recommended_policy": winner.policy_name,
+            "lease_ms": lease_ms,
+            "min_prefix_tokens": min_prefix_tokens,
+            "worker_count": len(replay.worker_ids),
+        },
+    }
+    policy_pack = {
+        "schema": "locality-runtime-policy-pack-v1",
+        "generated_at": generated_at,
+        "mode": "report-only",
+        "routing": {
+            "policy": winner.policy_name,
+            "lease_ms": lease_ms,
+            "min_prefix_tokens": min_prefix_tokens,
+        },
+        "safe_optimizations": {
+            "deterministic_response_dedup": "report-only",
+            "canonicalize_prompt_layout": "report-only",
+            "context_compaction": "report-only",
+        },
+        "evidence": {
+            "profile": "profile.json",
+            "replay_results": "replay_results.csv",
+            "report": "report.md",
+            "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
+            "policy_autotune_report": "policy_autotune/policy_autotune_report.md",
+            "agent_locality_proof": (
+                "agent_locality_skewed_proof/agent_locality_skewed_proof.md"
+            ),
+        },
+    }
+    (out / "profile.json").write_text(
+        json.dumps(profile, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (out / "policy.yaml").write_text(
+        yaml.safe_dump(policy_pack, sort_keys=False),
+        encoding="utf-8",
+    )
+    _write_demo_replay_csv(out / "replay_results.csv", replay)
+    (out / "report.md").write_text(
+        _render_demo_report(
+            replay=replay,
+            autotune=autotune,
+            proof=proof,
+            lease_ms=lease_ms,
+            min_prefix_tokens=min_prefix_tokens,
+        ),
+        encoding="utf-8",
+    )
+
+
+def _write_demo_replay_csv(path: Path, replay: Any) -> None:
+    rows = [
+        "policy,worker_counts,session_worker_switch_count,worker_imbalance,"
+        "estimated_locality_cache_value_tokens,estimated_missed_locality_cache_value_tokens"
+    ]
+    for policy, result in replay.policies.items():
+        worker_counts = "|".join(
+            f"{worker}:{count}" for worker, count in sorted(result.worker_counts.items())
+        )
+        rows.append(
+            ",".join(
+                (
+                    policy,
+                    worker_counts,
+                    str(result.session_worker_switch_count),
+                    str(result.worker_distribution_imbalance),
+                    str(result.estimated_locality_cache_value_tokens),
+                    str(result.estimated_missed_locality_cache_value_tokens),
+                )
+            )
+        )
+    path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def _render_demo_report(
+    *,
+    replay: Any,
+    autotune: Any,
+    proof: Any,
+    lease_ms: int,
+    min_prefix_tokens: int,
+) -> str:
+    lines = [
+        "# Locality Demo Report",
+        "",
+        "This no-GPU demo runs the bundled sanitized trace through Locality's offline "
+        "routing lab, autotunes a phase-locality lease, and packages the checked-in "
+        "skewed Modal/vLLM evidence into a report-only runtime policy pack.",
+        "",
+        "## Recommended Policy",
+        "",
+        "```yaml",
+        "routing:",
+        "  policy: phase-locality-lease",
+        f"  lease_ms: {lease_ms}",
+        f"  min_prefix_tokens: {min_prefix_tokens}",
+        "```",
+        "",
+        "The policy pack is report-only. It is meant to explain what Locality would "
+        "try first against a self-hosted OpenAI-compatible backend.",
+        "",
+        "## Offline Replay",
+        "",
+        "| Policy | Worker Counts | Switches | Imbalance | Locality Tokens | Missed Tokens |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for policy, result in replay.policies.items():
+        worker_counts = " / ".join(
+            str(count) for _, count in sorted(result.worker_counts.items())
+        )
+        lines.append(
+            "| "
+            f"`{policy}` | {worker_counts} | {result.session_worker_switch_count} | "
+            f"{result.worker_distribution_imbalance} | "
+            f"{result.estimated_locality_cache_value_tokens} | "
+            f"{result.estimated_missed_locality_cache_value_tokens} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Autotune",
+            "",
+            f"Recommended candidate: `{autotune.winner.policy_name}` with "
+            f"`lease_ms={lease_ms}` and `min_prefix_tokens={min_prefix_tokens}`.",
+            "",
+            str(autotune.recommendation["reason"]),
+            "",
+            "## Checked-In Live Proof",
+            "",
+            "| Policy | Worker Split | Switches | p95 Latency | Duration |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    for observation in proof.observations:
+        split = " / ".join(
+            str(count) for _, count in sorted(observation.upstream_counts.items())
+        )
+        lines.append(
+            "| "
+            f"`{observation.policy}` | {split} | "
+            f"{observation.session_worker_switch_count} | "
+            f"{observation.latency_p95_ms:.3f} ms | "
+            f"{observation.duration_sec:.3f} s |"
+        )
+    lines.extend(
+        [
+            "",
+            "## Caveat",
+            "",
+            proof.caveat,
+            "",
+            "This demo is an OSS starting point, not a production routing claim. "
+            "Use real sanitized traces and a live validation packet before changing "
+            "a production system.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
 @app.command("doctor")
 def doctor() -> None:
     """Check the local environment without requiring GPU hardware."""
@@ -413,7 +665,7 @@ def doctor() -> None:
     sqlite_ok, sqlite_status = _sqlite_write_test()
     nvidia_smi_detected = shutil.which("nvidia-smi") is not None
 
-    table = Table(title="TCS Doctor")
+    table = Table(title="Locality Doctor")
     table.add_column("Check")
     table.add_column("Result")
     table.add_row("Python version", sys.version.split()[0])
