@@ -137,8 +137,8 @@ They should not store:
 Safe to claim:
 
 - Locality is an early local-first routing lab for agentic LLM inference.
-- It can compare round-robin, static session affinity, and bounded locality
-  leases on sanitized traces.
+- It can compare round-robin, static session affinity, prefix-aware load
+  fallback, and bounded locality leases on sanitized traces.
 - It can autotune a phase-locality lease from safe counters and validate that
   recommendation against local or Modal vLLM evidence.
 - It can produce an evidence packet that explains locality, balance, latency,

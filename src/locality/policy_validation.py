@@ -401,13 +401,20 @@ def _policy_complexity_rank(observation: PolicyValidationObservation) -> int:
         return 0
     if observation.policy == "session-affinity":
         return 1
-    return 2
+    if observation.policy == "prefix-aware-load-fallback":
+        return 2
+    return 3
 
 
 def _coerce_policy(value: Any) -> ReplayPolicy:
     if isinstance(value, str):
         normalized = value.strip().lower().replace("_", "-")
-        if normalized in {"round-robin", "session-affinity", "agent-locality-lease"}:
+        if normalized in {
+            "round-robin",
+            "session-affinity",
+            "prefix-aware-load-fallback",
+            "agent-locality-lease",
+        }:
             return cast(ReplayPolicy, normalized)
         if normalized == "affinity":
             return "session-affinity"

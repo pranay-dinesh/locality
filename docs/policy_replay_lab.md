@@ -9,6 +9,7 @@ It compares:
 
 - `round-robin`
 - `session-affinity`
+- `prefix-aware-load-fallback`
 - `agent-locality-lease`
 
 The lab does not need vLLM, SGLang, Ollama, Kubernetes, cloud credentials, raw
@@ -43,6 +44,7 @@ Key expected metrics:
 |---|---:|---:|---:|---:|
 | `round-robin` | 3 | 0 | 0 | 3600 |
 | `session-affinity` | 0 | 6 | 0 | 7200 |
+| `prefix-aware-load-fallback` | 2 | 0 | 0 | 3600 |
 | `agent-locality-lease` | 1 | 0 | 4 | 7200 |
 
 ## Input contract
@@ -78,7 +80,9 @@ The command writes:
 
 The recommendation is deterministic: maximize estimated worker-local prefix
 reuse, then minimize worker distribution imbalance, then minimize session worker
-switches.
+switches, then prefer simpler baselines on exact ties. That last step is
+intentional: Locality should recommend the lease only when the trace shows a
+measurable reason to pay for lease behavior.
 
 ## Policy sweep
 
@@ -101,6 +105,14 @@ affinity.
 The point is not to invent a complex scheduler. The point is to find the
 smallest safe lease window that keeps useful locality without turning into
 static stickiness:
+
+The sweep report also includes the non-lease baselines:
+
+| Policy | Switches | Worker counts | Imbalance | Locality/cache tokens |
+|---|---:|---|---:|---:|
+| `round-robin` | 3 | worker-a=4, worker-b=4 | 0 | 3600 |
+| `session-affinity` | 0 | worker-a=7, worker-b=1 | 6 | 7200 |
+| `prefix-aware-load-fallback` | 2 | worker-a=4, worker-b=4 | 0 | 3600 |
 
 | Lease ms | Switches | Worker counts | Imbalance | Lease reuse | Locality/cache tokens |
 |---:|---:|---|---:|---:|---:|
@@ -127,7 +139,7 @@ Expected headline:
 
 ```text
 Evaluated 4 sanitized agent workload scenarios: agent-locality-lease won 1,
-round-robin won 2, and session-affinity won 1.
+round-robin won 2, prefix-aware-load-fallback won 0, and session-affinity won 1.
 ```
 
 The bundled scenarios are intentionally different:

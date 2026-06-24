@@ -8,14 +8,21 @@ from typing import Any, Iterable, Literal
 
 from locality.agent_gateway import DEFAULT_AGENT_LOCALITY_LEASE_MS
 
-ReplayPolicy = Literal["round-robin", "session-affinity", "agent-locality-lease"]
+ReplayPolicy = Literal[
+    "round-robin",
+    "session-affinity",
+    "prefix-aware-load-fallback",
+    "agent-locality-lease",
+]
 
 REPLAY_POLICIES: tuple[ReplayPolicy, ...] = (
     "round-robin",
     "session-affinity",
+    "prefix-aware-load-fallback",
     "agent-locality-lease",
 )
 DEFAULT_POLICY_SWEEP_LEASE_MS: tuple[int, ...] = (0, 50, 100, 250, 400, 500, 1000, 2000)
+DEFAULT_PREFIX_AWARE_LOAD_FALLBACK_MAX_IMBALANCE = 1
 
 
 @dataclass(frozen=True)
@@ -214,7 +221,11 @@ def run_policy_sweep(
         raise ValueError("agent trace does not contain any LLM rows to sweep")
 
     worker_ids, warnings, inferred_worker_count = infer_replay_workers(requests, workers)
-    baseline_policies: tuple[ReplayPolicy, ...] = ("round-robin", "session-affinity")
+    baseline_policies: tuple[ReplayPolicy, ...] = (
+        "round-robin",
+        "session-affinity",
+        "prefix-aware-load-fallback",
+    )
     baselines = {
         policy: simulate_policy(policy=policy, requests=requests, worker_ids=worker_ids)
         for policy in baseline_policies
@@ -428,6 +439,16 @@ def simulate_policy(
                 round_robin_index += 1
                 session_workers[request.session_key] = worker_id
             no_lease_count += 1
+        elif policy == "prefix-aware-load-fallback":
+            worker_id = _select_prefix_aware_load_fallback_worker(
+                request=request,
+                worker_ids=worker_ids,
+                worker_counts=worker_counts,
+                worker_seen_keys=worker_seen_keys,
+                round_robin_index=round_robin_index,
+            )
+            round_robin_index += 1
+            no_lease_count += 1
         else:
             worker_id, lease_active, lease_was_new, lease_was_reused, lease_expired = (
                 _select_lease_worker(
@@ -517,15 +538,17 @@ def recommend_policy(
     )
     if max_locality_value > 0:
         tie_order: dict[ReplayPolicy, int] = {
-            "agent-locality-lease": 0,
+            "round-robin": 0,
             "session-affinity": 1,
-            "round-robin": 2,
+            "prefix-aware-load-fallback": 2,
+            "agent-locality-lease": 3,
         }
     else:
         tie_order = {
             "round-robin": 0,
-            "agent-locality-lease": 1,
-            "session-affinity": 2,
+            "prefix-aware-load-fallback": 1,
+            "agent-locality-lease": 2,
+            "session-affinity": 3,
         }
 
     preferred = min(
@@ -593,6 +616,7 @@ def recommend_policy(
             "maximize estimated worker-local prefix-cache token value",
             "then minimize worker distribution imbalance",
             "then minimize session worker switches",
+            "then prefer simpler baselines on exact ties",
         ],
         "runner_up_policy": runner_up.policy,
         "headline": _recommendation_headline(
@@ -628,8 +652,16 @@ def recommend_policy_sweep(
 ) -> dict[str, Any]:
     if not candidates:
         raise ValueError("policy sweep requires at least one lease candidate")
-    if set(baselines) != {"round-robin", "session-affinity"}:
-        raise ValueError("policy sweep requires round-robin and session-affinity baselines")
+    required_baselines = {
+        "round-robin",
+        "session-affinity",
+        "prefix-aware-load-fallback",
+    }
+    if set(baselines) != required_baselines:
+        raise ValueError(
+            "policy sweep requires round-robin, session-affinity, and "
+            "prefix-aware-load-fallback baselines"
+        )
 
     winner = min(candidates, key=_policy_sweep_candidate_rank)
     runner_up = min(
@@ -712,12 +744,14 @@ def recommend_policy_discovery_suite(
 
     lease_wins = winner_counts.get("agent-locality-lease", 0)
     round_robin_wins = winner_counts.get("round-robin", 0)
+    prefix_aware_wins = winner_counts.get("prefix-aware-load-fallback", 0)
     affinity_wins = winner_counts.get("session-affinity", 0)
     return {
         "headline": (
             f"Evaluated {len(scenarios)} sanitized agent workload scenarios: "
             f"agent-locality-lease won {lease_wins}, round-robin won "
-            f"{round_robin_wins}, and session-affinity won {affinity_wins}."
+            f"{round_robin_wins}, prefix-aware-load-fallback won "
+            f"{prefix_aware_wins}, and session-affinity won {affinity_wins}."
         ),
         "winner_counts": winner_counts,
         "scenario_winners": {
@@ -729,7 +763,7 @@ def recommend_policy_discovery_suite(
             "otherwise maximize estimated worker-local prefix-cache token value",
             "then minimize worker distribution imbalance",
             "then minimize session worker switches",
-            "then avoid lease complexity on exact ties with static affinity",
+            "then prefer simpler baselines on exact ties",
         ],
     }
 
@@ -976,6 +1010,7 @@ def render_policy_replay_markdown(report: PolicyReplayReport) -> str:
 def render_policy_sweep_markdown(report: PolicySweepReport) -> str:
     round_robin = report.baselines["round-robin"]
     session_affinity = report.baselines["session-affinity"]
+    prefix_aware = report.baselines["prefix-aware-load-fallback"]
     lines = [
         "# Locality Policy Sweep",
         "",
@@ -1001,6 +1036,7 @@ def render_policy_sweep_markdown(report: PolicySweepReport) -> str:
         "|---|---:|---|---:|---:|",
         _policy_sweep_policy_row(round_robin),
         _policy_sweep_policy_row(session_affinity),
+        _policy_sweep_policy_row(prefix_aware),
         "",
         "## Lease Candidates",
         "",
@@ -1143,6 +1179,8 @@ def _snapshot_row(
         preferred_key = "round-robin"
     elif preferred_policy == "session-affinity":
         preferred_key = "session-affinity"
+    elif preferred_policy == "prefix-aware-load-fallback":
+        preferred_key = "prefix-aware-load-fallback"
     preferred = policies[preferred_key]
     round_robin = policies["round-robin"]
     session_affinity = policies["session-affinity"]
@@ -1281,6 +1319,15 @@ def _run_policy_discovery_scenario(
                 worker_ids=worker_ids,
             ),
         ),
+        PolicyDiscoveryChoice(
+            policy="prefix-aware-load-fallback",
+            lease_ms=None,
+            result=simulate_policy(
+                policy="prefix-aware-load-fallback",
+                requests=requests,
+                worker_ids=worker_ids,
+            ),
+        ),
     )
     lease_choices = tuple(
         PolicyDiscoveryChoice(
@@ -1335,8 +1382,9 @@ def _policy_discovery_choice_rank(
     if max_locality_value <= 0:
         no_locality_tie_order = {
             "round-robin": 0,
-            "agent-locality-lease": 1,
-            "session-affinity": 2,
+            "prefix-aware-load-fallback": 1,
+            "agent-locality-lease": 2,
+            "session-affinity": 3,
         }
         return (
             result.worker_distribution_imbalance,
@@ -1347,9 +1395,10 @@ def _policy_discovery_choice_rank(
         )
 
     locality_tie_order = {
-        "session-affinity": 0,
-        "agent-locality-lease": 1,
-        "round-robin": 2,
+        "round-robin": 0,
+        "session-affinity": 1,
+        "prefix-aware-load-fallback": 2,
+        "agent-locality-lease": 3,
     }
     return (
         -result.estimated_locality_cache_value_tokens,
@@ -1375,6 +1424,20 @@ def _policy_discovery_explanation(
         return "Round-robin has the best balance after locality and switch tradeoffs."
     if winner.policy == "session-affinity":
         return "Static affinity preserves locality and the lease sweep found no balance gain."
+    if winner.policy == "prefix-aware-load-fallback":
+        locality_delta = (
+            winner.result.estimated_locality_cache_value_tokens
+            - round_robin.result.estimated_locality_cache_value_tokens
+        )
+        imbalance_delta = (
+            winner.result.worker_distribution_imbalance
+            - session_affinity.result.worker_distribution_imbalance
+        )
+        return (
+            "Prefix-aware load fallback keeps "
+            f"{locality_delta:+d} locality tokens versus round-robin and changes "
+            f"imbalance by {imbalance_delta:+d} versus static affinity."
+        )
 
     locality_delta = (
         winner.result.estimated_locality_cache_value_tokens
@@ -1752,6 +1815,73 @@ def _select_lease_worker(
 
     leases.pop(request.session_key, None)
     return worker_id, False, False, False, lease_expired
+
+
+def _select_prefix_aware_load_fallback_worker(
+    *,
+    request: ReplayRequest,
+    worker_ids: tuple[str, ...],
+    worker_counts: dict[str, int],
+    worker_seen_keys: dict[str, set[str]],
+    round_robin_index: int,
+) -> str:
+    rotated_workers = _rotated_workers(worker_ids, round_robin_index)
+    if request.locality_key is not None:
+        hot_workers = tuple(
+            worker_id
+            for worker_id in rotated_workers
+            if request.locality_key in worker_seen_keys.get(worker_id, set())
+        )
+        if hot_workers:
+            hot_worker = min(
+                hot_workers,
+                key=lambda worker_id: worker_counts.get(worker_id, 0),
+            )
+            if (
+                _projected_worker_imbalance(
+                    worker_id=hot_worker,
+                    worker_ids=worker_ids,
+                    worker_counts=worker_counts,
+                )
+                <= DEFAULT_PREFIX_AWARE_LOAD_FALLBACK_MAX_IMBALANCE
+            ):
+                return hot_worker
+
+    return _least_loaded_worker(
+        worker_ids=worker_ids,
+        worker_counts=worker_counts,
+        round_robin_index=round_robin_index,
+    )
+
+
+def _least_loaded_worker(
+    *,
+    worker_ids: tuple[str, ...],
+    worker_counts: dict[str, int],
+    round_robin_index: int,
+) -> str:
+    return min(
+        _rotated_workers(worker_ids, round_robin_index),
+        key=lambda worker_id: worker_counts.get(worker_id, 0),
+    )
+
+
+def _rotated_workers(worker_ids: tuple[str, ...], round_robin_index: int) -> tuple[str, ...]:
+    if not worker_ids:
+        return ()
+    offset = round_robin_index % len(worker_ids)
+    return worker_ids[offset:] + worker_ids[:offset]
+
+
+def _projected_worker_imbalance(
+    *,
+    worker_id: str,
+    worker_ids: tuple[str, ...],
+    worker_counts: dict[str, int],
+) -> int:
+    projected = {candidate: worker_counts.get(candidate, 0) for candidate in worker_ids}
+    projected[worker_id] = projected.get(worker_id, 0) + 1
+    return _worker_distribution_imbalance(projected)
 
 
 def _is_llm_trace_row(row: dict[str, Any]) -> bool:

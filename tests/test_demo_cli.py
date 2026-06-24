@@ -27,6 +27,7 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert policy["schema"] == "locality-runtime-policy-pack-v1"
     assert policy["mode"] == "report-only"
     assert policy["routing"]["policy"] == "phase-locality-lease"
+    assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Demo Report" in report
     assert "Checked-In Live Proof" in report
