@@ -33,6 +33,7 @@ REQUIRED_PACKET_OUTPUTS = (
 
 REQUIRED_DRAFT_PHRASES = (
     "locality leases",
+    "prefix-aware load fallback",
     "not an autopilot",
     "not a new inference engine",
 )
