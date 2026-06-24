@@ -155,6 +155,8 @@ The current suite passes without an NVIDIA GPU.
 ## GPU And Serving Primer
 
 This section is for ML/software engineers who are new to GPU serving.
+For a deeper glossary of routing, cache, and latency terms, see
+[Locality Concepts](docs/concepts.md).
 
 ### GPU
 
@@ -1042,6 +1044,7 @@ Later, only if the evidence loop earns trust:
 
 ## Related Docs
 
+- [Locality Concepts](docs/concepts.md)
 - [Design-Partner Quickstart](docs/design_partner_quickstart.md)
 - [Architecture](docs/architecture.md)
 - [Runtime Policies](docs/policies.md)
