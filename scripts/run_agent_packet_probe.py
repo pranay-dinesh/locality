@@ -741,8 +741,11 @@ def powershell_quote(value: Path | str) -> str:
 def validation_command(out_dir: Path) -> str:
     packet_name = out_dir.name
     report_dir = Path("reports") / f"{packet_name}_import"
+    locality_executable = (
+        r".venv\Scripts\locality.exe" if os.name == "nt" else ".venv/bin/locality"
+    )
     return (
-        ".venv\\Scripts\\locality.exe advisor import-check "
+        f"{locality_executable} advisor import-check "
         f"--source {powershell_quote(out_dir)} "
         "--strict-readiness "
         f"--out {powershell_quote(report_dir)}"

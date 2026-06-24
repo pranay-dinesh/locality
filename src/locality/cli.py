@@ -3571,7 +3571,8 @@ def experiment_stable44_chunked_matrix_cmd(
         raise typer.Exit(code=completed.returncode)
     console.print(
         f"Stable44 chunked matrix {'dry run' if dry_run else 'run'} complete: "
-        f"{report_root / f'{tag}_comparison'}"
+        f"{report_root / f'{tag}_comparison'}",
+        soft_wrap=True,
     )
 
 

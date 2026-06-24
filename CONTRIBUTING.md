@@ -21,6 +21,10 @@ Optional extras:
 
 ## Before Opening A Pull Request
 
+Work on a topic branch or fork. `main` is protected: changes should land
+through pull requests after CI has had a chance to run. Keep branches narrow
+enough that they could plausibly be reviewed and merged as one unit.
+
 Run:
 
 ```powershell

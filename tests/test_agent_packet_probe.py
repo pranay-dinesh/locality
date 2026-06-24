@@ -308,11 +308,16 @@ def test_build_static_context_rejects_negative_repetitions() -> None:
 
 
 def test_validation_command_matches_import_check_contract() -> None:
-    command = probe.validation_command(Path("runs") / "agent_packet_probe_20260619T000000Z")
+    out_dir = Path("runs") / "agent_packet_probe_20260619T000000Z"
+    report_dir = Path("reports") / "agent_packet_probe_20260619T000000Z_import"
+    command = probe.validation_command(out_dir)
+    locality_executable = (
+        r".venv\Scripts\locality.exe" if probe.os.name == "nt" else ".venv/bin/locality"
+    )
 
     assert command == (
-        ".venv\\Scripts\\locality.exe advisor import-check "
-        "--source runs\\agent_packet_probe_20260619T000000Z "
+        f"{locality_executable} advisor import-check "
+        f"--source {probe.powershell_quote(out_dir)} "
         "--strict-readiness "
-        "--out reports\\agent_packet_probe_20260619T000000Z_import"
+        f"--out {probe.powershell_quote(report_dir)}"
     )
