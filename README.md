@@ -512,40 +512,39 @@ runs/locality_gateway_<timestamp>/agent_trace.jsonl
 runs/locality_gateway_<timestamp>/request_dump.jsonl
 ```
 
-### Workflow 3: Validate A Design-Partner Import Packet
+### Workflow 3: Build A Partner Policy Pack
 
-Use this when an external team gives you sanitized files.
+Use this when an external team gives you a sanitized agent trace. The trace can
+come from Locality Gateway, `locality-packet-probe`, OpenInference-style spans,
+or another exporter that preserves routing and token metadata without raw text.
 
 Expected shape:
 
 ```text
 partner_source/
   agent_trace.jsonl
-  serving_requests.jsonl
-  cache_events.jsonl
-  vllm_benchmark.json or sglang_benchmark.json
-  dcgm_telemetry.csv or dcgm_metrics.prom
+  request_dump.jsonl        optional engine request dump
+  nvidia_smi.csv            optional local GPU telemetry
 ```
 
 Run:
 
 ```powershell
-.venv\Scripts\locality.exe advisor import-check --source partner_source --strict-readiness --out reports/partner_import
-```
-
-Windows wrapper:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\validate_design_partner_import.ps1 -Source partner_source -StrictReadiness
+.venv\Scripts\locality.exe trace-check --trace partner_source --out reports\partner_trace_check
+.venv\Scripts\locality.exe policy-pack --trace partner_source --out reports\partner_policy_pack
+.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\partner_policy_pack --out reports\partner_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack.zip --out reports\partner_policy_pack_zip_check
 ```
 
 Primary outputs:
 
 ```text
-reports/partner_import/evidence_bundle.md
-reports/partner_import/evidence_bundle.json
-reports/partner_import/advisor_report/advisor_summary.md
-reports/partner_import/advisor_report/suitability_matrix.csv
+reports/partner_trace_check/agent_trace_check.md
+reports/partner_policy_pack/report.md
+reports/partner_policy_pack/policy.yaml
+reports/partner_policy_pack/manifest.json
+reports/partner_policy_pack_zip_check/policy_pack_check.md
 ```
 
 ### Workflow 4: Create A Local Packet From A Model Server
@@ -572,8 +571,11 @@ Longer agent-shaped run:
 .venv\Scripts\locality-packet-probe.exe --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
-The script prints the exact trace-check, policy-pack, archive, archive-check,
-and advisor import commands for the packet it writes.
+The script prints the exact trace-check, policy-pack, archive, and archive-check
+commands for the packet it writes. If the packet only observed one logical
+worker, it also explains why the policy pack should warn and recommend
+`no-routing-change` while still validating capture, sanitization, latency, and
+telemetry.
 
 It also writes an `agent_trace.jsonl` file. Feed the run directory back through
 the trace and policy-pack checks:

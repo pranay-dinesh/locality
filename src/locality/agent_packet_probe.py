@@ -13,7 +13,7 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 
 DEFAULT_VLLM_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"
@@ -790,21 +790,6 @@ def policy_pack_archive_check_command(out_dir: Path) -> str:
     )
 
 
-def advisor_import_command(out_dir: Path) -> str:
-    packet_name = out_dir.name
-    report_dir = Path("reports") / f"{packet_name}_import"
-    return (
-        f"{locality_executable()} advisor import-check "
-        f"--source {powershell_quote(out_dir)} "
-        "--strict-readiness "
-        f"--out {powershell_quote(report_dir)}"
-    )
-
-
-def validation_command(out_dir: Path) -> str:
-    return advisor_import_command(out_dir)
-
-
 def next_step_commands(out_dir: Path) -> tuple[tuple[str, str], ...]:
     return (
         ("Trace preflight", trace_check_command(out_dir)),
@@ -812,7 +797,26 @@ def next_step_commands(out_dir: Path) -> tuple[tuple[str, str], ...]:
         ("Policy pack check", policy_pack_check_command(out_dir)),
         ("Policy pack archive", policy_pack_archive_command(out_dir)),
         ("Policy pack archive check", policy_pack_archive_check_command(out_dir)),
-        ("Advisor import check", advisor_import_command(out_dir)),
+    )
+
+
+def routing_signal_note(request_rows: Iterable[dict[str, Any]]) -> str | None:
+    worker_ids = sorted(
+        {
+            str(worker_id).strip()
+            for row in request_rows
+            if (worker_id := row.get("worker_id") or row.get("instance_id"))
+        }
+    )
+    if len(worker_ids) > 1:
+        return None
+    observed = worker_ids[0] if worker_ids else "none"
+    return (
+        "Routing note: this packet observed one logical worker "
+        f"({observed}). trace-check and policy-pack may warn about routing "
+        "strength and recommend no-routing-change; that still validates "
+        "capture, sanitization, latency, and telemetry. Use two endpoints or "
+        "the policy comparison probes for routing evidence."
     )
 
 
@@ -1127,6 +1131,9 @@ def run_probe(args: argparse.Namespace) -> Path:
     if args.capture_nvidia_smi:
         if (out_dir / "nvidia_smi.csv").exists():
             print(f"Wrote {out_dir / 'nvidia_smi.csv'}")
+    if note := routing_signal_note(request_rows):
+        print()
+        print(note)
     print()
     print("Validate and package this packet with:")
     for label, command in next_step_commands(out_dir):

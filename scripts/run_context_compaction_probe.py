@@ -22,11 +22,11 @@ from run_agent_packet_probe import (
     build_engine_request_row,
     build_tool_wait_row,
     prompt_token_estimate,
+    next_step_commands,
     run_timestamp,
     stable_hash,
     stream_chat_completion,
     utc_now_iso,
-    validation_command,
     write_engine_dump,
     write_jsonl,
 )
@@ -547,8 +547,10 @@ def run_probe(args: argparse.Namespace) -> Path:
         "Skipped cache_events.jsonl: this probe records observed prompt-shape "
         "metadata, not engine KV-cache events."
     )
-    print("Validate with:")
-    print(validation_command(out_dir))
+    print("Validate and package this packet with:")
+    for label, command in next_step_commands(out_dir):
+        print(f"{label}:")
+        print(command)
     return out_dir
 
 

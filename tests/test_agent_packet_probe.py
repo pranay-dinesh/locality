@@ -300,23 +300,7 @@ def test_build_static_context_rejects_negative_repetitions() -> None:
         raise AssertionError("expected negative repetitions to fail")
 
 
-def test_validation_command_matches_import_check_contract() -> None:
-    out_dir = Path("runs") / "agent_packet_probe_20260619T000000Z"
-    report_dir = Path("reports") / "agent_packet_probe_20260619T000000Z_import"
-    command = probe.validation_command(out_dir)
-    locality_executable = (
-        r".venv\Scripts\locality.exe" if probe.os.name == "nt" else ".venv/bin/locality"
-    )
-
-    assert command == (
-        f"{locality_executable} advisor import-check "
-        f"--source {probe.powershell_quote(out_dir)} "
-        "--strict-readiness "
-        f"--out {probe.powershell_quote(report_dir)}"
-    )
-
-
-def test_next_step_commands_include_trace_policy_pack_and_advisor_checks() -> None:
+def test_next_step_commands_include_public_trace_policy_pack_checks() -> None:
     out_dir = Path("runs") / "agent_packet_probe_20260619T000000Z"
     commands = probe.next_step_commands(out_dir)
     labels = [label for label, _ in commands]
@@ -328,13 +312,26 @@ def test_next_step_commands_include_trace_policy_pack_and_advisor_checks() -> No
         "Policy pack check",
         "Policy pack archive",
         "Policy pack archive check",
-        "Advisor import check",
     ]
     assert " trace-check " in command_text
     assert " policy-pack " in command_text
     assert " policy-pack-check " in command_text
     assert " policy-pack-archive " in command_text
-    assert " advisor import-check " in command_text
     assert "agent_packet_probe_20260619T000000Z_policy_pack" in command_text
     assert "agent_packet_probe_20260619T000000Z_policy_pack.zip" in command_text
     assert "agent_packet_probe_20260619T000000Z_policy_pack_zip_check" in command_text
+
+
+def test_routing_signal_note_explains_single_worker_packets() -> None:
+    note = probe.routing_signal_note([{"instance_id": "local-openai-compatible-server"}])
+
+    assert note is not None
+    assert "one logical worker" in note
+    assert "no-routing-change" in note
+    assert "still validates capture" in note
+
+
+def test_routing_signal_note_silent_for_multi_worker_packets() -> None:
+    assert probe.routing_signal_note(
+        [{"worker_id": "worker-a"}, {"worker_id": "worker-b"}]
+    ) is None

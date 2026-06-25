@@ -234,7 +234,6 @@ handoff commands:
 .venv\Scripts\locality.exe policy-pack-check --pack reports\agent_packet_probe_<timestamp>_policy_pack
 .venv\Scripts\locality.exe policy-pack-archive --pack reports\agent_packet_probe_<timestamp>_policy_pack --out reports\agent_packet_probe_<timestamp>_policy_pack.zip
 .venv\Scripts\locality.exe policy-pack-check --pack reports\agent_packet_probe_<timestamp>_policy_pack.zip --out reports\agent_packet_probe_<timestamp>_policy_pack_zip_check
-.venv\Scripts\locality.exe advisor import-check --source runs\agent_packet_probe_<timestamp> --strict-readiness --out reports\agent_packet_probe_<timestamp>_import
 ```
 
 Run those commands from the repo root. Start with:
@@ -243,10 +242,13 @@ Run those commands from the repo root. Start with:
 reports/agent_packet_probe_<timestamp>_trace_check/agent_trace_check.md
 reports/agent_packet_probe_<timestamp>_policy_pack/report.md
 reports/agent_packet_probe_<timestamp>_policy_pack_zip_check/policy_pack_check.md
-reports/agent_packet_probe_<timestamp>_import/evidence_bundle.md
-reports/agent_packet_probe_<timestamp>_import/advisor_report/advisor_summary.md
-reports/agent_packet_probe_<timestamp>_import/advisor_report/suitability_matrix.csv
 ```
+
+Single-endpoint probes, especially Ollama smoke tests, should validate capture,
+sanitization, latency, and optional GPU telemetry. They usually should not
+produce a routing recommendation because Locality only observed one logical
+worker. In that case, `trace-check` and `policy-pack-check` warn about routing
+strength and the policy pack should say `routing.policy: no-routing-change`.
 
 Warnings about missing GPU telemetry are expected unless
 `--capture-nvidia-smi` produced timed samples that overlap the agent workflow.
