@@ -17,9 +17,11 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert result.exit_code == 0, result.output
     assert "Locality No-GPU Demo" in result.output
     assert "Recommended policy" in result.output
+    assert "Validation: pass" in result.output
 
     profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
+    check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     replay_csv = (out / "replay_results.csv").read_text(encoding="utf-8")
     report = (out / "report.md").read_text(encoding="utf-8")
 
@@ -32,6 +34,8 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Demo Report" in report
     assert "Checked-In Live Proof" in report
+    assert "This pack is offline evidence" in report
+    assert check["status"] == "pass"
 
 
 def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
