@@ -812,6 +812,7 @@ def _write_demo_policy_pack(
     _write_demo_replay_csv(out / "replay_results.csv", replay)
     (out / "report.md").write_text(
         _render_demo_report(
+            pack_dir=out,
             replay=replay,
             autotune=autotune,
             proof=proof,
@@ -940,6 +941,7 @@ def _write_trace_policy_pack(
     _write_demo_replay_csv(out / "replay_results.csv", replay)
     (out / "report.md").write_text(
         _render_trace_policy_pack_report(
+            pack_dir=out,
             trace_path=trace_path,
             replay=replay,
             autotune=autotune,
@@ -955,6 +957,7 @@ def _write_trace_policy_pack(
 
 def _render_trace_policy_pack_report(
     *,
+    pack_dir: Path,
     trace_path: Path,
     replay: Any,
     autotune: Any,
@@ -1020,6 +1023,8 @@ def _render_trace_policy_pack_report(
             "- `policy_replay_lab/`: full replay JSON and Markdown.",
             "- `policy_autotune/`: full autotune JSON and Markdown.",
             "",
+            *_policy_pack_verification_lines(pack_dir),
+            "",
             "## Caveat",
             "",
             "This pack is offline evidence. Validate it against a local or Modal "
@@ -1032,6 +1037,7 @@ def _render_trace_policy_pack_report(
 
 def _render_demo_report(
     *,
+    pack_dir: Path,
     replay: Any,
     autotune: Any,
     proof: Any,
@@ -1084,6 +1090,8 @@ def _render_demo_report(
             "",
             str(autotune.recommendation["reason"]),
             "",
+            *_policy_pack_verification_lines(pack_dir),
+            "",
             "## Checked-In Live Proof",
             "",
             "| Policy | Worker Split | Switches | p95 Latency | Duration |",
@@ -1115,6 +1123,31 @@ def _render_demo_report(
         ]
     )
     return "\n".join(lines)
+
+
+def _policy_pack_verification_lines(pack_dir: Path) -> list[str]:
+    archive_path = pack_dir.with_suffix(".zip")
+    return [
+        "## Verify And Share",
+        "",
+        "Validate the directory before relying on it:",
+        "",
+        "```powershell",
+        f".venv\\Scripts\\locality.exe policy-pack-check --pack {pack_dir}",
+        "```",
+        "",
+        "Create a one-file archive for review:",
+        "",
+        "```powershell",
+        f".venv\\Scripts\\locality.exe policy-pack-archive --pack {pack_dir} --out {archive_path}",
+        "```",
+        "",
+        "Verify the archive itself:",
+        "",
+        "```powershell",
+        f".venv\\Scripts\\locality.exe policy-pack-check --pack {archive_path}",
+        "```",
+    ]
 
 
 @app.command("doctor")

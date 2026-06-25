@@ -132,6 +132,8 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Demo Report" in report
+    assert "## Verify And Share" in report
+    assert "policy-pack-archive" in report
     assert "Checked-In Live Proof" in report
     assert "This pack is offline evidence" in report
     assert check["status"] == "pass"
@@ -190,6 +192,8 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Policy Pack Report" in report
+    assert "## Verify And Share" in report
+    assert "policy-pack-archive" in report
     assert "This pack is offline evidence" in report
     assert check["schema"] == "locality-policy-pack-check-v1"
     assert check["status"] == "pass"
