@@ -556,6 +556,11 @@ the trace and policy-pack checks:
 .venv\Scripts\locality.exe policy-pack-check --pack reports\local_probe_policy_pack
 ```
 
+A single Ollama or single vLLM endpoint can still validate trace capture,
+sanitization, latency, and GPU telemetry. Expect `trace-check` and
+`policy-pack-check` to warn about routing strength until the trace includes at
+least two workers or upstream labels.
+
 ### Workflow 5: Run Fresh Modal/vLLM Validation
 
 Use this when offline evidence is specific enough to justify cloud spend.

@@ -455,8 +455,9 @@ def demo_cmd(
         "Proof",
         str(out / "agent_locality_skewed_proof" / "agent_locality_skewed_proof.md"),
     )
+    table.add_row("Trace check", str(out / "agent_trace_check.md"))
     table.add_row("Policy pack", str(out / "policy.yaml"))
-    table.add_row("Check", str(validation.outputs["markdown"]))
+    table.add_row("Pack check", str(validation.outputs["markdown"]))
     console.print(table)
 
     winner = autotune.winner
@@ -538,18 +539,19 @@ def policy_pack_cmd(
         else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
     )
     table = Table(title="Locality Policy Pack")
-    table.add_column("Artifact")
-    table.add_column("Path", no_wrap=True)
+    table.add_column("Artifact", no_wrap=True)
+    table.add_column("Path", overflow="fold")
     table.add_row("Profile", str(out / "profile.json"))
+    table.add_row("Trace check", str(out / "agent_trace_check.md"))
     table.add_row("Policy", str(out / "policy.yaml"))
     table.add_row("Replay CSV", str(out / "replay_results.csv"))
     table.add_row("Report", str(out / "report.md"))
-    table.add_row("Check", str(validation.outputs["markdown"]))
+    table.add_row("Pack check", str(validation.outputs["markdown"]))
     console.print(table)
     console.print(f"Recommended policy: {winner_label}")
     console.print(f"Validation: {validation.status}")
     console.print(f"Open the report: {out / 'report.md'}")
-    if validation.status != "pass":
+    if validation.status == "fail":
         raise typer.Exit(code=2)
 
 
@@ -575,7 +577,7 @@ def policy_pack_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_policy_pack_validation(validation)
-    if validation.status != "pass":
+    if validation.status == "fail":
         raise typer.Exit(code=2)
 
 
@@ -585,7 +587,11 @@ def _print_policy_pack_validation(validation: PolicyPackValidationReport) -> Non
     table.add_column("Status", no_wrap=True)
     table.add_column("Evidence")
     for check in validation.checks:
-        style = "green" if check.status == "pass" else "red"
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
         table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
     console.print(table)
     console.print(f"Status: {validation.status}")
@@ -643,6 +649,7 @@ def _write_demo_policy_pack(
     proof: Any,
 ) -> None:
     out.mkdir(parents=True, exist_ok=True)
+    validate_agent_trace(trace_path=DEMO_TRACE_PATH, out_dir=out)
     winner = autotune.winner
     lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
     min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
@@ -687,6 +694,8 @@ def _write_demo_policy_pack(
         },
         "evidence": {
             "profile": "profile.json",
+            "trace_check_json": "agent_trace_check.json",
+            "trace_check_report": "agent_trace_check.md",
             "replay_results": "replay_results.csv",
             "report": "report.md",
             "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
@@ -749,6 +758,7 @@ def _write_trace_policy_pack(
     autotune: Any,
 ) -> None:
     out.mkdir(parents=True, exist_ok=True)
+    validate_agent_trace(trace_path=trace_path, out_dir=out)
     winner = autotune.winner
     lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
     min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
@@ -789,6 +799,8 @@ def _write_trace_policy_pack(
         },
         "evidence": {
             "profile": "profile.json",
+            "trace_check_json": "agent_trace_check.json",
+            "trace_check_report": "agent_trace_check.md",
             "replay_results": "replay_results.csv",
             "report": "report.md",
             "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
@@ -866,6 +878,7 @@ def _render_trace_policy_pack_report(
             "## What The Pack Contains",
             "",
             "- `profile.json`: sanitized workload profile and selected policy signals.",
+            "- `agent_trace_check.json` / `agent_trace_check.md`: source trace preflight.",
             "- `policy.yaml`: report-only runtime policy pack.",
             "- `replay_results.csv`: policy comparison table for quick inspection.",
             "- `policy_replay_lab/`: full replay JSON and Markdown.",

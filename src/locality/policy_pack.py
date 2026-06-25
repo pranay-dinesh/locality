@@ -18,6 +18,8 @@ POLICY_PACK_CHECK_SCHEMA = "locality-policy-pack-check-v1"
 ALLOWED_POLICY_NAMES = frozenset((*REPLAY_POLICIES, "phase-locality-lease"))
 REQUIRED_EVIDENCE_KEYS = (
     "profile",
+    "trace_check_json",
+    "trace_check_report",
     "replay_results",
     "report",
     "policy_replay_report",
@@ -41,7 +43,7 @@ FORBIDDEN_CLAIM_PATTERNS = (
     r"\bautomatically\s+changes?\s+power\s+caps?\b",
 )
 
-Status = Literal["pass", "fail"]
+Status = Literal["pass", "warn", "fail"]
 
 
 @dataclass(frozen=True)
@@ -83,11 +85,12 @@ def validate_policy_pack(
         _check_routing_policy(policy),
         _check_safe_optimizations(policy),
         _check_evidence_artifacts(pack_dir, policy),
+        _check_source_trace_check(pack_dir, policy),
         _check_replay_csv(pack_dir, policy),
         _check_report_claim_boundaries(pack_dir, policy),
         _check_profile_policy_consistency(profile, policy),
     ]
-    status: Status = "pass" if all(check.status == "pass" for check in checks) else "fail"
+    status = _rollup_status(checks)
     report = PolicyPackValidationReport(
         generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
         status=status,
@@ -315,6 +318,64 @@ def _check_evidence_artifacts(pack_dir: Path, policy: Any) -> PolicyPackCheck:
     )
 
 
+def _check_source_trace_check(pack_dir: Path, policy: Any) -> PolicyPackCheck:
+    if not isinstance(policy, dict):
+        return _check("source_trace_check", "fail", "policy unreadable", "Fix policy.yaml.")
+    evidence = _mapping(policy.get("evidence"))
+    trace_check_path = _resolve_pack_artifact(pack_dir, evidence.get("trace_check_json"))
+    if trace_check_path is None:
+        return _check(
+            "source_trace_check",
+            "fail",
+            "missing trace_check_json reference",
+            "Regenerate the pack with `locality policy-pack`.",
+        )
+    trace_check, error = _load_json(trace_check_path)
+    if error is not None:
+        return _check("source_trace_check", "fail", str(trace_check_path), error)
+    if not isinstance(trace_check, dict):
+        return _check(
+            "source_trace_check",
+            "fail",
+            str(trace_check_path),
+            "Trace check artifact must be a JSON object.",
+        )
+    status = str(trace_check.get("status"))
+    if status == "fail":
+        return _check(
+            "source_trace_check",
+            "fail",
+            str(trace_check_path),
+            "Fix the source trace before trusting or sharing this policy pack.",
+        )
+    if status == "warn":
+        warnings = [
+            str(check.get("name"))
+            for check in trace_check.get("checks", [])
+            if isinstance(check, dict) and check.get("status") == "warn"
+        ]
+        evidence_text = ", ".join(warnings) if warnings else str(trace_check_path)
+        return _check(
+            "source_trace_check",
+            "warn",
+            evidence_text,
+            "Treat the pack as report-only and gather stronger routing evidence before live changes.",
+        )
+    if status != "pass":
+        return _check(
+            "source_trace_check",
+            "fail",
+            f"status={status!r}",
+            "Regenerate the trace check artifact.",
+        )
+    return _check(
+        "source_trace_check",
+        "pass",
+        str(trace_check_path),
+        "Source trace preflight passed.",
+    )
+
+
 def _check_replay_csv(pack_dir: Path, policy: Any) -> PolicyPackCheck:
     if not isinstance(policy, dict):
         return _check("replay_csv_complete", "fail", "policy unreadable", "Fix policy.yaml.")
@@ -487,6 +548,14 @@ def _default_output_dir(*, pack_dir: Path, out_dir: Path | None) -> Path:
     if pack_dir.exists():
         return pack_dir
     return pack_dir.parent if pack_dir.parent != Path("") else Path(".")
+
+
+def _rollup_status(checks: list[PolicyPackCheck]) -> Status:
+    if any(check.status == "fail" for check in checks):
+        return "fail"
+    if any(check.status == "warn" for check in checks):
+        return "warn"
+    return "pass"
 
 
 def _resolve_pack_artifact(pack_dir: Path, raw: Any) -> Path | None:

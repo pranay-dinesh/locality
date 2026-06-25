@@ -20,12 +20,14 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert "Validation: pass" in result.output
 
     profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
+    trace_check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
     check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     replay_csv = (out / "replay_results.csv").read_text(encoding="utf-8")
     report = (out / "report.md").read_text(encoding="utf-8")
 
     assert profile["schema"] == "locality-agent-performance-profile-v1"
+    assert trace_check["status"] == "pass"
     assert profile["workload"]["request_count"] > 0
     assert policy["schema"] == "locality-runtime-policy-pack-v1"
     assert policy["mode"] == "report-only"
@@ -68,12 +70,14 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert "Recommended policy: phase-locality-lease@250ms/min_prefix=1600" in result.output
 
     profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
+    trace_check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
     check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     replay_csv = (out / "replay_results.csv").read_text(encoding="utf-8")
     report = (out / "report.md").read_text(encoding="utf-8")
 
     assert profile["schema"] == "locality-agent-performance-profile-v1"
+    assert trace_check["status"] == "pass"
     assert profile["workload"]["kind"] == "sanitized-trace"
     assert policy["schema"] == "locality-runtime-policy-pack-v1"
     assert policy["mode"] == "report-only"
@@ -82,12 +86,65 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
         "lease_ms": 250,
         "min_prefix_tokens": 1600,
     }
+    assert policy["evidence"]["trace_check_json"] == "agent_trace_check.json"
+    assert policy["evidence"]["trace_check_report"] == "agent_trace_check.md"
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Policy Pack Report" in report
     assert "This pack is offline evidence" in report
     assert check["schema"] == "locality-policy-pack-check-v1"
     assert check["status"] == "pass"
+
+
+def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
+    trace = tmp_path / "single_worker_trace.jsonl"
+    trace.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "workflow_id": "wf-single",
+                    "session_id": "sess-single",
+                    "span_kind": "llm",
+                    "request_id": f"req-{index}",
+                    "prompt_tokens": 200,
+                    "output_tokens": 20,
+                    "prefix_hash": "prefix-single",
+                    "cacheable_prefix_tokens_estimated": 150,
+                    "stored_prompt_text": False,
+                    "stored_completion_text": False,
+                    "stored_tool_output": False,
+                }
+            )
+            for index in range(3)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "policy-pack"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "0",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Validation: warn" in result.output
+    trace_check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
+    pack_check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
+    assert trace_check["status"] == "warn"
+    assert pack_check["status"] == "warn"
+    warned_names = {item["name"] for item in pack_check["checks"] if item["status"] == "warn"}
+    assert "source_trace_check" in warned_names
 
 
 def test_policy_pack_check_passes_generated_pack(tmp_path) -> None:
