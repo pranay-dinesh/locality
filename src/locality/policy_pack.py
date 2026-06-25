@@ -273,20 +273,20 @@ def _check_pack_directory(pack_dir: Path) -> PolicyPackCheck:
         return _check(
             "pack_directory_present",
             "fail",
-            str(pack_dir),
+            _standalone_path_label(pack_dir),
             "Generate a policy pack with `locality policy-pack`.",
         )
     if not pack_dir.is_dir():
         return _check(
             "pack_directory_present",
             "fail",
-            str(pack_dir),
+            _standalone_path_label(pack_dir),
             "Policy pack path must be a directory.",
         )
     return _check(
         "pack_directory_present",
         "pass",
-        str(pack_dir),
+        ".",
         "Policy pack directory exists.",
     )
 
@@ -446,14 +446,14 @@ def _check_manifest_integrity(pack_dir: Path) -> PolicyPackCheck:
         return _check(
             "manifest_integrity",
             "fail",
-            str(manifest_path),
+            _shareable_pack_path_label(pack_dir=pack_dir, path=manifest_path),
             "Regenerate the pack so manifest.json is present and readable.",
         )
     if not isinstance(manifest, dict):
         return _check(
             "manifest_integrity",
             "fail",
-            str(manifest_path),
+            _shareable_pack_path_label(pack_dir=pack_dir, path=manifest_path),
             "manifest.json must be a JSON object.",
         )
     if manifest.get("schema") != POLICY_PACK_MANIFEST_SCHEMA:
@@ -542,12 +542,17 @@ def _check_source_trace_check(pack_dir: Path, policy: Any) -> PolicyPackCheck:
         )
     trace_check, error = _load_json(trace_check_path)
     if error is not None:
-        return _check("source_trace_check", "fail", str(trace_check_path), error)
+        return _check(
+            "source_trace_check",
+            "fail",
+            _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
+            error,
+        )
     if not isinstance(trace_check, dict):
         return _check(
             "source_trace_check",
             "fail",
-            str(trace_check_path),
+            _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
             "Trace check artifact must be a JSON object.",
         )
     status = str(trace_check.get("status"))
@@ -555,7 +560,7 @@ def _check_source_trace_check(pack_dir: Path, policy: Any) -> PolicyPackCheck:
         return _check(
             "source_trace_check",
             "fail",
-            str(trace_check_path),
+            _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
             "Fix the source trace before trusting or sharing this policy pack.",
         )
     if status == "warn":
@@ -564,7 +569,11 @@ def _check_source_trace_check(pack_dir: Path, policy: Any) -> PolicyPackCheck:
             for check in trace_check.get("checks", [])
             if isinstance(check, dict) and check.get("status") == "warn"
         ]
-        evidence_text = ", ".join(warnings) if warnings else str(trace_check_path)
+        evidence_text = (
+            ", ".join(warnings)
+            if warnings
+            else _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path)
+        )
         return _check(
             "source_trace_check",
             "warn",
@@ -581,7 +590,7 @@ def _check_source_trace_check(pack_dir: Path, policy: Any) -> PolicyPackCheck:
     return _check(
         "source_trace_check",
         "pass",
-        str(trace_check_path),
+        _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
         "Source trace preflight passed.",
     )
 
@@ -609,7 +618,12 @@ def _check_replay_csv(pack_dir: Path, policy: Any) -> PolicyPackCheck:
             "Rewrite replay_results.csv with the generated pack writer.",
         )
     if not rows:
-        return _check("replay_csv_complete", "fail", str(replay_path), "Replay CSV has no rows.")
+        return _check(
+            "replay_csv_complete",
+            "fail",
+            _shareable_pack_path_label(pack_dir=pack_dir, path=replay_path),
+            "Replay CSV has no rows.",
+        )
     policies = {str(row.get("policy")) for row in rows}
     routing = _mapping(policy.get("routing"))
     selected_policy = str(routing.get("policy"))
@@ -686,7 +700,7 @@ def _check_report_claim_boundaries(pack_dir: Path, policy: Any) -> PolicyPackChe
     return _check(
         "report_claim_boundaries",
         "pass",
-        str(report_path),
+        _shareable_pack_path_label(pack_dir=pack_dir, path=report_path),
         "Report includes offline/report-only guardrails and no forbidden claims.",
     )
 
@@ -927,6 +941,18 @@ def _manifest_artifact_entry(*, pack_dir: Path, path: Path) -> dict[str, Any]:
 
 def _relative_pack_path(*, pack_dir: Path, path: Path) -> str:
     return path.resolve().relative_to(pack_dir.resolve()).as_posix()
+
+
+def _shareable_pack_path_label(*, pack_dir: Path, path: Path) -> str:
+    if _is_safe_pack_child(pack_dir=pack_dir, path=path):
+        return _relative_pack_path(pack_dir=pack_dir, path=path)
+    return _standalone_path_label(path)
+
+
+def _standalone_path_label(path: Path) -> str:
+    if path.is_absolute() or ".." in path.parts:
+        return path.name
+    return path.as_posix()
 
 
 def _resolve_manifest_path(*, pack_dir: Path, relative_path: str) -> Path | None:

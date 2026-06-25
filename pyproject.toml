@@ -66,7 +66,11 @@ locality = "locality.cli:app"
 where = ["src"]
 
 [tool.setuptools.package-data]
-locality = ["py.typed"]
+locality = [
+  "py.typed",
+  "examples/**/*.json",
+  "examples/**/*.jsonl",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

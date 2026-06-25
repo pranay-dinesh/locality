@@ -157,7 +157,7 @@ def agent_locality_skewed_proof_to_dict(
             proof.evidence_path,
             placeholder="<redacted-evidence-source>",
         ),
-        "evidence_member": proof.evidence_member,
+        "evidence_member": _shareable_evidence_member_label(proof.evidence_member),
         "run_url": proof.run_url,
         "model": proof.model,
         "workload_shape": proof.workload_shape,
@@ -203,7 +203,7 @@ def render_agent_locality_skewed_proof_markdown(proof: AgentLocalitySkewedProof)
         "## Evidence",
         "",
         f"Source: `{evidence_label}`",
-        f"Summary member: `{proof.evidence_member}`",
+        f"Summary member: `{_shareable_evidence_member_label(proof.evidence_member)}`",
         run_url.rstrip(),
         f"Model: `{proof.model}`",
         (
@@ -346,6 +346,13 @@ def _load_comparison_summary(evidence_path: Path) -> tuple[dict[str, Any], str]:
             raise ValueError(f"{member} must contain a JSON object")
         return payload, member
     return _load_json(evidence_path), str(evidence_path)
+
+
+def _shareable_evidence_member_label(member: str) -> str:
+    path = Path(member)
+    if path.is_absolute() or ".." in path.parts:
+        return "<redacted-evidence-member>"
+    return path.as_posix()
 
 
 def _load_json(path: Path) -> dict[str, Any]:

@@ -149,6 +149,22 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert check["status"] == "pass"
 
 
+def test_demo_uses_packaged_fixtures_outside_repo(tmp_path, monkeypatch) -> None:
+    outside_repo = tmp_path / "outside-repo"
+    outside_repo.mkdir()
+    out = tmp_path / "demo-from-package-fixtures"
+    monkeypatch.chdir(outside_repo)
+
+    result = CliRunner().invoke(app, ["demo", "--out", str(out)])
+
+    assert result.exit_code == 0, result.output
+    profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
+    check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
+    assert profile["source"]["trace"] == "<bundled-demo-trace>"
+    assert profile["source"]["proof_evidence"] == "<bundled-demo-proof-evidence>"
+    assert check["status"] == "pass"
+
+
 def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"

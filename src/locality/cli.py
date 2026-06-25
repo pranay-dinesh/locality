@@ -11,8 +11,10 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+from contextlib import ExitStack
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
+from importlib import resources
 from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from typing import Any, Literal, Optional, cast
@@ -144,11 +146,23 @@ app.add_typer(experiment_app, name="experiment", hidden=True)
 app.add_typer(advisor_app, name="advisor", hidden=True)
 
 DEMO_TRACE_PATH = Path("data") / "agent_trace_examples" / "policy_replay_lab"
+DEMO_TRACE_RESOURCE = (
+    "examples",
+    "agent_trace_examples",
+    "policy_replay_lab",
+    "agent_trace.jsonl",
+)
 DEMO_PROOF_EVIDENCE_PATH = (
     Path("data")
     / "agent_trace_examples"
     / "agent_locality_skewed_proof"
     / "agent_locality_lease_comparison_summary.json"
+)
+DEMO_PROOF_EVIDENCE_RESOURCE = (
+    "examples",
+    "agent_trace_examples",
+    "agent_locality_skewed_proof",
+    "agent_locality_lease_comparison_summary.json",
 )
 DEFAULT_DEMO_OUT = Path(".locality") / "demo"
 PACKAGE_NAME = "locality"
@@ -169,6 +183,24 @@ def _version_callback(value: bool) -> None:
     if value:
         console.print(f"{PACKAGE_NAME} {_locality_version()}")
         raise typer.Exit()
+
+
+def _packaged_demo_fixture(
+    repo_path: Path,
+    resource_parts: tuple[str, ...],
+    *,
+    stack: ExitStack,
+) -> Path:
+    if repo_path.exists():
+        return repo_path
+    try:
+        resource = resources.files(PACKAGE_NAME).joinpath(*resource_parts)
+        resource_path = stack.enter_context(resources.as_file(resource))
+    except (FileNotFoundError, ModuleNotFoundError, AttributeError) as exc:
+        raise FileNotFoundError(repo_path) from exc
+    if not resource_path.exists():
+        raise FileNotFoundError(repo_path)
+    return resource_path
 
 
 @app.callback()
@@ -500,19 +532,37 @@ def demo_cmd(
     """Run the no-GPU Locality demo and write a small policy-pack artifact."""
 
     try:
-        replay = run_policy_replay_lab(
-            trace_path=DEMO_TRACE_PATH,
-            out_dir=out / "policy_replay_lab",
-        )
-        autotune = run_policy_autotune(
-            trace_path=DEMO_TRACE_PATH,
-            out_dir=out / "policy_autotune",
-        )
-        proof = run_agent_locality_skewed_proof(
-            evidence_path=DEMO_PROOF_EVIDENCE_PATH,
-            out_dir=out / "agent_locality_skewed_proof",
-        )
-        _write_demo_policy_pack(out=out, replay=replay, autotune=autotune, proof=proof)
+        with ExitStack() as stack:
+            demo_trace_path = _packaged_demo_fixture(
+                DEMO_TRACE_PATH,
+                DEMO_TRACE_RESOURCE,
+                stack=stack,
+            )
+            demo_proof_evidence_path = _packaged_demo_fixture(
+                DEMO_PROOF_EVIDENCE_PATH,
+                DEMO_PROOF_EVIDENCE_RESOURCE,
+                stack=stack,
+            )
+            replay = run_policy_replay_lab(
+                trace_path=demo_trace_path,
+                out_dir=out / "policy_replay_lab",
+            )
+            autotune = run_policy_autotune(
+                trace_path=demo_trace_path,
+                out_dir=out / "policy_autotune",
+            )
+            proof = run_agent_locality_skewed_proof(
+                evidence_path=demo_proof_evidence_path,
+                out_dir=out / "agent_locality_skewed_proof",
+            )
+            _write_demo_policy_pack(
+                out=out,
+                trace_path=demo_trace_path,
+                proof_evidence_path=demo_proof_evidence_path,
+                replay=replay,
+                autotune=autotune,
+                proof=proof,
+            )
         validation = validate_policy_pack(pack_dir=out)
     except Exception as exc:
         console.print(f"[red]Demo failed:[/red] {exc}")
@@ -768,12 +818,14 @@ def _print_trace_validation(validation: TraceValidationReport) -> None:
 def _write_demo_policy_pack(
     *,
     out: Path,
+    trace_path: Path,
+    proof_evidence_path: Path,
     replay: Any,
     autotune: Any,
     proof: Any,
 ) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    validate_agent_trace(trace_path=DEMO_TRACE_PATH, out_dir=out)
+    validate_agent_trace(trace_path=trace_path, out_dir=out)
     winner = autotune.winner
     lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
     min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
@@ -782,8 +834,14 @@ def _write_demo_policy_pack(
         "schema": "locality-agent-performance-profile-v1",
         "generated_at": generated_at,
         "source": {
-            "trace": str(DEMO_TRACE_PATH),
-            "proof_evidence": str(DEMO_PROOF_EVIDENCE_PATH),
+            "trace": _shareable_path_label(
+                trace_path,
+                placeholder="<bundled-demo-trace>",
+            ),
+            "proof_evidence": _shareable_path_label(
+                proof_evidence_path,
+                placeholder="<bundled-demo-proof-evidence>",
+            ),
         },
         "workload": {
             "kind": "bundled-demo",

@@ -106,6 +106,9 @@ Run the no-GPU demo:
 .venv\Scripts\locality.exe demo
 ```
 
+The demo uses bundled sanitized fixtures, so it also works when Locality is run
+from outside the repository root after installation.
+
 It writes a report-only policy pack:
 
 ```text
