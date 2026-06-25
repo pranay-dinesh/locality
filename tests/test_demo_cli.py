@@ -43,6 +43,13 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         assert archived_command not in result.output
 
 
+def test_cli_version_option() -> None:
+    result = CliRunner().invoke(app, ["--version"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == "locality 0.1.0"
+
+
 def test_doctor_reports_backend_readiness_without_endpoint_probe(monkeypatch) -> None:
     monkeypatch.setattr(cli_module, "_sqlite_write_test", lambda: (True, "pass"))
     monkeypatch.setattr(cli_module, "_nvidia_gpu_detected", lambda: False)

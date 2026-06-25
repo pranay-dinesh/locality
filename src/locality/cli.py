@@ -13,6 +13,7 @@ import sys
 import tempfile
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 from typing import Any, Literal, Optional, cast
 from urllib.error import URLError
@@ -150,10 +151,37 @@ DEMO_PROOF_EVIDENCE_PATH = (
     / "agent_locality_lease_comparison_summary.json"
 )
 DEFAULT_DEMO_OUT = Path(".locality") / "demo"
+PACKAGE_NAME = "locality"
 
 
 def _module_available(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
+
+
+def _locality_version() -> str:
+    try:
+        return package_version(PACKAGE_NAME)
+    except PackageNotFoundError:
+        return "0.1.0"
+
+
+def _version_callback(value: bool) -> None:
+    if value:
+        console.print(f"{PACKAGE_NAME} {_locality_version()}")
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: bool = typer.Option(
+        False,
+        "--version",
+        callback=_version_callback,
+        is_eager=True,
+        help="Show the installed Locality version and exit.",
+    ),
+) -> None:
+    """Locality agent runtime optimization lab CLI."""
 
 
 def _yes_no(value: bool) -> str:

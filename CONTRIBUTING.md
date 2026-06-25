@@ -72,6 +72,13 @@ raw logs, raw code, or raw KV tensors. Examples and tests should use synthetic
 or sanitized identifiers, hashes, timestamps, token counts, cache counters,
 latency fields, and telemetry summaries.
 
+When filing a bug or design-partner note, include:
+
+```powershell
+.venv\Scripts\locality.exe --version
+.venv\Scripts\locality.exe doctor --skip-endpoints
+```
+
 ## Claim Boundaries
 
 It is fine to say Locality replays sanitized traces, autotunes bounded locality
