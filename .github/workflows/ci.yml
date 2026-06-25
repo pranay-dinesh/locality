@@ -41,3 +41,19 @@ jobs:
 
       - name: Tests
         run: python -m pytest -q --basetemp "${{ runner.temp }}/pytest"
+
+      - name: Build wheel
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir "${{ runner.temp }}/wheelhouse"
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheels = list(Path("${{ runner.temp }}/wheelhouse").glob("*.whl"))
+          if len(wheels) != 1:
+              raise SystemExit(f"expected one wheel, found {len(wheels)}")
+          with ZipFile(wheels[0]) as wheel:
+              names = set(wheel.namelist())
+          if "locality/py.typed" not in names:
+              raise SystemExit("wheel is missing locality/py.typed")
+          PY
