@@ -172,3 +172,84 @@ def test_policy_pack_check_fails_incomplete_pack(tmp_path) -> None:
     assert "evidence_artifacts_present" in failed_names
     assert "replay_csv_complete" in failed_names
 
+
+def test_trace_check_passes_sanitized_trace(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out = tmp_path / "trace-check"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "trace-check",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Locality Agent Trace Check" in result.output
+    assert "Status: pass" in result.output
+    check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
+    assert check["schema"] == "locality-agent-trace-check-v1"
+    assert check["status"] == "pass"
+
+
+def test_trace_check_fails_raw_messages(tmp_path) -> None:
+    trace = tmp_path / "raw_agent_trace.jsonl"
+    trace.write_text(
+        json.dumps(
+            {
+                "workflow_id": "wf-raw",
+                "session_id": "sess-raw",
+                "span_kind": "llm",
+                "request_id": "req-raw",
+                "upstream_id": "worker-a",
+                "upstream_count": 2,
+                "prompt_tokens": 42,
+                "output_tokens": 5,
+                "messages": [{"role": "user", "content": "please debug this secret code"}],
+                "stored_prompt_text": True,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(app, ["trace-check", "--trace", str(trace)])
+
+    assert result.exit_code == 2, result.output
+    assert "Status: fail" in result.output
+    check = json.loads((tmp_path / "agent_trace_check.json").read_text(encoding="utf-8"))
+    failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
+    assert "raw_text_absent" in failed_names
+    assert "raw_storage_flags_false" in failed_names
+
+
+def test_trace_check_warns_for_weak_routing_signal(tmp_path) -> None:
+    trace = tmp_path / "single_worker_trace.jsonl"
+    trace.write_text(
+        json.dumps(
+            {
+                "workflow_id": "wf-thin",
+                "session_id": "sess-thin",
+                "span_kind": "llm",
+                "request_id": "req-thin",
+                "prompt_tokens": 42,
+                "output_tokens": 5,
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(app, ["trace-check", "--trace", str(trace)])
+
+    assert result.exit_code == 0, result.output
+    assert "Status: warn" in result.output
+    check = json.loads((tmp_path / "agent_trace_check.json").read_text(encoding="utf-8"))
+    warned_names = {item["name"] for item in check["checks"] if item["status"] == "warn"}
+    assert "routing_context_present" in warned_names
+
