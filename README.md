@@ -173,19 +173,6 @@ Read:
 reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md
 ```
 
-Run the joined advisor demo:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\run_joined_context_demo.ps1
-```
-
-Then inspect:
-
-```text
-reports/advisor_joined_context_example/advisor_summary.md
-reports/advisor_joined_context_example/suitability_matrix.csv
-```
-
 Check local readiness before using a real backend:
 
 ```powershell
@@ -592,6 +579,8 @@ the trace and policy-pack checks:
 .venv\Scripts\locality.exe trace-check --trace runs\<agent_packet_probe_dir>
 .venv\Scripts\locality.exe policy-pack --trace runs\<agent_packet_probe_dir> --out reports\local_probe_policy_pack
 .venv\Scripts\locality.exe policy-pack-check --pack reports\local_probe_policy_pack
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\local_probe_policy_pack --out reports\local_probe_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\local_probe_policy_pack.zip
 ```
 
 A single Ollama or single vLLM endpoint can still validate trace capture,
