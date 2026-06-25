@@ -81,11 +81,11 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert profile["workload"]["kind"] == "sanitized-trace"
     assert policy["schema"] == "locality-runtime-policy-pack-v1"
     assert policy["mode"] == "report-only"
-    assert policy["routing"] == {
-        "policy": "phase-locality-lease",
-        "lease_ms": 250,
-        "min_prefix_tokens": 1600,
-    }
+    assert policy["routing"]["policy"] == "phase-locality-lease"
+    assert policy["routing"]["lease_ms"] == 250
+    assert policy["routing"]["min_prefix_tokens"] == 1600
+    assert policy["routing"]["reason"] == "offline-autotune"
+    assert policy["routing"]["offline_winner"] == "phase-locality-lease"
     assert policy["evidence"]["trace_check_json"] == "agent_trace_check.json"
     assert policy["evidence"]["trace_check_report"] == "agent_trace_check.md"
     assert "prefix-aware-load-fallback" in replay_csv
@@ -138,11 +138,23 @@ def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
     )
 
     assert result.exit_code == 0, result.output
+    assert "Recommended policy: no-routing-change" in result.output
     assert "Validation: warn" in result.output
     trace_check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
+    policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
     pack_check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
+    report = (out / "report.md").read_text(encoding="utf-8")
     assert trace_check["status"] == "warn"
+    assert policy["routing"]["policy"] == "no-routing-change"
+    assert policy["routing"]["reason"] == "insufficient-worker-routing-evidence"
+    assert policy["routing"]["offline_winner"] in {
+        "round-robin",
+        "session-affinity",
+        "prefix-aware-load-fallback",
+        "phase-locality-lease",
+    }
     assert pack_check["status"] == "warn"
+    assert "not recommending a routing change" in report
     warned_names = {item["name"] for item in pack_check["checks"] if item["status"] == "warn"}
     assert "source_trace_check" in warned_names
 

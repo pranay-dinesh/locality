@@ -89,7 +89,11 @@ from locality.policy_autotune import (
     DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     run_policy_autotune,
 )
-from locality.policy_pack import PolicyPackValidationReport, validate_policy_pack
+from locality.policy_pack import (
+    NO_ROUTING_CHANGE_POLICY,
+    PolicyPackValidationReport,
+    validate_policy_pack,
+)
 from locality.policy_proof import run_agent_locality_skewed_proof
 from locality.policy_replay import (
     DEFAULT_POLICY_SWEEP_LEASE_MS,
@@ -460,11 +464,16 @@ def demo_cmd(
     table.add_row("Pack check", str(validation.outputs["markdown"]))
     console.print(table)
 
-    winner = autotune.winner
+    policy_pack = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
+    routing = policy_pack["routing"]
+    recommended_policy = str(routing["policy"])
     winner_label = (
-        winner.policy_name
-        if winner.policy_name != "phase-locality-lease"
-        else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
+        recommended_policy
+        if recommended_policy != "phase-locality-lease"
+        else (
+            f"{recommended_policy}@{routing['lease_ms']}ms/"
+            f"min_prefix={routing['min_prefix_tokens']}"
+        )
     )
     console.print(f"Recommended policy: {winner_label}")
     console.print(f"Validation: {validation.status}")
@@ -532,11 +541,16 @@ def policy_pack_cmd(
         console.print(f"[red]Policy pack failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
-    winner = autotune.winner
+    policy_pack = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
+    routing = policy_pack["routing"]
+    recommended_policy = str(routing["policy"])
     winner_label = (
-        winner.policy_name
-        if winner.policy_name != "phase-locality-lease"
-        else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
+        recommended_policy
+        if recommended_policy != "phase-locality-lease"
+        else (
+            f"{recommended_policy}@{routing['lease_ms']}ms/"
+            f"min_prefix={routing['min_prefix_tokens']}"
+        )
     )
     table = Table(title="Locality Policy Pack")
     table.add_column("Artifact", no_wrap=True)
@@ -750,6 +764,20 @@ def _write_demo_replay_csv(path: Path, replay: Any) -> None:
     path.write_text("\n".join(rows) + "\n", encoding="utf-8")
 
 
+def _weak_routing_evidence_reason(validation: TraceValidationReport) -> str | None:
+    weak_checks = {
+        check.name
+        for check in validation.checks
+        if check.status == "warn"
+        and check.name in {"routing_context_present", "locality_signal_present"}
+    }
+    if "routing_context_present" in weak_checks:
+        return "insufficient-worker-routing-evidence"
+    if "locality_signal_present" in weak_checks:
+        return "insufficient-locality-signal"
+    return None
+
+
 def _write_trace_policy_pack(
     *,
     out: Path,
@@ -758,10 +786,17 @@ def _write_trace_policy_pack(
     autotune: Any,
 ) -> None:
     out.mkdir(parents=True, exist_ok=True)
-    validate_agent_trace(trace_path=trace_path, out_dir=out)
+    trace_validation = validate_agent_trace(trace_path=trace_path, out_dir=out)
     winner = autotune.winner
-    lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
-    min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
+    weak_routing_reason = _weak_routing_evidence_reason(trace_validation)
+    if weak_routing_reason is None:
+        recommended_policy = winner.policy_name
+        lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
+        min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
+    else:
+        recommended_policy = NO_ROUTING_CHANGE_POLICY
+        lease_ms = 0
+        min_prefix_tokens = 0
     generated_at = datetime.now(UTC).isoformat()
     session_count = max(result.session_count for result in replay.policies.values())
     profile = {
@@ -777,10 +812,12 @@ def _write_trace_policy_pack(
             "session_count": session_count,
         },
         "signals": {
-            "recommended_policy": winner.policy_name,
+            "recommended_policy": recommended_policy,
             "lease_ms": lease_ms,
             "min_prefix_tokens": min_prefix_tokens,
             "worker_count": len(replay.worker_ids),
+            "offline_winner": winner.policy_name,
+            "routing_recommendation_reason": weak_routing_reason or "offline-autotune",
         },
     }
     policy_pack = {
@@ -788,9 +825,11 @@ def _write_trace_policy_pack(
         "generated_at": generated_at,
         "mode": "report-only",
         "routing": {
-            "policy": winner.policy_name,
+            "policy": recommended_policy,
             "lease_ms": lease_ms,
             "min_prefix_tokens": min_prefix_tokens,
+            "reason": weak_routing_reason or "offline-autotune",
+            "offline_winner": winner.policy_name,
         },
         "safe_optimizations": {
             "deterministic_response_dedup": "report-only",
@@ -821,6 +860,8 @@ def _write_trace_policy_pack(
             trace_path=trace_path,
             replay=replay,
             autotune=autotune,
+            recommended_policy=recommended_policy,
+            weak_routing_reason=weak_routing_reason,
             lease_ms=lease_ms,
             min_prefix_tokens=min_prefix_tokens,
         ),
@@ -833,6 +874,8 @@ def _render_trace_policy_pack_report(
     trace_path: Path,
     replay: Any,
     autotune: Any,
+    recommended_policy: str,
+    weak_routing_reason: str | None,
     lease_ms: int,
     min_prefix_tokens: int,
 ) -> str:
@@ -849,12 +892,20 @@ def _render_trace_policy_pack_report(
         "",
         "```yaml",
         "routing:",
-        f"  policy: {autotune.winner.policy_name}",
+        f"  policy: {recommended_policy}",
         f"  lease_ms: {lease_ms}",
         f"  min_prefix_tokens: {min_prefix_tokens}",
+        f"  reason: {weak_routing_reason or 'offline-autotune'}",
+        f"  offline_winner: {autotune.winner.policy_name}",
         "```",
         "",
-        str(autotune.recommendation["reason"]),
+        (
+            "Locality is not recommending a routing change from this trace yet. "
+            "The offline replay still ran, but the source trace needs stronger "
+            f"evidence first: `{weak_routing_reason}`."
+            if weak_routing_reason is not None
+            else str(autotune.recommendation["reason"])
+        ),
         "",
         "## Offline Replay",
         "",

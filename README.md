@@ -563,7 +563,9 @@ the trace and policy-pack checks:
 A single Ollama or single vLLM endpoint can still validate trace capture,
 sanitization, latency, and GPU telemetry. Expect `trace-check` and
 `policy-pack-check` to warn about routing strength until the trace includes at
-least two workers or upstream labels.
+least two workers or upstream labels. In that case the generated pack should
+say `routing.policy: no-routing-change`; use it as trace/telemetry evidence,
+not as a routing recommendation.
 
 ### Workflow 5: Run Fresh Modal/vLLM Validation
 
