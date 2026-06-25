@@ -89,6 +89,7 @@ from locality.policy_autotune import (
     DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     run_policy_autotune,
 )
+from locality.policy_pack import PolicyPackValidationReport, validate_policy_pack
 from locality.policy_proof import run_agent_locality_skewed_proof
 from locality.policy_replay import (
     DEFAULT_POLICY_SWEEP_LEASE_MS,
@@ -519,6 +520,7 @@ def policy_pack_cmd(
             replay=replay,
             autotune=autotune,
         )
+        validation = validate_policy_pack(pack_dir=out)
     except Exception as exc:
         console.print(f"[red]Policy pack failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
@@ -536,9 +538,52 @@ def policy_pack_cmd(
     table.add_row("Policy", str(out / "policy.yaml"))
     table.add_row("Replay CSV", str(out / "replay_results.csv"))
     table.add_row("Report", str(out / "report.md"))
+    table.add_row("Check", str(validation.outputs["markdown"]))
     console.print(table)
     console.print(f"Recommended policy: {winner_label}")
+    console.print(f"Validation: {validation.status}")
     console.print(f"Open the report: {out / 'report.md'}")
+    if validation.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("policy-pack-check")
+def policy_pack_check_cmd(
+    pack: Path = typer.Option(
+        ...,
+        "--pack",
+        help="Policy pack directory containing profile.json and policy.yaml.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for policy_pack_check.json and .md.",
+    ),
+) -> None:
+    """Validate a report-only runtime policy pack before sharing or applying it."""
+
+    try:
+        validation = validate_policy_pack(pack_dir=pack, out_dir=out)
+    except Exception as exc:
+        console.print(f"[red]Policy pack check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_policy_pack_validation(validation)
+    if validation.status != "pass":
+        raise typer.Exit(code=2)
+
+
+def _print_policy_pack_validation(validation: PolicyPackValidationReport) -> None:
+    table = Table(title="Locality Policy Pack Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = "green" if check.status == "pass" else "red"
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
 
 
 def _write_demo_policy_pack(

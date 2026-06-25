@@ -60,10 +60,12 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
 
     assert result.exit_code == 0, result.output
     assert "Locality Policy Pack" in result.output
+    assert "Validation: pass" in result.output
     assert "Recommended policy: phase-locality-lease@250ms/min_prefix=1600" in result.output
 
     profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
+    check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     replay_csv = (out / "replay_results.csv").read_text(encoding="utf-8")
     report = (out / "report.md").read_text(encoding="utf-8")
 
@@ -80,4 +82,93 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Policy Pack Report" in report
     assert "This pack is offline evidence" in report
+    assert check["schema"] == "locality-policy-pack-check-v1"
+    assert check["status"] == "pass"
+
+
+def test_policy_pack_check_passes_generated_pack(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out = tmp_path / "policy-pack"
+
+    generated = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "1600",
+        ],
+    )
+    assert generated.exit_code == 0, generated.output
+
+    checked = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out)])
+
+    assert checked.exit_code == 0, checked.output
+    assert "Locality Policy Pack Check" in checked.output
+    assert "Status: pass" in checked.output
+
+
+def test_policy_pack_check_fails_incomplete_pack(tmp_path) -> None:
+    pack = tmp_path / "broken-pack"
+    pack.mkdir()
+    (pack / "profile.json").write_text(
+        json.dumps(
+            {
+                "schema": "locality-agent-performance-profile-v1",
+                "workload": {
+                    "request_count": 3,
+                    "routed_request_count": 3,
+                    "session_count": 1,
+                },
+                "signals": {
+                    "recommended_policy": "phase-locality-lease",
+                    "lease_ms": 250,
+                    "min_prefix_tokens": 1600,
+                    "worker_count": 2,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    (pack / "policy.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "schema": "locality-runtime-policy-pack-v1",
+                "mode": "report-only",
+                "routing": {
+                    "policy": "phase-locality-lease",
+                    "lease_ms": 250,
+                    "min_prefix_tokens": 1600,
+                },
+                "safe_optimizations": {
+                    "deterministic_response_dedup": "report-only",
+                    "canonicalize_prompt_layout": "report-only",
+                    "context_compaction": "report-only",
+                },
+                "evidence": {
+                    "profile": "profile.json",
+                    "replay_results": "replay_results.csv",
+                    "report": "report.md",
+                    "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
+                    "policy_autotune_report": "policy_autotune/policy_autotune_report.md",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(pack)])
+
+    assert result.exit_code == 2, result.output
+    assert "Status: fail" in result.output
+    check = json.loads((pack / "policy_pack_check.json").read_text(encoding="utf-8"))
+    failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
+    assert "evidence_artifacts_present" in failed_names
+    assert "replay_csv_complete" in failed_names
 
