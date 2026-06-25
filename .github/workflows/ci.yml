@@ -42,6 +42,14 @@ jobs:
       - name: Tests
         run: python -m pytest -q --basetemp "${{ runner.temp }}/pytest"
 
+      - name: Public demo smoke
+        run: |
+          python -m locality.cli demo --out "${{ runner.temp }}/locality-demo"
+          python scripts/create_public_demo_packet.py \
+            --telemetry-db "${{ runner.temp }}/joined-context.sqlite" \
+            --bundle-out-dir "${{ runner.temp }}/design-partner-import" \
+            --packet-out-dir "${{ runner.temp }}/public-demo-packet"
+
       - name: Build wheel
         run: |
           python -m pip wheel . --no-deps --wheel-dir "${{ runner.temp }}/wheelhouse"

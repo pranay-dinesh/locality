@@ -616,6 +616,12 @@ Use this before posting or sending screenshots.
 powershell -ExecutionPolicy Bypass -File scripts\create_public_demo_packet.ps1
 ```
 
+Cross-platform:
+
+```bash
+python scripts/create_public_demo_packet.py
+```
+
 It writes:
 
 ```text
