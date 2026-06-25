@@ -740,6 +740,11 @@ def policy_pack_check_cmd(
         "--out",
         help="Optional output directory for policy_pack_check.json and .md.",
     ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
 ) -> None:
     """Validate a report-only runtime policy pack before sharing or applying it."""
 
@@ -756,7 +761,7 @@ def policy_pack_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_policy_pack_validation(validation)
-    if validation.status == "fail":
+    if validation.status == "fail" or (strict and validation.status == "warn"):
         raise typer.Exit(code=2)
 
 

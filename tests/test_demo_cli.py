@@ -343,6 +343,12 @@ def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
     assert "not recommending a routing change" in report
     warned_names = {item["name"] for item in pack_check["checks"] if item["status"] == "warn"}
     assert "source_trace_check" in warned_names
+    non_strict_check = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out)])
+    assert non_strict_check.exit_code == 0, non_strict_check.output
+    assert "Status: warn" in non_strict_check.output
+    strict_check = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out), "--strict"])
+    assert strict_check.exit_code == 2, strict_check.output
+    assert "Status: warn" in strict_check.output
 
 
 def test_policy_pack_redacts_absolute_source_and_output_paths(tmp_path) -> None:

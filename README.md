@@ -143,6 +143,12 @@ Before sharing the pack or using it to plan a live validation run, check it:
 .venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack
 ```
 
+For CI or partner handoff gates, add `--strict` so warnings fail non-zero:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack --strict
+```
+
 Then create a shareable archive. The archive command reruns the same validation
 and refuses to write a zip if a manifest-covered evidence file was changed after
 pack generation:
@@ -535,7 +541,7 @@ Run:
 .venv\Scripts\locality.exe policy-pack --trace partner_source --out reports\partner_policy_pack
 .venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack
 .venv\Scripts\locality.exe policy-pack-archive --pack reports\partner_policy_pack --out reports\partner_policy_pack.zip
-.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack.zip --out reports\partner_policy_pack_zip_check
+.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack.zip --out reports\partner_policy_pack_zip_check --strict
 ```
 
 Primary outputs:

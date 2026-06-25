@@ -155,6 +155,11 @@ for what to try first on a self-hosted OpenAI-compatible backend.
 `locality policy-pack-check` verifies those hashes before the pack is shared or
 used as validation input.
 
+Use `--strict` when a CI job or partner handoff should fail on warnings as well
+as hard failures. A single-worker smoke packet can still be useful evidence, but
+strict mode correctly rejects it as routing-proof evidence until the trace has
+stronger worker context.
+
 For a one-file handoff, run:
 
 ```powershell
