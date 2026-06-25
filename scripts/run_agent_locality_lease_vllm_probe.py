@@ -22,6 +22,7 @@ from run_agent_packet_probe import (
     build_engine_request_row,
     build_static_context,
     build_tool_wait_row,
+    next_step_commands,
     prompt_token_estimate,
     run_timestamp,
     stable_hash,
@@ -894,16 +895,14 @@ def run_probe(args: argparse.Namespace) -> Path:
         json.dumps(summary, indent=2, sort_keys=True),
         encoding="utf-8",
     )
-    packet_name = out_dir.name
     print(f"Wrote agent trace: {out_dir / 'agent_trace.jsonl'}")
     print(f"Wrote cache route events: {out_dir / 'cache_events.jsonl'}")
     print(f"Wrote request dump: {engine_path}")
     print(f"Wrote summary: {out_dir / 'agent_locality_lease_summary.json'}")
-    print("Validate with:")
-    print(
-        ".venv\\Scripts\\locality.exe advisor import-check "
-        f"--source {out_dir} --strict-readiness --out reports/{packet_name}_import"
-    )
+    print("Validate and package this packet with:")
+    for label, command in next_step_commands(out_dir):
+        print(f"{label}:")
+        print(command)
     return out_dir
 
 

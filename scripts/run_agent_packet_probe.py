@@ -738,17 +738,57 @@ def powershell_quote(value: Path | str) -> str:
     return text
 
 
-def validation_command(out_dir: Path) -> str:
+def locality_executable() -> str:
+    return r".venv\Scripts\locality.exe" if os.name == "nt" else ".venv/bin/locality"
+
+
+def trace_check_command(out_dir: Path) -> str:
+    packet_name = out_dir.name
+    report_dir = Path("reports") / f"{packet_name}_trace_check"
+    return (
+        f"{locality_executable()} trace-check "
+        f"--trace {powershell_quote(out_dir)} "
+        f"--out {powershell_quote(report_dir)}"
+    )
+
+
+def policy_pack_command(out_dir: Path) -> str:
+    packet_name = out_dir.name
+    report_dir = Path("reports") / f"{packet_name}_policy_pack"
+    return (
+        f"{locality_executable()} policy-pack "
+        f"--trace {powershell_quote(out_dir)} "
+        f"--out {powershell_quote(report_dir)}"
+    )
+
+
+def policy_pack_check_command(out_dir: Path) -> str:
+    packet_name = out_dir.name
+    pack_dir = Path("reports") / f"{packet_name}_policy_pack"
+    return f"{locality_executable()} policy-pack-check --pack {powershell_quote(pack_dir)}"
+
+
+def advisor_import_command(out_dir: Path) -> str:
     packet_name = out_dir.name
     report_dir = Path("reports") / f"{packet_name}_import"
-    locality_executable = (
-        r".venv\Scripts\locality.exe" if os.name == "nt" else ".venv/bin/locality"
-    )
     return (
-        f"{locality_executable} advisor import-check "
+        f"{locality_executable()} advisor import-check "
         f"--source {powershell_quote(out_dir)} "
         "--strict-readiness "
         f"--out {powershell_quote(report_dir)}"
+    )
+
+
+def validation_command(out_dir: Path) -> str:
+    return advisor_import_command(out_dir)
+
+
+def next_step_commands(out_dir: Path) -> tuple[tuple[str, str], ...]:
+    return (
+        ("Trace preflight", trace_check_command(out_dir)),
+        ("Policy pack", policy_pack_command(out_dir)),
+        ("Policy pack check", policy_pack_check_command(out_dir)),
+        ("Advisor import check", advisor_import_command(out_dir)),
     )
 
 
@@ -1064,8 +1104,10 @@ def run_probe(args: argparse.Namespace) -> Path:
         if (out_dir / "nvidia_smi.csv").exists():
             print(f"Wrote {out_dir / 'nvidia_smi.csv'}")
     print()
-    print("Validate this packet with:")
-    print(validation_command(out_dir))
+    print("Validate and package this packet with:")
+    for label, command in next_step_commands(out_dir):
+        print(f"{label}:")
+        print(command)
     return out_dir
 
 
