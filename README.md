@@ -622,41 +622,21 @@ Readiness gate:
 
 Post only when the readiness report says `pass`.
 
-### Workflow 7: Collect And Analyze GPU Telemetry
+### Workflow 7: Optional Evidence Imports
 
-Hardware-free mock telemetry:
+Use the public trace and policy-pack path first. Advanced advisor and telemetry
+imports still exist for deeper investigations, but they are not the front door
+for Locality and they are hidden from default CLI help.
 
-```powershell
-.venv\Scripts\locality.exe doctor
-.venv\Scripts\locality.exe collect --provider mock --duration-sec 10 --db runs/mock.sqlite
-.venv\Scripts\locality.exe analyze --db runs/mock.sqlite --run-id latest --out reports/mock
-```
+Useful references:
 
-Local NVIDIA telemetry:
+- [Design-Partner Import Guide](docs/design_partner_import_guide.md)
+- [Agent Trace Advisor Source](docs/agent_trace_advisor_source.md)
+- [Archived Research Notes](docs/archive/README.md)
 
-```powershell
-.venv\Scripts\locality.exe collect --provider auto --duration-sec 60 --interval-sec 1 --db runs/gpu_smoke.sqlite
-.venv\Scripts\locality.exe analyze --db runs/gpu_smoke.sqlite --run-id latest --out reports/gpu_smoke
-```
-
-Telemetry is useful for energy, thermal debt, temperature, and throttle-risk
-context. It is not required for the no-GPU lease proof.
-
-### Workflow 8: Run Research Simulators And Control Experiments
-
-These commands preserve earlier thermal/control research. They are not the
-current product wedge, but they remain useful for experiments.
-
-Examples:
-
-```powershell
-.venv\Scripts\locality.exe workload synthetic --duration-sec 5 --mode idle --db runs/mock_workload.sqlite
-.venv\Scripts\locality.exe experiment synthetic --config configs/experiment.synthetic.yaml --db runs/synthetic.sqlite
-.venv\Scripts\locality.exe experiment llm-serving-sim --config configs/experiment.llm_serving_sim.yaml --out reports/llm_serving_sim
-.venv\Scripts\locality.exe compare-runs --run baseline=reports/a/summary.json --run candidate=reports/b/summary.json --out reports/compare
-```
-
-Use these as lab tools, not public product claims.
+Treat older thermal/control simulator output as background evidence only. The
+current OSS claim should come from sanitized traces, replay/autotune, policy
+packs, and live validation packets.
 
 ## Command And Script Map
 
@@ -670,12 +650,6 @@ Use these as lab tools, not public product claims.
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
-| `locality collect` | Supporting research command: collect GPU telemetry into SQLite from `mock`, `auto`, or NVIDIA providers. |
-| `locality analyze` | Supporting research command: analyze a telemetry DB and write summary reports. |
-| `locality calibrate-mpc` | Research command: calibrate thermal-headroom MPC settings from prior experiment summaries. |
-| `locality replay-control` | Research command: replay a control policy against recorded telemetry/events. |
-| `locality compare-runs` | Research command: compare analyzed run summaries. |
-| `locality summarize-comparisons` | Research command: aggregate multiple comparison reports into a robustness summary. |
 
 ### Policy Lab Commands
 
@@ -688,39 +662,20 @@ Use these as lab tools, not public product claims.
 | `locality policy-validation-ledger` | Join an offline prediction to live or recorded validation evidence. |
 | `locality agent-locality-proof` | Package skewed validation evidence into a concise proof report. |
 
-### Advisor Commands
+### Archived/Internal Commands
 
-| Command | Purpose |
-|---|---|
-| `locality advisor report` | Generate a standard advisor report from source evidence. |
-| `locality advisor bundle` | Generate a report plus bundle artifacts. |
-| `locality advisor import-check` | Validate design-partner import readiness and write evidence bundles. |
-| `locality advisor local-bundle` | Package local evidence for inspection. |
-| `locality advisor matrix-bundle` | Package matrix-style advisor evidence. |
-| `locality advisor evidence-suite` | Run a broader evidence suite. |
-| `locality advisor serving-study` | Build a serving-focused study report. |
-| `locality advisor brief` | Generate a concise study brief. |
-| `locality advisor claim-report` | Generate claim-bounded report text. |
-| `locality advisor dossier` | Generate a deeper evidence dossier. |
-| `locality advisor verify-dossier` | Verify a generated dossier. |
+Locality still contains older advisor, telemetry, workload, experiment,
+thermal-control, comparison, and simulator commands. They remain callable for
+research continuity, but they are hidden from default help and should not be
+used as the public product path unless a new evidence-backed section promotes
+them again.
 
-### Workload And Experiment Commands
+Examples include `locality advisor ...`, `locality collect`, `locality analyze`,
+`locality workload ...`, `locality experiment ...`, `locality calibrate-mpc`,
+`locality replay-control`, `locality compare-runs`, and
+`locality summarize-comparisons`.
 
-| Command | Purpose |
-|---|---|
-| `locality workload synthetic` | Run a synthetic workload and log workload events. |
-| `locality experiment synthetic` | Run synthetic thermal/control experiments. |
-| `locality experiment controlled-synthetic` | Run controlled synthetic experiments with policy decisions. |
-| `locality experiment external` | Run arbitrary external subprocess workloads. |
-| `locality experiment controlled-external` | Run external jobs through a controlled policy loop. |
-| `locality experiment controlled-external-plan` | Run a YAML plan of external jobs. |
-| `locality experiment generate-external-serving-plan` | Generate external serving request plans. |
-| `locality experiment controlled-external-serving` | Run controlled serving-style external workloads. |
-| `locality experiment stable44-chunked-matrix` | Run Stable 44 chunked serving matrix experiments. |
-| `locality experiment stable44-chunked-repeats` | Repeat Stable 44 chunked experiments. |
-| `locality experiment llm-serving-sim` | Run the local LLM serving simulator. |
-| `locality experiment llm-serving-matrix` | Run a matrix of serving simulator configs. |
-| `locality experiment webgl` | Run WebGL-related experiment helpers. |
+See [Archived Research Notes](docs/archive/README.md).
 
 ### Local Probe Scripts
 
@@ -731,15 +686,12 @@ Use these as lab tools, not public product claims.
 | `scripts/run_agent_gateway_routing_probe.py` | Compare local round-robin vs session-affinity routing labels. |
 | `scripts/run_agent_gateway_lease_probe.py` | Compare local round-robin, static affinity, and locality leases. |
 | `scripts/run_agent_locality_lease_vllm_probe.py` | Stream real calls against vLLM/SGLang/Ollama endpoints for one lease policy. |
-| `scripts/run_session_affinity_probe.py` | Test worker-local session affinity behavior. |
-| `scripts/run_prefix_prewarm_probe.py` | Test prefix prewarm after tool waits. |
-| `scripts/run_mixed_prefill_probe.py` | Test short calls queued behind long-prefill calls. |
-| `scripts/run_response_cache_probe.py` | Test deterministic response-cache deduplication. |
-| `scripts/run_context_compaction_probe.py` | Test compaction of repeated carried history. |
-| `scripts/run_decode_accel_probe.py` | Test decode acceleration variants such as speculative decoding. |
-| `scripts/run_fanout_batch_probe.py` | Test releasing independent post-tool branches together. |
 | `scripts/validate_design_partner_import.ps1` | Windows wrapper for strict design-partner import checks. |
 | `scripts/create_public_demo_packet.ps1` | Build the public demo packet and readiness report. |
+
+Other probe scripts remain in the repository as archived research harnesses.
+Do not treat them as public Locality claims until they have a trace-to-policy
+pack story and a bounded validation packet.
 
 ### Modal Probe Scripts
 
@@ -749,13 +701,9 @@ These run vLLM on Modal and may spend cloud credits.
 |---|---|
 | `scripts/modal_vllm_agent_locality_lease_probe.py` | Compare round-robin, static affinity, and locality leases on Modal/vLLM. |
 | `scripts/modal_vllm_packet_probe.py` | Run a general Modal/vLLM packet probe. |
-| `scripts/modal_vllm_session_affinity_probe.py` | Validate worker-local session affinity. |
-| `scripts/modal_vllm_prefix_prewarm_probe.py` | Validate prefix prewarm during tool waits. |
-| `scripts/modal_vllm_mixed_prefill_probe.py` | Validate prefill interference and short-priority dispatch. |
-| `scripts/modal_vllm_response_cache_probe.py` | Validate deterministic response-cache dedup. |
-| `scripts/modal_vllm_context_compaction_probe.py` | Validate context compaction. |
-| `scripts/modal_vllm_decode_accel_probe.py` | Validate decode acceleration variants. |
-| `scripts/modal_vllm_fanout_batch_probe.py` | Validate independent fanout release. |
+
+Additional Modal probes are retained for research continuity, but the checked-in
+public proof is the skewed agent-locality lease comparison.
 
 ## Input Data Formats
 
@@ -1019,17 +967,19 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```text
 src/locality/
   agent_gateway.py           OpenAI-compatible gateway and routing logic
-  advisor.py                 Import parsing, scoring, reports, evidence bundles
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
+  policy_pack.py             Report-only runtime policy pack validation
   policy_validation.py       Prediction vs validation ledger
   policy_proof.py            Skewed locality proof packager
+  trace_check.py             Sanitized trace privacy/replayability preflight
   cli.py                     Typer CLI exposed as locality
-  telemetry/                 Mock/NVIDIA telemetry providers and SQLite storage
-  workloads/                 Synthetic, external, and serving workload helpers
-  experiments/               Experiment runners and serving simulators
-  control/                   Thermal/reactive policy prototypes
-  analysis/                  Metrics, reports, robustness, comparisons
+  advisor.py                 Advanced import/scoring/reporting substrate
+  telemetry/                 Advanced mock/NVIDIA telemetry providers
+  workloads/                 Archived workload research helpers
+  experiments/               Archived experiment runners and simulators
+  control/                   Archived thermal/reactive policy prototypes
+  analysis/                  Advanced metrics, reports, comparisons
 
 data/agent_trace_examples/
   policy_replay_lab/         Minimal replay/autotune trace
@@ -1053,10 +1003,13 @@ docs/
   real_packet_probe.md
   architecture.md
   project_brief.md
+  archive/                   Historical strategy and thermal-control notes
 
 scripts/
-  run_*                      Local probes and experiment helpers
-  modal_vllm_*               Modal/vLLM validation probes
+  run_agent_*                Local agent/gateway/policy validation probes
+  modal_vllm_agent_*         Modal/vLLM agent-locality validation probes
+  run_*                      Additional archived research probes
+  modal_vllm_*               Additional archived Modal/vLLM probes
   create_public_demo_packet.ps1
   check_public_readiness.py
 

@@ -69,20 +69,23 @@ does not require a live model server or raw request text.
 
 ## Current Policy Experiments
 
-Locality currently carries small reproducible probes for:
+Locality's active public policy path is intentionally narrow:
 
-- prompt layout canonicalization,
-- session affinity,
-- Agent Locality Leases,
-- prefix prewarm during tool waits,
-- short-priority dispatch for mixed prefill interference,
-- deterministic response-cache deduplication,
-- context compaction,
-- fanout release for independent post-tool branches.
+- sanitized trace preflight,
+- offline replay of `round-robin`, `session-affinity`,
+  `prefix-aware-load-fallback`, and `agent-locality-lease`,
+- phase-locality lease autotuning,
+- report-only policy-pack generation,
+- optional OpenAI-compatible gateway or Modal/vLLM validation.
 
-These probes are designed to produce evidence packets. When they use logical
-workers on one physical server, they prove routing and packet behavior only.
-Physical multi-GPU claims require distinct hardware evidence.
+The repository also retains older probes for prompt layout, prefix prewarm,
+mixed-prefill interference, response caching, context compaction, fanout, and
+decode variants. Treat those as archived research harnesses until they are tied
+back to the trace-to-policy-pack loop with bounded evidence.
+
+When probes use logical workers on one physical server, they prove routing and
+packet behavior only. Physical multi-GPU claims require distinct hardware
+evidence.
 
 ## Non-Goals
 

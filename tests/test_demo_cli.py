@@ -9,6 +9,36 @@ from typer.testing import CliRunner
 from locality.cli import app
 
 
+def test_public_cli_help_stays_on_policy_pack_loop() -> None:
+    result = CliRunner().invoke(app, ["--help"])
+
+    assert result.exit_code == 0, result.output
+    for command in (
+        "demo",
+        "trace-check",
+        "policy-pack",
+        "policy-pack-check",
+        "agent-gateway",
+        "policy-replay-lab",
+        "policy-autotune",
+        "agent-locality-proof",
+    ):
+        assert command in result.output
+
+    for archived_command in (
+        "advisor",
+        "workload",
+        "experiment",
+        "collect",
+        "analyze",
+        "calibrate-mpc",
+        "replay-control",
+        "compare-runs",
+        "summarize-comparisons",
+    ):
+        assert archived_command not in result.output
+
+
 def test_demo_writes_policy_pack(tmp_path) -> None:
     out = tmp_path / "demo"
 

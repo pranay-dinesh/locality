@@ -986,7 +986,7 @@ Do not scrap:
 
 Done:
 
-- Add `docs/agentic_gpu_control_plane_pivot.md`.
+- Add `docs/archive/agentic_gpu_control_plane_pivot.md`.
 - Update the README opening to describe Locality as an agent-aware GPU fleet
   advisor, with thermal scheduling as the internal research layer.
 - Add `data/agent_trace_examples/` with synthetic agent traces, joined serving

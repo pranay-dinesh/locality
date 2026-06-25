@@ -129,14 +129,14 @@ app = typer.Typer(
     help="Locality agent runtime optimization lab CLI.",
     no_args_is_help=True,
 )
-workload_app = typer.Typer(help="Run workloads and log workload events.", no_args_is_help=True)
-experiment_app = typer.Typer(help="Run end-to-end local experiments.", no_args_is_help=True)
+workload_app = typer.Typer(help="Run archived workload research commands.", no_args_is_help=True)
+experiment_app = typer.Typer(help="Run archived experiment research commands.", no_args_is_help=True)
 advisor_app = typer.Typer(
-    help="Generate read-only LLM fleet advisor reports.", no_args_is_help=True
+    help="Generate advanced read-only evidence/advisor reports.", no_args_is_help=True
 )
-app.add_typer(workload_app, name="workload")
-app.add_typer(experiment_app, name="experiment")
-app.add_typer(advisor_app, name="advisor")
+app.add_typer(workload_app, name="workload", hidden=True)
+app.add_typer(experiment_app, name="experiment", hidden=True)
+app.add_typer(advisor_app, name="advisor", hidden=True)
 
 DEMO_TRACE_PATH = Path("data") / "agent_trace_examples" / "policy_replay_lab"
 DEMO_PROOF_EVIDENCE_PATH = (
@@ -1163,7 +1163,7 @@ def agent_gateway_cmd(
     run_gateway_server(config, host=host, port=port)
 
 
-@app.command("collect")
+@app.command("collect", hidden=True)
 def collect_cmd(
     config: Optional[Path] = typer.Option(None, "--config", help="Optional YAML collect config."),
     db: Optional[Path] = typer.Option(None, "--db", help="SQLite database path."),
@@ -1221,7 +1221,7 @@ def collect_cmd(
     )
 
 
-@app.command("analyze")
+@app.command("analyze", hidden=True)
 def analyze_cmd(
     db: Path = typer.Option(..., "--db", help="SQLite database path."),
     run_id: str = typer.Option("latest", "--run-id", help="Run id or 'latest'."),
@@ -2343,7 +2343,7 @@ def advisor_verify_dossier_cmd(
     console.print(f"Dossier verification: {out}")
 
 
-@app.command("calibrate-mpc")
+@app.command("calibrate-mpc", hidden=True)
 def calibrate_mpc_cmd(
     summary: list[Path] = typer.Option(
         ...,
@@ -2428,7 +2428,7 @@ def calibrate_mpc_cmd(
     console.print(f"Config: {out / 'thermal_headroom_mpc_calibrated.yaml'}")
 
 
-@app.command("replay-control")
+@app.command("replay-control", hidden=True)
 def replay_control_cmd(
     db: Path = typer.Option(..., "--db", help="SQLite database path."),
     run_id: str = typer.Option("latest", "--run-id", help="Run id or 'latest'."),
@@ -2892,7 +2892,7 @@ def agent_locality_proof_cmd(
     console.print(f"Report: {proof.out_dir}")
 
 
-@app.command("compare-runs")
+@app.command("compare-runs", hidden=True)
 def compare_runs_cmd(
     run: list[str] = typer.Option(
         ...,
@@ -2930,7 +2930,7 @@ def compare_runs_cmd(
     console.print(f"Report: {out}")
 
 
-@app.command("summarize-comparisons")
+@app.command("summarize-comparisons", hidden=True)
 def summarize_comparisons_cmd(
     comparison: list[Path] = typer.Option(
         ...,
