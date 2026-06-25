@@ -41,6 +41,7 @@ jobs:
           python --version
           python -m pip check
           python -m pip freeze
+          python -m locality.cli doctor --skip-endpoints --json
 
       - name: Ruff
         run: python -m ruff check .
