@@ -447,8 +447,8 @@ def demo_cmd(
         raise typer.Exit(code=1) from exc
 
     table = Table(title="Locality No-GPU Demo")
-    table.add_column("Step")
-    table.add_column("Result", no_wrap=True)
+    table.add_column("Step", no_wrap=True)
+    table.add_column("Path", overflow="fold")
     table.add_row("Replay", str(out / "policy_replay_lab" / "policy_replay_report.md"))
     table.add_row("Autotune", str(out / "policy_autotune" / "policy_autotune_report.md"))
     table.add_row(
