@@ -135,6 +135,7 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert policy["mode"] == "report-only"
     assert policy["routing"]["policy"] == "phase-locality-lease"
     assert manifest["schema"] == "locality-policy-pack-manifest-v1"
+    assert manifest["pack_dir"] == "."
     assert "policy.yaml" in {artifact["path"] for artifact in manifest["artifacts"]}
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
@@ -196,6 +197,7 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert policy["routing"]["offline_winner"] == "phase-locality-lease"
     assert policy["evidence"]["trace_check_json"] == "agent_trace_check.json"
     assert policy["evidence"]["trace_check_report"] == "agent_trace_check.md"
+    assert manifest["pack_dir"] == "."
     assert manifest["artifact_count"] >= 7
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
@@ -271,6 +273,61 @@ def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
     assert "not recommending a routing change" in report
     warned_names = {item["name"] for item in pack_check["checks"] if item["status"] == "warn"}
     assert "source_trace_check" in warned_names
+
+
+def test_policy_pack_redacts_absolute_source_and_output_paths(tmp_path) -> None:
+    trace = tmp_path / "private-user-home" / "customer-a" / "agent_trace.jsonl"
+    trace.parent.mkdir(parents=True)
+    trace.write_text(
+        "\n".join(
+            json.dumps(
+                {
+                    "workflow_id": "wf-redacted",
+                    "session_id": "sess-redacted",
+                    "span_kind": "llm",
+                    "request_id": f"req-{index}",
+                    "prompt_tokens": 300,
+                    "output_tokens": 30,
+                    "prefix_hash": "prefix-redacted",
+                    "cacheable_prefix_tokens_estimated": 250,
+                    "stored_prompt_text": False,
+                    "stored_completion_text": False,
+                    "stored_tool_output": False,
+                }
+            )
+            for index in range(3)
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "absolute-output-policy-pack"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace.resolve()),
+            "--out",
+            str(out.resolve()),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "0",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert profile["source"]["trace"] == "<redacted-trace-source>"
+    assert manifest["pack_dir"] == "."
+    assert str(tmp_path) not in report
+    assert str(trace) not in report
+    assert "<redacted-trace-source>" in report
+    assert "<policy-pack-dir>" in report
+    assert "<policy-pack.zip>" in report
 
 
 def test_policy_pack_check_passes_generated_pack(tmp_path) -> None:

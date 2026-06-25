@@ -890,6 +890,12 @@ def _weak_routing_evidence_reason(validation: TraceValidationReport) -> str | No
     return None
 
 
+def _shareable_path_label(path: Path, *, placeholder: str) -> str:
+    if path.is_absolute() or ".." in path.parts:
+        return placeholder
+    return path.as_posix()
+
+
 def _write_trace_policy_pack(
     *,
     out: Path,
@@ -915,7 +921,7 @@ def _write_trace_policy_pack(
         "schema": "locality-agent-performance-profile-v1",
         "generated_at": generated_at,
         "source": {
-            "trace": str(trace_path),
+            "trace": _shareable_path_label(trace_path, placeholder="<redacted-trace-source>"),
         },
         "workload": {
             "kind": "sanitized-trace",
@@ -997,7 +1003,7 @@ def _render_trace_policy_pack_report(
     lines = [
         "# Locality Policy Pack Report",
         "",
-        f"Input trace: `{trace_path}`",
+        f"Input trace: `{_shareable_path_label(trace_path, placeholder='<redacted-trace-source>')}`",
         "",
         "This report runs a sanitized trace through Locality's offline replay and "
         "autotune loop, then emits a report-only runtime policy pack. It is a "
@@ -1155,25 +1161,27 @@ def _render_demo_report(
 
 def _policy_pack_verification_lines(pack_dir: Path) -> list[str]:
     archive_path = pack_dir.with_suffix(".zip")
+    pack_label = _shareable_path_label(pack_dir, placeholder="<policy-pack-dir>")
+    archive_label = _shareable_path_label(archive_path, placeholder="<policy-pack.zip>")
     return [
         "## Verify And Share",
         "",
         "Validate the directory before relying on it:",
         "",
         "```powershell",
-        f"python -m locality.cli policy-pack-check --pack {pack_dir}",
+        f"python -m locality.cli policy-pack-check --pack {pack_label}",
         "```",
         "",
         "Create a one-file archive for review:",
         "",
         "```powershell",
-        f"python -m locality.cli policy-pack-archive --pack {pack_dir} --out {archive_path}",
+        f"python -m locality.cli policy-pack-archive --pack {pack_label} --out {archive_label}",
         "```",
         "",
         "Verify the archive itself:",
         "",
         "```powershell",
-        f"python -m locality.cli policy-pack-check --pack {archive_path}",
+        f"python -m locality.cli policy-pack-check --pack {archive_label}",
         "```",
     ]
 

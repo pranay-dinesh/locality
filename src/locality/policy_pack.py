@@ -203,7 +203,7 @@ def write_policy_pack_manifest(*, pack_dir: Path) -> dict[str, Any]:
     manifest = {
         "schema": POLICY_PACK_MANIFEST_SCHEMA,
         "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
-        "pack_dir": str(pack_dir),
+        "pack_dir": ".",
         "artifact_count": len(artifact_paths),
         "artifacts": [
             _manifest_artifact_entry(pack_dir=pack_dir, path=path)
