@@ -72,7 +72,8 @@ jobs:
             --min-prefix-tokens 1600
           python -m locality.cli policy-pack-archive \
             --pack "${{ runner.temp }}/policy-pack" \
-            --out "${{ runner.temp }}/policy-pack.zip"
+            --out "${{ runner.temp }}/policy-pack.zip" \
+            --strict
           python -m locality.cli policy-pack-check \
             --pack "${{ runner.temp }}/policy-pack.zip" \
             --out "${{ runner.temp }}/policy-pack-archive-check"

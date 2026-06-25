@@ -777,11 +777,16 @@ def policy_pack_archive_cmd(
         "--out",
         help="Output .zip path for the shareable policy pack archive.",
     ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Refuse to archive packs with warnings as well as failures.",
+    ),
 ) -> None:
     """Validate and zip a report-only runtime policy pack for sharing."""
 
     try:
-        archive = create_policy_pack_archive(pack_dir=pack, archive_path=out)
+        archive = create_policy_pack_archive(pack_dir=pack, archive_path=out, strict=strict)
     except ValueError as exc:
         console.print(f"[red]Policy pack archive failed:[/red] {exc}")
         raise typer.Exit(code=2) from exc

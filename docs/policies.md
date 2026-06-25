@@ -163,7 +163,7 @@ stronger worker context.
 For a one-file handoff, run:
 
 ```powershell
-.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip --strict
 ```
 
 The archive command reruns policy-pack validation and includes only

@@ -170,13 +170,19 @@ def create_policy_pack_archive(
     *,
     pack_dir: Path,
     archive_path: Path,
+    strict: bool = False,
 ) -> PolicyPackArchiveResult:
     """Validate a policy pack and write a shareable zip archive."""
 
     validation = validate_policy_pack(pack_dir=pack_dir)
-    if validation.status == "fail":
-        failed = ", ".join(check.name for check in validation.checks if check.status == "fail")
-        raise ValueError(f"policy pack failed validation: {failed}")
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        rejected = ", ".join(
+            check.name
+            for check in validation.checks
+            if check.status == "fail" or (strict and check.status == "warn")
+        )
+        reason = "strict validation" if strict and validation.status == "warn" else "validation"
+        raise ValueError(f"policy pack failed {reason}: {rejected}")
     manifest, error = _load_json(pack_dir / "manifest.json")
     if error is not None or not isinstance(manifest, dict):
         raise ValueError("policy pack manifest is missing or unreadable")

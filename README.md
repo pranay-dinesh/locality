@@ -156,7 +156,7 @@ and refuses to write a zip if a manifest-covered evidence file was changed after
 pack generation:
 
 ```powershell
-.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip --strict
 ```
 
 Anyone who receives the archive can verify the zip directly:
@@ -542,7 +542,7 @@ Run:
 .venv\Scripts\locality.exe trace-check --trace partner_source --out reports\partner_trace_check
 .venv\Scripts\locality.exe policy-pack --trace partner_source --out reports\partner_policy_pack
 .venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack
-.venv\Scripts\locality.exe policy-pack-archive --pack reports\partner_policy_pack --out reports\partner_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\partner_policy_pack --out reports\partner_policy_pack.zip --strict
 .venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack.zip --out reports\partner_policy_pack_zip_check --strict
 ```
 

@@ -401,6 +401,22 @@ def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
     strict_check = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out), "--strict"])
     assert strict_check.exit_code == 2, strict_check.output
     assert "Status: warn" in strict_check.output
+    archive = tmp_path / "warning-policy-pack.zip"
+    archived = CliRunner().invoke(
+        app,
+        ["policy-pack-archive", "--pack", str(out), "--out", str(archive)],
+    )
+    assert archived.exit_code == 0, archived.output
+    assert archive.exists()
+    strict_archive = tmp_path / "warning-policy-pack-strict.zip"
+    strict_archived = CliRunner().invoke(
+        app,
+        ["policy-pack-archive", "--pack", str(out), "--out", str(strict_archive), "--strict"],
+    )
+    assert strict_archived.exit_code == 2, strict_archived.output
+    assert "strict validation" in strict_archived.output
+    assert "source_trace_check" in strict_archived.output
+    assert not strict_archive.exists()
 
 
 def test_policy_pack_redacts_absolute_source_and_output_paths(tmp_path) -> None:
