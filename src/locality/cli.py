@@ -466,6 +466,81 @@ def demo_cmd(
     console.print(f"Open the report: {out / 'report.md'}")
 
 
+@app.command("policy-pack")
+def policy_pack_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized agent trace file or directory to replay and autotune.",
+    ),
+    out: Path = typer.Option(
+        ...,
+        "--out",
+        help="Output directory for profile.json, policy.yaml, replay CSV, and report.",
+    ),
+    worker: list[str] = typer.Option(
+        [],
+        "--worker",
+        help="Optional worker id. Repeat to override inferred workers.",
+    ),
+    lease_ms: list[int] = typer.Option(
+        [],
+        "--lease-ms",
+        help="Lease candidate in milliseconds. Repeatable; defaults to built-in grid.",
+    ),
+    min_prefix_tokens: list[int] = typer.Option(
+        [],
+        "--min-prefix-tokens",
+        help="Minimum reusable-prefix token candidate. Repeatable; defaults to built-in grid.",
+    ),
+) -> None:
+    """Emit a report-only runtime policy pack from a sanitized agent trace."""
+
+    lease_candidates = tuple(lease_ms) if lease_ms else DEFAULT_POLICY_SWEEP_LEASE_MS
+    min_prefix_candidates = (
+        tuple(min_prefix_tokens) if min_prefix_tokens else DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS
+    )
+    try:
+        replay = run_policy_replay_lab(
+            trace_path=trace,
+            out_dir=out / "policy_replay_lab",
+            workers=worker,
+        )
+        autotune = run_policy_autotune(
+            trace_path=trace,
+            out_dir=out / "policy_autotune",
+            workers=worker,
+            lease_ms_candidates=lease_candidates,
+            min_prefix_tokens_candidates=min_prefix_candidates,
+        )
+        _write_trace_policy_pack(
+            out=out,
+            trace_path=trace,
+            replay=replay,
+            autotune=autotune,
+        )
+    except Exception as exc:
+        console.print(f"[red]Policy pack failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    winner = autotune.winner
+    winner_label = (
+        winner.policy_name
+        if winner.policy_name != "phase-locality-lease"
+        else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
+    )
+    table = Table(title="Locality Policy Pack")
+    table.add_column("Artifact")
+    table.add_column("Path", no_wrap=True)
+    table.add_row("Profile", str(out / "profile.json"))
+    table.add_row("Policy", str(out / "policy.yaml"))
+    table.add_row("Replay CSV", str(out / "replay_results.csv"))
+    table.add_row("Report", str(out / "report.md"))
+    console.print(table)
+    console.print(f"Recommended policy: {winner_label}")
+    console.print(f"Open the report: {out / 'report.md'}")
+
+
 def _write_demo_policy_pack(
     *,
     out: Path,
@@ -570,6 +645,146 @@ def _write_demo_replay_csv(path: Path, replay: Any) -> None:
             )
         )
     path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+
+
+def _write_trace_policy_pack(
+    *,
+    out: Path,
+    trace_path: Path,
+    replay: Any,
+    autotune: Any,
+) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    winner = autotune.winner
+    lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
+    min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
+    generated_at = datetime.now(UTC).isoformat()
+    session_count = max(result.session_count for result in replay.policies.values())
+    profile = {
+        "schema": "locality-agent-performance-profile-v1",
+        "generated_at": generated_at,
+        "source": {
+            "trace": str(trace_path),
+        },
+        "workload": {
+            "kind": "sanitized-trace",
+            "request_count": replay.request_count,
+            "routed_request_count": replay.routed_request_count,
+            "session_count": session_count,
+        },
+        "signals": {
+            "recommended_policy": winner.policy_name,
+            "lease_ms": lease_ms,
+            "min_prefix_tokens": min_prefix_tokens,
+            "worker_count": len(replay.worker_ids),
+        },
+    }
+    policy_pack = {
+        "schema": "locality-runtime-policy-pack-v1",
+        "generated_at": generated_at,
+        "mode": "report-only",
+        "routing": {
+            "policy": winner.policy_name,
+            "lease_ms": lease_ms,
+            "min_prefix_tokens": min_prefix_tokens,
+        },
+        "safe_optimizations": {
+            "deterministic_response_dedup": "report-only",
+            "canonicalize_prompt_layout": "report-only",
+            "context_compaction": "report-only",
+        },
+        "evidence": {
+            "profile": "profile.json",
+            "replay_results": "replay_results.csv",
+            "report": "report.md",
+            "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
+            "policy_autotune_report": "policy_autotune/policy_autotune_report.md",
+        },
+    }
+    (out / "profile.json").write_text(
+        json.dumps(profile, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (out / "policy.yaml").write_text(
+        yaml.safe_dump(policy_pack, sort_keys=False),
+        encoding="utf-8",
+    )
+    _write_demo_replay_csv(out / "replay_results.csv", replay)
+    (out / "report.md").write_text(
+        _render_trace_policy_pack_report(
+            trace_path=trace_path,
+            replay=replay,
+            autotune=autotune,
+            lease_ms=lease_ms,
+            min_prefix_tokens=min_prefix_tokens,
+        ),
+        encoding="utf-8",
+    )
+
+
+def _render_trace_policy_pack_report(
+    *,
+    trace_path: Path,
+    replay: Any,
+    autotune: Any,
+    lease_ms: int,
+    min_prefix_tokens: int,
+) -> str:
+    lines = [
+        "# Locality Policy Pack Report",
+        "",
+        f"Input trace: `{trace_path}`",
+        "",
+        "This report runs a sanitized trace through Locality's offline replay and "
+        "autotune loop, then emits a report-only runtime policy pack. It is a "
+        "decision aid, not an automatic production config change.",
+        "",
+        "## Recommended Policy",
+        "",
+        "```yaml",
+        "routing:",
+        f"  policy: {autotune.winner.policy_name}",
+        f"  lease_ms: {lease_ms}",
+        f"  min_prefix_tokens: {min_prefix_tokens}",
+        "```",
+        "",
+        str(autotune.recommendation["reason"]),
+        "",
+        "## Offline Replay",
+        "",
+        "| Policy | Worker Counts | Switches | Imbalance | Locality Tokens | Missed Tokens |",
+        "|---|---:|---:|---:|---:|---:|",
+    ]
+    for policy, result in replay.policies.items():
+        worker_counts = " / ".join(
+            str(count) for _, count in sorted(result.worker_counts.items())
+        )
+        lines.append(
+            "| "
+            f"`{policy}` | {worker_counts} | {result.session_worker_switch_count} | "
+            f"{result.worker_distribution_imbalance} | "
+            f"{result.estimated_locality_cache_value_tokens} | "
+            f"{result.estimated_missed_locality_cache_value_tokens} |"
+        )
+    lines.extend(
+        [
+            "",
+            "## What The Pack Contains",
+            "",
+            "- `profile.json`: sanitized workload profile and selected policy signals.",
+            "- `policy.yaml`: report-only runtime policy pack.",
+            "- `replay_results.csv`: policy comparison table for quick inspection.",
+            "- `policy_replay_lab/`: full replay JSON and Markdown.",
+            "- `policy_autotune/`: full autotune JSON and Markdown.",
+            "",
+            "## Caveat",
+            "",
+            "This pack is offline evidence. Validate it against a local or Modal "
+            "OpenAI-compatible backend before changing live routing behavior.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def _render_demo_report(

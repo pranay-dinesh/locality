@@ -115,6 +115,12 @@ It writes a report-only policy pack:
 .locality/demo/report.md
 ```
 
+For your own sanitized trace, generate the same kind of policy pack directly:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\my_policy_pack
+```
+
 For the underlying commands, run the no-GPU proof path manually:
 
 ```powershell
@@ -625,14 +631,15 @@ Use these as lab tools, not public product claims.
 | Command | Purpose |
 |---|---|
 | `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, `policy.yaml`, replay CSV, and report. |
+| `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
-| `locality collect` | Collect GPU telemetry into SQLite from `mock`, `auto`, or NVIDIA providers. |
-| `locality analyze` | Analyze a telemetry DB and write summary reports. |
-| `locality calibrate-mpc` | Calibrate thermal-headroom MPC settings from prior experiment summaries. |
-| `locality replay-control` | Replay a control policy against recorded telemetry/events. |
-| `locality compare-runs` | Compare analyzed run summaries. |
-| `locality summarize-comparisons` | Aggregate multiple comparison reports into a robustness summary. |
+| `locality collect` | Supporting research command: collect GPU telemetry into SQLite from `mock`, `auto`, or NVIDIA providers. |
+| `locality analyze` | Supporting research command: analyze a telemetry DB and write summary reports. |
+| `locality calibrate-mpc` | Research command: calibrate thermal-headroom MPC settings from prior experiment summaries. |
+| `locality replay-control` | Research command: replay a control policy against recorded telemetry/events. |
+| `locality compare-runs` | Research command: compare analyzed run summaries. |
+| `locality summarize-comparisons` | Research command: aggregate multiple comparison reports into a robustness summary. |
 
 ### Policy Lab Commands
 
