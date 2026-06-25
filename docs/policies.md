@@ -139,9 +139,13 @@ a production scheduler.
 ```text
 .locality/demo/
   profile.json
+  agent_trace_check.json
+  agent_trace_check.md
   policy.yaml
   replay_results.csv
   report.md
+  policy_pack_check.json
+  policy_pack_check.md
 ```
 
 The pack is not a production config. It is an evidence-backed starting point
