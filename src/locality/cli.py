@@ -102,6 +102,7 @@ from locality.policy_validation import run_policy_validation_ledger
 from locality.telemetry.base import TelemetryProvider
 from locality.telemetry.providers import ProviderSelectionError, select_provider
 from locality.telemetry.storage import connect, create_run, finalize_run, initialize_schema
+from locality.trace_check import TraceValidationReport, validate_agent_trace
 from locality.workloads.synthetic_torch import SyntheticWorkloadConfig, run_synthetic_workload
 from locality.workloads.external import ExternalJobSpec
 from locality.workloads.external_serving import (
@@ -580,6 +581,49 @@ def _print_policy_pack_validation(validation: PolicyPackValidationReport) -> Non
     table.add_column("Evidence")
     for check in validation.checks:
         style = "green" if check.status == "pass" else "red"
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
+
+
+@app.command("trace-check")
+def trace_check_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized agent trace file or directory containing agent_trace.jsonl.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for agent_trace_check.json and .md.",
+    ),
+) -> None:
+    """Preflight an agent trace for privacy, replayability, and routing signal."""
+
+    try:
+        validation = validate_agent_trace(trace_path=trace, out_dir=out)
+    except Exception as exc:
+        console.print(f"[red]Trace check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_trace_validation(validation)
+    if validation.status == "fail":
+        raise typer.Exit(code=2)
+
+
+def _print_trace_validation(validation: TraceValidationReport) -> None:
+    table = Table(title="Locality Agent Trace Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
         table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
     console.print(table)
     console.print(f"Status: {validation.status}")

@@ -115,7 +115,15 @@ It writes a report-only policy pack:
 .locality/demo/report.md
 ```
 
-For your own sanitized trace, generate the same kind of policy pack directly:
+For your own sanitized trace, first check that it is readable, useful, and does
+not appear to contain raw prompts, completions, tool outputs, or common secret
+patterns:
+
+```powershell
+.venv\Scripts\locality.exe trace-check --trace data\agent_trace_examples\policy_replay_lab
+```
+
+Then generate the same kind of policy pack directly:
 
 ```powershell
 .venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\my_policy_pack
@@ -637,6 +645,7 @@ Use these as lab tools, not public product claims.
 | Command | Purpose |
 |---|---|
 | `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, `policy.yaml`, replay CSV, and report. |
+| `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |

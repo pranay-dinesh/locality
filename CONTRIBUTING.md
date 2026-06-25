@@ -42,6 +42,7 @@ For public-demo changes, also run:
 For policy-pack changes, generate and validate the bundled trace pack:
 
 ```powershell
+.venv\Scripts\locality.exe trace-check --trace data\agent_trace_examples\policy_replay_lab
 .venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\my_policy_pack
 .venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack
 ```
