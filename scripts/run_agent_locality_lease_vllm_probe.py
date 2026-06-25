@@ -384,6 +384,9 @@ def percentile(values: list[float], q: float) -> float | None:
 def summarize_policy(
     *,
     policy: str,
+    engine: str = "unknown",
+    model: str = "unknown",
+    base_urls: list[str] | None = None,
     workload_shape: str,
     endpoint_count: int,
     session_count: int,
@@ -458,6 +461,9 @@ def summarize_policy(
     max_worker_prefill_token_share = _max_share(estimated_prefill_tokens_by_worker)
     return {
         "policy": policy,
+        "engine": engine,
+        "model": model,
+        "base_urls": base_urls or [],
         "workload_shape": workload_shape,
         "endpoint_count": endpoint_count,
         "session_count": session_count,
@@ -882,6 +888,9 @@ def run_probe(args: argparse.Namespace) -> Path:
     )
     summary = summarize_policy(
         policy=args.policy,
+        engine=args.engine,
+        model=args.model,
+        base_urls=base_urls,
         workload_shape=args.workload_shape,
         endpoint_count=len(endpoints),
         session_count=args.sessions,

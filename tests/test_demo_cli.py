@@ -22,6 +22,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "policy-replay-lab",
         "policy-autotune",
         "agent-locality-proof",
+        "agent-locality-compare",
     ):
         assert command in result.output
 

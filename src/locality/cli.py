@@ -94,6 +94,7 @@ from locality.policy_pack import (
     PolicyPackValidationReport,
     validate_policy_pack,
 )
+from locality.policy_probe_compare import run_agent_locality_probe_comparison
 from locality.policy_proof import run_agent_locality_skewed_proof
 from locality.policy_replay import (
     DEFAULT_POLICY_SWEEP_LEASE_MS,
@@ -2890,6 +2891,61 @@ def agent_locality_proof_cmd(
     console.print(f"Recommendation: {proof.recommendation['policy_label']}")
     console.print(str(proof.recommendation["why"]), soft_wrap=True)
     console.print(f"Report: {proof.out_dir}")
+
+
+@app.command("agent-locality-compare")
+def agent_locality_compare_cmd(
+    summary: list[str] = typer.Option(
+        ...,
+        "--summary",
+        help=(
+            "Single-policy summary path as path or policy=path. Repeat for "
+            "round-robin, session-affinity, and agent-locality-lease."
+        ),
+    ),
+    out: Path = typer.Option(..., "--out", help="Output comparison report directory."),
+) -> None:
+    """Compare single-policy agent-locality probe summaries."""
+
+    try:
+        comparison = run_agent_locality_probe_comparison(
+            summary_specs=summary,
+            out_dir=out,
+        )
+    except Exception as exc:
+        console.print(f"[red]Agent locality comparison failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Agent Locality Probe Comparison")
+    table.add_column("Policy", no_wrap=True)
+    table.add_column("Split", justify="right")
+    table.add_column("Switches", justify="right")
+    table.add_column("Imbal", justify="right")
+    table.add_column("Prefix hit", justify="right")
+    table.add_column("p95 TTFT", justify="right")
+    table.add_column("p95 latency", justify="right")
+    table.add_column("Duration", justify="right")
+    for observation in comparison.observations:
+        split = " / ".join(
+            str(count) for _, count in sorted(observation.upstream_counts.items())
+        )
+        table.add_row(
+            observation.policy,
+            split,
+            str(observation.session_worker_switch_count),
+            str(observation.worker_request_imbalance),
+            f"{observation.expected_worker_prefix_hit_ratio * 100:.1f}%",
+            f"{observation.ttft_p95_ms:.3f} ms",
+            f"{observation.latency_p95_ms:.3f} ms",
+            f"{observation.duration_sec:.3f} s",
+        )
+    console.print(table)
+    console.print(
+        f"Recommendation: {comparison.recommendation['status']} "
+        f"/ {comparison.recommendation['policy']}"
+    )
+    console.print(str(comparison.recommendation["why"]), soft_wrap=True)
+    console.print(f"Report: {comparison.out_dir}")
 
 
 @app.command("compare-runs", hidden=True)

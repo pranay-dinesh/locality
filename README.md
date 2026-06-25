@@ -567,6 +567,19 @@ least two workers or upstream labels. In that case the generated pack should
 say `routing.policy: no-routing-change`; use it as trace/telemetry evidence,
 not as a routing recommendation.
 
+When you have two OpenAI-compatible endpoints, run the same workload once per
+policy and compare the generated summaries:
+
+```powershell
+.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy round-robin --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --workload-shape skewed-agent --out-dir runs\agent_locality_round_robin
+.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy session-affinity --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --workload-shape skewed-agent --out-dir runs\agent_locality_session_affinity
+.venv\Scripts\python.exe scripts\run_agent_locality_lease_vllm_probe.py --policy agent-locality-lease --base-urls http://127.0.0.1:8000/v1,http://127.0.0.1:8001/v1 --model Qwen/Qwen2.5-1.5B-Instruct --workload-shape skewed-agent --lease-ms 250 --min-prefix-tokens 1600 --out-dir runs\agent_locality_lease
+.venv\Scripts\locality.exe agent-locality-compare --summary runs\agent_locality_round_robin --summary runs\agent_locality_session_affinity --summary runs\agent_locality_lease --out reports\agent_locality_compare
+```
+
+The comparison report writes `agent_locality_probe_comparison.md` plus a
+proof-compatible `agent_locality_lease_comparison_summary.json`.
+
 ### Workflow 5: Run Fresh Modal/vLLM Validation
 
 Use this when offline evidence is specific enough to justify cloud spend.
@@ -661,6 +674,7 @@ packs, and live validation packets.
 | `locality policy-autotune` | Search `lease_ms` and `min_prefix_tokens` for phase-locality leases. |
 | `locality policy-validation-ledger` | Join an offline prediction to live or recorded validation evidence. |
 | `locality agent-locality-proof` | Package skewed validation evidence into a concise proof report. |
+| `locality agent-locality-compare` | Combine single-policy live probe summaries into a side-by-side locality, balance, and latency report. |
 
 ### Archived/Internal Commands
 
@@ -970,6 +984,7 @@ src/locality/
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
   policy_pack.py             Report-only runtime policy pack validation
+  policy_probe_compare.py    Compare single-policy live probe summaries
   policy_validation.py       Prediction vs validation ledger
   policy_proof.py            Skewed locality proof packager
   trace_check.py             Sanitized trace privacy/replayability preflight

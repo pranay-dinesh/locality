@@ -71,6 +71,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "policy-validation-ledger",
     "policy-autotune",
     "agent-locality-proof",
+    "agent-locality-compare",
 )
 
 ARCHIVED_CLI_COMMANDS = (
