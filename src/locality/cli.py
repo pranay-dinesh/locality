@@ -201,6 +201,42 @@ def _nvidia_gpu_detected() -> bool:
     return result.returncode == 0 and "GPU" in result.stdout
 
 
+def _openai_models_url(base_url: str) -> str:
+    return f"{base_url.rstrip('/')}/models"
+
+
+def _probe_openai_models_endpoint(base_url: str, *, timeout_sec: float = 0.5) -> str:
+    url = _openai_models_url(base_url)
+    try:
+        with urlopen(url, timeout=timeout_sec) as response:
+            status = getattr(response, "status", 200)
+            if isinstance(status, int) and status >= 400:
+                return f"no (HTTP {status} from {url})"
+            payload = response.read(1024 * 1024)
+    except (OSError, URLError) as exc:
+        return f"no ({_short_error(exc)})"
+    try:
+        parsed = json.loads(payload.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return "yes (reachable, non-JSON response)"
+    if isinstance(parsed, dict):
+        models = parsed.get("data")
+        if isinstance(models, list):
+            return f"yes ({len(models)} models)"
+    return "yes (reachable)"
+
+
+def _endpoint_probe_status(*, base_url: str, enabled: bool) -> str:
+    if not enabled:
+        return "skipped"
+    return _probe_openai_models_endpoint(base_url)
+
+
+def _short_error(exc: BaseException) -> str:
+    message = str(exc).splitlines()[0] if str(exc) else exc.__class__.__name__
+    return message[:80]
+
+
 def _build_provider(provider_name: str) -> TelemetryProvider:
     try:
         selection = select_provider(provider_name)
@@ -1082,11 +1118,29 @@ def _render_demo_report(
 
 
 @app.command("doctor")
-def doctor() -> None:
+def doctor(
+    probe_endpoints: bool = typer.Option(
+        True,
+        "--probe-endpoints/--skip-endpoints",
+        help="Probe local OpenAI-compatible /models endpoints with short timeouts.",
+    ),
+    openai_base_url: str = typer.Option(
+        "http://127.0.0.1:8000/v1",
+        "--openai-base-url",
+        help="Local vLLM/SGLang/OpenAI-compatible base URL to probe.",
+    ),
+    ollama_base_url: str = typer.Option(
+        "http://127.0.0.1:11434/v1",
+        "--ollama-base-url",
+        help="Ollama OpenAI-compatible base URL to probe.",
+    ),
+) -> None:
     """Check the local environment without requiring GPU hardware."""
 
     sqlite_ok, sqlite_status = _sqlite_write_test()
     nvidia_smi_detected = shutil.which("nvidia-smi") is not None
+    ollama_detected = shutil.which("ollama") is not None
+    modal_detected = shutil.which("modal") is not None or _module_available("modal")
 
     table = Table(title="Locality Doctor")
     table.add_column("Check")
@@ -1101,6 +1155,17 @@ def doctor() -> None:
     table.add_row("SQLite write test", sqlite_status)
     table.add_row("Torch installed", _yes_no(_module_available("torch")))
     table.add_row("vLLM installed", _yes_no(_module_available("vllm")))
+    table.add_row("SGLang installed", _yes_no(_module_available("sglang")))
+    table.add_row("Ollama executable", _yes_no(ollama_detected))
+    table.add_row(
+        "Ollama /v1/models",
+        _endpoint_probe_status(base_url=ollama_base_url, enabled=probe_endpoints),
+    )
+    table.add_row(
+        "OpenAI-compatible /v1/models",
+        _endpoint_probe_status(base_url=openai_base_url, enabled=probe_endpoints),
+    )
+    table.add_row("Modal CLI installed", _yes_no(modal_detected))
     console.print(table)
 
     if not sqlite_ok:

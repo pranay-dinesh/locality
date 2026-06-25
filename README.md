@@ -186,6 +186,20 @@ reports/advisor_joined_context_example/advisor_summary.md
 reports/advisor_joined_context_example/suitability_matrix.csv
 ```
 
+Check local readiness before using a real backend:
+
+```powershell
+.venv\Scripts\locality.exe doctor
+```
+
+`doctor` checks Python, SQLite, NVIDIA tooling, optional serving modules, Modal,
+Ollama, and local OpenAI-compatible `/v1/models` endpoints. Use
+`--skip-endpoints` when you only want static environment checks:
+
+```powershell
+.venv\Scripts\locality.exe doctor --skip-endpoints
+```
+
 Run the full local test suite:
 
 ```powershell

@@ -24,6 +24,7 @@ From a fresh clone:
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
+.venv\Scripts\locality.exe doctor --skip-endpoints
 ```
 
 Run the bundled offline demo:

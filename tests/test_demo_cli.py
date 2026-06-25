@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 from typer.testing import CliRunner
 
+from locality import cli as cli_module
 from locality.cli import app
 
 
@@ -40,6 +41,66 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "summarize-comparisons",
     ):
         assert archived_command not in result.output
+
+
+def test_doctor_reports_backend_readiness_without_endpoint_probe(monkeypatch) -> None:
+    monkeypatch.setattr(cli_module, "_sqlite_write_test", lambda: (True, "pass"))
+    monkeypatch.setattr(cli_module, "_nvidia_gpu_detected", lambda: False)
+    monkeypatch.setattr(cli_module, "_dcgm_reachable", lambda: False)
+    monkeypatch.setattr(
+        cli_module,
+        "_module_available",
+        lambda name: name in {"torch", "vllm"},
+    )
+    monkeypatch.setattr(
+        cli_module.shutil,
+        "which",
+        lambda name: "tool" if name in {"ollama", "modal"} else None,
+    )
+
+    result = CliRunner().invoke(app, ["doctor", "--skip-endpoints"])
+
+    assert result.exit_code == 0, result.output
+    assert "Torch installed" in result.output
+    assert "vLLM installed" in result.output
+    assert "SGLang installed" in result.output
+    assert "Ollama executable" in result.output
+    assert "Ollama /v1/models" in result.output
+    assert "OpenAI-compatible /v1/models" in result.output
+    assert "Modal CLI installed" in result.output
+    assert "skipped" in result.output
+
+
+def test_doctor_probes_configured_openai_compatible_endpoints(monkeypatch) -> None:
+    probed: list[str] = []
+
+    def fake_endpoint_probe(*, base_url: str, enabled: bool) -> str:
+        assert enabled
+        probed.append(base_url)
+        return f"yes ({base_url})"
+
+    monkeypatch.setattr(cli_module, "_sqlite_write_test", lambda: (True, "pass"))
+    monkeypatch.setattr(cli_module, "_nvidia_gpu_detected", lambda: False)
+    monkeypatch.setattr(cli_module, "_dcgm_reachable", lambda: False)
+    monkeypatch.setattr(cli_module, "_module_available", lambda name: False)
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: None)
+    monkeypatch.setattr(cli_module, "_endpoint_probe_status", fake_endpoint_probe)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "doctor",
+            "--ollama-base-url",
+            "http://ollama.local/v1",
+            "--openai-base-url",
+            "http://vllm.local/v1",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "yes (http://ollama.local/v1)" in result.output
+    assert "yes (http://vllm.local/v1)" in result.output
+    assert probed == ["http://ollama.local/v1", "http://vllm.local/v1"]
 
 
 def test_demo_writes_policy_pack(tmp_path) -> None:
