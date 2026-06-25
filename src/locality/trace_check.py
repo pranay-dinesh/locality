@@ -326,10 +326,13 @@ def _read_raw_events(trace_path: Path) -> tuple[list[Any] | None, str | None]:
         return None, f"Trace does not exist: {trace_path}"
     try:
         if trace_path.suffix.lower() == ".json":
-            payload = json.loads(trace_path.read_text(encoding="utf-8"))
+            payload = json.loads(trace_path.read_text(encoding="utf-8-sig"))
             return _events_from_payload(payload), None
         events: list[Any] = []
-        for line_number, line in enumerate(trace_path.read_text(encoding="utf-8").splitlines(), 1):
+        for line_number, line in enumerate(
+            trace_path.read_text(encoding="utf-8-sig").splitlines(),
+            1,
+        ):
             if not line.strip():
                 continue
             event = json.loads(line)
