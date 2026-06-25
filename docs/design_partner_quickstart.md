@@ -25,6 +25,7 @@ From a fresh clone:
 py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 .venv\Scripts\locality.exe doctor --skip-endpoints
+.venv\Scripts\locality.exe doctor --skip-endpoints --json
 ```
 
 Run the bundled offline demo:

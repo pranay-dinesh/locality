@@ -1261,6 +1261,11 @@ def doctor(
         "--ollama-base-url",
         help="Ollama OpenAI-compatible base URL to probe.",
     ),
+    json_output: bool = typer.Option(
+        False,
+        "--json",
+        help="Emit machine-readable JSON for issue reports and CI diagnostics.",
+    ),
 ) -> None:
     """Check the local environment without requiring GPU hardware."""
 
@@ -1269,31 +1274,49 @@ def doctor(
     ollama_detected = shutil.which("ollama") is not None
     modal_detected = shutil.which("modal") is not None or _module_available("modal")
 
-    table = Table(title="Locality Doctor")
-    table.add_column("Check")
-    table.add_column("Result")
-    table.add_row("Python version", sys.version.split()[0])
-    table.add_row("OS", f"{platform.system()} {platform.release()}")
-    table.add_row("Hostname", socket.gethostname())
-    table.add_row("NVIDIA GPU detected", _yes_no(_nvidia_gpu_detected()))
-    table.add_row("nvidia-smi detected", _yes_no(nvidia_smi_detected))
-    table.add_row("NVML import works", _yes_no(_module_available("pynvml")))
-    table.add_row("DCGM exporter reachable", _yes_no(_dcgm_reachable()))
-    table.add_row("SQLite write test", sqlite_status)
-    table.add_row("Torch installed", _yes_no(_module_available("torch")))
-    table.add_row("vLLM installed", _yes_no(_module_available("vllm")))
-    table.add_row("SGLang installed", _yes_no(_module_available("sglang")))
-    table.add_row("Ollama executable", _yes_no(ollama_detected))
-    table.add_row(
-        "Ollama /v1/models",
-        _endpoint_probe_status(base_url=ollama_base_url, enabled=probe_endpoints),
-    )
-    table.add_row(
-        "OpenAI-compatible /v1/models",
-        _endpoint_probe_status(base_url=openai_base_url, enabled=probe_endpoints),
-    )
-    table.add_row("Modal CLI installed", _yes_no(modal_detected))
-    console.print(table)
+    checks = [
+        ("python_version", "Python version", sys.version.split()[0]),
+        ("os", "OS", f"{platform.system()} {platform.release()}"),
+        ("hostname", "Hostname", socket.gethostname()),
+        ("nvidia_gpu_detected", "NVIDIA GPU detected", _yes_no(_nvidia_gpu_detected())),
+        ("nvidia_smi_detected", "nvidia-smi detected", _yes_no(nvidia_smi_detected)),
+        ("nvml_import_works", "NVML import works", _yes_no(_module_available("pynvml"))),
+        ("dcgm_exporter_reachable", "DCGM exporter reachable", _yes_no(_dcgm_reachable())),
+        ("sqlite_write_test", "SQLite write test", sqlite_status),
+        ("torch_installed", "Torch installed", _yes_no(_module_available("torch"))),
+        ("vllm_installed", "vLLM installed", _yes_no(_module_available("vllm"))),
+        ("sglang_installed", "SGLang installed", _yes_no(_module_available("sglang"))),
+        ("ollama_executable", "Ollama executable", _yes_no(ollama_detected)),
+        (
+            "ollama_models_endpoint",
+            "Ollama /v1/models",
+            _endpoint_probe_status(base_url=ollama_base_url, enabled=probe_endpoints),
+        ),
+        (
+            "openai_compatible_models_endpoint",
+            "OpenAI-compatible /v1/models",
+            _endpoint_probe_status(base_url=openai_base_url, enabled=probe_endpoints),
+        ),
+        ("modal_cli_installed", "Modal CLI installed", _yes_no(modal_detected)),
+    ]
+    if json_output:
+        report = {
+            "schema": "locality-doctor-v1",
+            "status": "pass" if sqlite_ok else "fail",
+            "probe_endpoints": probe_endpoints,
+            "checks": [
+                {"name": name, "label": label, "result": result}
+                for name, label, result in checks
+            ],
+        }
+        typer.echo(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        table = Table(title="Locality Doctor")
+        table.add_column("Check")
+        table.add_column("Result")
+        for _, label, result in checks:
+            table.add_row(label, result)
+        console.print(table)
 
     if not sqlite_ok:
         raise typer.Exit(code=1)

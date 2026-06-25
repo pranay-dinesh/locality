@@ -188,6 +188,7 @@ Ollama, and local OpenAI-compatible `/v1/models` endpoints. Use
 
 ```powershell
 .venv\Scripts\locality.exe doctor --skip-endpoints
+.venv\Scripts\locality.exe doctor --skip-endpoints --json
 ```
 
 Run the full local test suite:

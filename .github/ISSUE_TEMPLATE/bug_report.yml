@@ -19,8 +19,8 @@ body:
     id: doctor
     attributes:
       label: Doctor output
-      description: Run `locality doctor --skip-endpoints` and paste the table.
-      render: text
+      description: Run `locality doctor --skip-endpoints --json` and paste the JSON. The table form is also fine if JSON is unavailable.
+      render: json
     validations:
       required: true
   - type: textarea

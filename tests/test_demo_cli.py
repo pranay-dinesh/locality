@@ -111,6 +111,31 @@ def test_doctor_probes_configured_openai_compatible_endpoints(monkeypatch) -> No
     assert probed == ["http://ollama.local/v1", "http://vllm.local/v1"]
 
 
+def test_doctor_can_emit_machine_readable_json(monkeypatch) -> None:
+    monkeypatch.setattr(cli_module, "_sqlite_write_test", lambda: (True, "pass"))
+    monkeypatch.setattr(cli_module, "_nvidia_gpu_detected", lambda: False)
+    monkeypatch.setattr(cli_module, "_dcgm_reachable", lambda: False)
+    monkeypatch.setattr(
+        cli_module,
+        "_module_available",
+        lambda name: name in {"torch"},
+    )
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: None)
+
+    result = CliRunner().invoke(app, ["doctor", "--skip-endpoints", "--json"])
+
+    assert result.exit_code == 0, result.output
+    report = json.loads(result.output)
+    assert report["schema"] == "locality-doctor-v1"
+    assert report["status"] == "pass"
+    assert report["probe_endpoints"] is False
+    checks = {check["name"]: check for check in report["checks"]}
+    assert checks["sqlite_write_test"]["result"] == "pass"
+    assert checks["torch_installed"]["result"] == "yes"
+    assert checks["ollama_models_endpoint"]["result"] == "skipped"
+    assert checks["openai_compatible_models_endpoint"]["result"] == "skipped"
+
+
 def test_demo_writes_policy_pack(tmp_path) -> None:
     out = tmp_path / "demo"
 
