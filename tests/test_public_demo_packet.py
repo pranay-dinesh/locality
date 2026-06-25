@@ -149,6 +149,7 @@ def test_generate_public_demo_packet_writes_shareable_tables(tmp_path: Path) -> 
     assert readiness_checks["linkedin_draft_claim_safe"] == "pass"
     assert readiness_checks["visual_assets_postable"] == "pass"
     assert readiness_checks["open_source_hygiene_present"] == "pass"
+    assert readiness_checks["public_cli_surface_focused"] == "pass"
     assets = [Path(path) for path in asset_result["assets"]]
     assert {asset.name for asset in assets} == {
         "01_import_readiness.png",

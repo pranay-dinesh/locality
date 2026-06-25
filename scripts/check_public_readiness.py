@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
+import sys
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -53,6 +56,33 @@ REQUIRED_OPEN_SOURCE_FILES = (
     "CODE_OF_CONDUCT.md",
     ".github/workflows/ci.yml",
     "docs/architecture.md",
+)
+
+REQUIRED_PUBLIC_CLI_COMMANDS = (
+    "demo",
+    "trace-check",
+    "policy-pack",
+    "policy-pack-check",
+    "doctor",
+    "agent-gateway",
+    "policy-replay-lab",
+    "policy-sweep",
+    "policy-discovery-suite",
+    "policy-validation-ledger",
+    "policy-autotune",
+    "agent-locality-proof",
+)
+
+ARCHIVED_CLI_COMMANDS = (
+    "advisor",
+    "workload",
+    "experiment",
+    "collect",
+    "analyze",
+    "calibrate-mpc",
+    "replay-control",
+    "compare-runs",
+    "summarize-comparisons",
 )
 
 
@@ -115,6 +145,7 @@ def check_public_readiness(
         _check_visual_assets(packet_dir, outputs),
         _check_project_metadata(repo_root),
         _check_open_source_hygiene(repo_root),
+        _check_public_cli_surface(repo_root),
     ]
     status = "pass" if all(check["status"] == "pass" for check in checks) else "fail"
     report: dict[str, Any] = {
@@ -334,6 +365,60 @@ def _check_open_source_hygiene(repo_root: Path) -> dict[str, str]:
         "pass",
         str(len(REQUIRED_OPEN_SOURCE_FILES)),
         "License, governance, CI, and architecture files are present.",
+    )
+
+
+def _check_public_cli_surface(repo_root: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    src_path = str((repo_root / "src").resolve())
+    existing_pythonpath = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = (
+        src_path if not existing_pythonpath else os.pathsep.join((src_path, existing_pythonpath))
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "locality.cli", "--help"],
+            cwd=repo_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _check(
+            "public_cli_surface_focused",
+            "fail",
+            str(exc),
+            "Make `python -m locality.cli --help` runnable from the repository root.",
+        )
+    help_text = f"{result.stdout}\n{result.stderr}".lower()
+    if result.returncode != 0:
+        return _check(
+            "public_cli_surface_focused",
+            "fail",
+            f"exit={result.returncode}",
+            "Fix the CLI before publishing the public demo packet.",
+        )
+    missing = [command for command in REQUIRED_PUBLIC_CLI_COMMANDS if command not in help_text]
+    exposed = [command for command in ARCHIVED_CLI_COMMANDS if command in help_text]
+    if missing or exposed:
+        evidence: list[str] = []
+        if missing:
+            evidence.append("missing: " + ", ".join(missing))
+        if exposed:
+            evidence.append("archived exposed: " + ", ".join(exposed))
+        return _check(
+            "public_cli_surface_focused",
+            "fail",
+            "; ".join(evidence),
+            "Keep default `locality --help` focused on demo, trace-check, policy packs, gateway, and policy lab.",
+        )
+    return _check(
+        "public_cli_surface_focused",
+        "pass",
+        f"{len(REQUIRED_PUBLIC_CLI_COMMANDS)} public commands",
+        "Default CLI help stays focused on the trace-to-policy-pack loop.",
     )
 
 
