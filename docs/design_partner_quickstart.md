@@ -28,6 +28,8 @@ py -3.11 -m venv .venv
 .venv\Scripts\locality.exe doctor --skip-endpoints --json
 ```
 
+The JSON form redacts the local hostname by default for safer sharing.
+
 Run the bundled offline demo:
 
 ```powershell

@@ -199,6 +199,10 @@ modules, Modal, Ollama, and local OpenAI-compatible `/v1/models` endpoints. Use
 .venv\Scripts\locality.exe doctor --skip-endpoints --json
 ```
 
+`doctor --json` redacts the local hostname by default so the output is safe to
+paste into a public issue. Use `--include-hostname` only for private/internal
+debugging.
+
 Run the full local test suite:
 
 ```powershell

@@ -19,7 +19,7 @@ body:
     id: doctor
     attributes:
       label: Doctor output
-      description: Run `locality doctor --skip-endpoints --json` and paste the JSON. The table form is also fine if JSON is unavailable.
+      description: Run `locality doctor --skip-endpoints --json` and paste the JSON. Hostname is redacted by default; do not use `--include-hostname` for public issues.
       render: json
     validations:
       required: true

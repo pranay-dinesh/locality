@@ -1347,6 +1347,11 @@ def doctor(
         "--json",
         help="Emit machine-readable JSON for issue reports and CI diagnostics.",
     ),
+    include_hostname: bool = typer.Option(
+        False,
+        "--include-hostname",
+        help="Include the local hostname in JSON output. Table output always shows it.",
+    ),
 ) -> None:
     """Check the local environment without requiring GPU hardware."""
 
@@ -1356,11 +1361,13 @@ def doctor(
     amd_smi_detected = shutil.which("amd-smi") is not None
     ollama_detected = shutil.which("ollama") is not None
     modal_detected = shutil.which("modal") is not None or _module_available("modal")
+    hostname = socket.gethostname()
+    hostname_result = hostname if (not json_output or include_hostname) else "<redacted-hostname>"
 
     checks = [
         ("python_version", "Python version", sys.version.split()[0]),
         ("os", "OS", f"{platform.system()} {platform.release()}"),
-        ("hostname", "Hostname", socket.gethostname()),
+        ("hostname", "Hostname", hostname_result),
         ("nvidia_gpu_detected", "NVIDIA GPU detected", _yes_no(_nvidia_gpu_detected())),
         ("nvidia_smi_detected", "nvidia-smi detected", _yes_no(nvidia_smi_detected)),
         ("nvml_import_works", "NVML import works", _yes_no(_module_available("pynvml"))),

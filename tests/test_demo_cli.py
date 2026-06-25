@@ -124,6 +124,7 @@ def test_doctor_can_emit_machine_readable_json(monkeypatch) -> None:
         lambda name: name in {"torch"},
     )
     monkeypatch.setattr(cli_module.shutil, "which", lambda name: None)
+    monkeypatch.setattr(cli_module.socket, "gethostname", lambda: "private-host")
 
     result = CliRunner().invoke(app, ["doctor", "--skip-endpoints", "--json"])
 
@@ -133,6 +134,7 @@ def test_doctor_can_emit_machine_readable_json(monkeypatch) -> None:
     assert report["status"] == "pass"
     assert report["probe_endpoints"] is False
     checks = {check["name"]: check for check in report["checks"]}
+    assert checks["hostname"]["result"] == "<redacted-hostname>"
     assert checks["sqlite_write_test"]["result"] == "pass"
     assert checks["torch_installed"]["result"] == "yes"
     assert checks["amd_gpu_detected"]["result"] == "no"
@@ -140,6 +142,14 @@ def test_doctor_can_emit_machine_readable_json(monkeypatch) -> None:
     assert checks["amd_smi_detected"]["result"] == "no"
     assert checks["ollama_models_endpoint"]["result"] == "skipped"
     assert checks["openai_compatible_models_endpoint"]["result"] == "skipped"
+
+    included = CliRunner().invoke(
+        app,
+        ["doctor", "--skip-endpoints", "--json", "--include-hostname"],
+    )
+    assert included.exit_code == 0, included.output
+    included_checks = {check["name"]: check for check in json.loads(included.output)["checks"]}
+    assert included_checks["hostname"]["result"] == "private-host"
 
 
 def test_doctor_detects_amd_gpu_from_rocm_smi(monkeypatch) -> None:
