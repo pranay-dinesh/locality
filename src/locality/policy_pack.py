@@ -4,11 +4,14 @@ import csv
 import hashlib
 import json
 import re
+import stat
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal, TypeGuard
+from zipfile import ZipInfo
 
 import yaml
 
@@ -18,6 +21,7 @@ POLICY_PACK_SCHEMA = "locality-runtime-policy-pack-v1"
 PROFILE_SCHEMA = "locality-agent-performance-profile-v1"
 POLICY_PACK_CHECK_SCHEMA = "locality-policy-pack-check-v1"
 POLICY_PACK_MANIFEST_SCHEMA = "locality-policy-pack-manifest-v1"
+MAX_POLICY_PACK_ARCHIVE_BYTES = 100 * 1024 * 1024
 NO_ROUTING_CHANGE_POLICY = "no-routing-change"
 ALLOWED_POLICY_NAMES = frozenset(
     (*REPLAY_POLICIES, "phase-locality-lease", NO_ROUTING_CHANGE_POLICY)
@@ -118,6 +122,39 @@ def validate_policy_pack(
     )
     _write_validation_report(report)
     return report
+
+
+def validate_policy_pack_archive(
+    *,
+    archive_path: Path,
+    out_dir: Path | None = None,
+    max_uncompressed_bytes: int = MAX_POLICY_PACK_ARCHIVE_BYTES,
+) -> PolicyPackValidationReport:
+    """Safely extract and validate a zipped policy pack."""
+
+    if not archive_path.exists() or not archive_path.is_file():
+        raise ValueError(f"policy pack archive not found: {archive_path}")
+    if not zipfile.is_zipfile(archive_path):
+        raise ValueError(f"policy pack archive is not a zip file: {archive_path}")
+
+    if out_dir is not None:
+        pack_dir = _archive_extraction_dir(archive_path=archive_path, out_dir=out_dir)
+        _safe_extract_policy_pack_archive(
+            archive_path=archive_path,
+            pack_dir=pack_dir,
+            max_uncompressed_bytes=max_uncompressed_bytes,
+        )
+        return validate_policy_pack(pack_dir=pack_dir, out_dir=out_dir)
+
+    with tempfile.TemporaryDirectory(prefix="locality-policy-pack-") as raw_tmp_dir:
+        pack_dir = Path(raw_tmp_dir) / "pack"
+        pack_dir.mkdir()
+        _safe_extract_policy_pack_archive(
+            archive_path=archive_path,
+            pack_dir=pack_dir,
+            max_uncompressed_bytes=max_uncompressed_bytes,
+        )
+        return validate_policy_pack(pack_dir=pack_dir, out_dir=out_dir)
 
 
 def create_policy_pack_archive(
@@ -767,6 +804,58 @@ def _archive_member_paths(
             raise ValueError(f"manifest artifact is not archiveable: {relative_path}")
         members[relative_path] = path
     return tuple((relative_path, members[relative_path]) for relative_path in sorted(members))
+
+
+def _archive_extraction_dir(*, archive_path: Path, out_dir: Path) -> Path:
+    archive_digest = _sha256_file(archive_path)[:12]
+    return out_dir / f"extracted_policy_pack_{archive_digest}"
+
+
+def _safe_extract_policy_pack_archive(
+    *,
+    archive_path: Path,
+    pack_dir: Path,
+    max_uncompressed_bytes: int,
+) -> None:
+    total_size = 0
+    seen_files: set[str] = set()
+    with zipfile.ZipFile(archive_path) as archive:
+        for info in archive.infolist():
+            member_name = _safe_archive_member_name(info)
+            if info.is_dir():
+                continue
+            total_size += info.file_size
+            if total_size > max_uncompressed_bytes:
+                raise ValueError(
+                    "policy pack archive exceeds "
+                    f"{max_uncompressed_bytes} uncompressed bytes"
+                )
+            if member_name in seen_files:
+                raise ValueError(f"policy pack archive has duplicate file: {member_name}")
+            seen_files.add(member_name)
+            target = pack_dir / member_name
+            if not _is_safe_pack_child(pack_dir=pack_dir, path=target):
+                raise ValueError(f"policy pack archive member escapes pack directory: {member_name}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with archive.open(info) as source, target.open("wb") as destination:
+                destination.write(source.read())
+    if "manifest.json" not in seen_files:
+        raise ValueError("policy pack archive is missing manifest.json")
+
+
+def _safe_archive_member_name(info: ZipInfo) -> str:
+    name = info.filename
+    if "\\" in name:
+        raise ValueError(f"policy pack archive member must use POSIX paths: {name}")
+    raw_path = PurePosixPath(name)
+    if raw_path.is_absolute():
+        raise ValueError(f"policy pack archive member must be relative: {name}")
+    parts = raw_path.parts
+    if not parts or any(part in {"", ".", ".."} or ":" in part for part in parts):
+        raise ValueError(f"policy pack archive member has unsafe path: {name}")
+    if stat.S_IFMT(info.external_attr >> 16) == stat.S_IFLNK:
+        raise ValueError(f"policy pack archive member must not be a symlink: {name}")
+    return raw_path.as_posix()
 
 
 def _manifest_artifact_entry(*, pack_dir: Path, path: Path) -> dict[str, Any]:

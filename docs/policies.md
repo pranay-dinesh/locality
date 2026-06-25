@@ -166,6 +166,17 @@ The archive command reruns policy-pack validation and includes only
 evidence file after generation, the manifest hash check fails and no archive is
 written.
 
+Recipients can verify the archive without manually extracting it:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip
+```
+
+For zip inputs, the check command writes a sidecar check directory named
+`<zip-stem>_policy_pack_check` unless `--out` is provided. The directory includes
+the check JSON/Markdown plus a safely extracted copy of the archive under a
+content-hash folder, so the verifier can inspect exactly what was checked.
+
 ## What To Build Next
 
 The highest-value policy extensions are:

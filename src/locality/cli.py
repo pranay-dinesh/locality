@@ -94,6 +94,7 @@ from locality.policy_pack import (
     PolicyPackValidationReport,
     create_policy_pack_archive,
     validate_policy_pack,
+    validate_policy_pack_archive,
     write_policy_pack_manifest,
 )
 from locality.policy_probe_compare import run_agent_locality_probe_comparison
@@ -579,7 +580,7 @@ def policy_pack_check_cmd(
     pack: Path = typer.Option(
         ...,
         "--pack",
-        help="Policy pack directory containing profile.json and policy.yaml.",
+        help="Policy pack directory or .zip archive containing profile.json and policy.yaml.",
     ),
     out: Optional[Path] = typer.Option(
         None,
@@ -590,7 +591,13 @@ def policy_pack_check_cmd(
     """Validate a report-only runtime policy pack before sharing or applying it."""
 
     try:
-        validation = validate_policy_pack(pack_dir=pack, out_dir=out)
+        if pack.is_file() and pack.suffix.lower() == ".zip":
+            validation = validate_policy_pack_archive(
+                archive_path=pack,
+                out_dir=out or pack.parent / f"{pack.stem}_policy_pack_check",
+            )
+        else:
+            validation = validate_policy_pack(pack_dir=pack, out_dir=out)
     except Exception as exc:
         console.print(f"[red]Policy pack check failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc

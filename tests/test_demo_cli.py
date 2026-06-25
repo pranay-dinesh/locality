@@ -404,6 +404,67 @@ def test_policy_pack_archive_refuses_tampered_pack(tmp_path) -> None:
     assert not archive.exists()
 
 
+def test_policy_pack_check_accepts_shareable_archive(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out = tmp_path / "policy-pack"
+    archive = tmp_path / "policy-pack.zip"
+    check_out = tmp_path / "archive-check"
+
+    generated = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "1600",
+        ],
+    )
+    assert generated.exit_code == 0, generated.output
+    archived = CliRunner().invoke(
+        app,
+        ["policy-pack-archive", "--pack", str(out), "--out", str(archive)],
+    )
+    assert archived.exit_code == 0, archived.output
+
+    checked = CliRunner().invoke(
+        app,
+        ["policy-pack-check", "--pack", str(archive), "--out", str(check_out)],
+    )
+
+    assert checked.exit_code == 0, checked.output
+    assert "Status: pass" in checked.output
+    check = json.loads((check_out / "policy_pack_check.json").read_text(encoding="utf-8"))
+    assert check["status"] == "pass"
+    extracted_pack = Path(check["pack_dir"])
+    assert extracted_pack.parent == check_out
+    assert extracted_pack.name.startswith("extracted_policy_pack_")
+    assert (extracted_pack / "manifest.json").exists()
+    assert archive.exists()
+
+
+def test_policy_pack_check_rejects_unsafe_archive_paths(tmp_path) -> None:
+    archive = tmp_path / "unsafe-pack.zip"
+    check_out = tmp_path / "archive-check"
+    with zipfile.ZipFile(archive, mode="w") as zipped:
+        zipped.writestr("../manifest.json", "{}")
+
+    checked = CliRunner().invoke(
+        app,
+        ["policy-pack-check", "--pack", str(archive), "--out", str(check_out)],
+    )
+
+    assert checked.exit_code == 1, checked.output
+    assert "Policy pack check failed" in checked.output
+    assert "unsafe path" in checked.output
+    assert not (tmp_path / "manifest.json").exists()
+
+
 def test_trace_check_passes_sanitized_trace(tmp_path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"

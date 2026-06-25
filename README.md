@@ -148,6 +148,17 @@ pack generation:
 .venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip
 ```
 
+Anyone who receives the archive can verify the zip directly:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip
+```
+
+For zip inputs, `policy-pack-check` writes a sidecar check directory named
+`<zip-stem>_policy_pack_check` unless `--out` is provided. That directory
+contains the check JSON/Markdown and a safely extracted copy of the exact
+archive contents under a content-hash folder.
+
 For the underlying commands, run the no-GPU proof path manually:
 
 ```powershell
