@@ -768,6 +768,28 @@ def policy_pack_check_command(out_dir: Path) -> str:
     return f"{locality_executable()} policy-pack-check --pack {powershell_quote(pack_dir)}"
 
 
+def policy_pack_archive_command(out_dir: Path) -> str:
+    packet_name = out_dir.name
+    pack_dir = Path("reports") / f"{packet_name}_policy_pack"
+    archive_path = Path("reports") / f"{packet_name}_policy_pack.zip"
+    return (
+        f"{locality_executable()} policy-pack-archive "
+        f"--pack {powershell_quote(pack_dir)} "
+        f"--out {powershell_quote(archive_path)}"
+    )
+
+
+def policy_pack_archive_check_command(out_dir: Path) -> str:
+    packet_name = out_dir.name
+    archive_path = Path("reports") / f"{packet_name}_policy_pack.zip"
+    report_dir = Path("reports") / f"{packet_name}_policy_pack_zip_check"
+    return (
+        f"{locality_executable()} policy-pack-check "
+        f"--pack {powershell_quote(archive_path)} "
+        f"--out {powershell_quote(report_dir)}"
+    )
+
+
 def advisor_import_command(out_dir: Path) -> str:
     packet_name = out_dir.name
     report_dir = Path("reports") / f"{packet_name}_import"
@@ -788,6 +810,8 @@ def next_step_commands(out_dir: Path) -> tuple[tuple[str, str], ...]:
         ("Trace preflight", trace_check_command(out_dir)),
         ("Policy pack", policy_pack_command(out_dir)),
         ("Policy pack check", policy_pack_check_command(out_dir)),
+        ("Policy pack archive", policy_pack_archive_command(out_dir)),
+        ("Policy pack archive check", policy_pack_archive_check_command(out_dir)),
         ("Advisor import check", advisor_import_command(out_dir)),
     )
 

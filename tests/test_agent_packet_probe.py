@@ -333,10 +333,15 @@ def test_next_step_commands_include_trace_policy_pack_and_advisor_checks() -> No
         "Trace preflight",
         "Policy pack",
         "Policy pack check",
+        "Policy pack archive",
+        "Policy pack archive check",
         "Advisor import check",
     ]
     assert " trace-check " in command_text
     assert " policy-pack " in command_text
     assert " policy-pack-check " in command_text
+    assert " policy-pack-archive " in command_text
     assert " advisor import-check " in command_text
     assert "agent_packet_probe_20260619T000000Z_policy_pack" in command_text
+    assert "agent_packet_probe_20260619T000000Z_policy_pack.zip" in command_text
+    assert "agent_packet_probe_20260619T000000Z_policy_pack_zip_check" in command_text

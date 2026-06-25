@@ -224,15 +224,24 @@ verified engine cache trace.
 
 ## Validate The Packet
 
-At the end of a successful run, the script prints the exact command:
+At the end of a successful run, the script prints the exact validation and
+handoff commands:
 
 ```powershell
+.venv\Scripts\locality.exe trace-check --trace runs\agent_packet_probe_<timestamp> --out reports\agent_packet_probe_<timestamp>_trace_check
+.venv\Scripts\locality.exe policy-pack --trace runs\agent_packet_probe_<timestamp> --out reports\agent_packet_probe_<timestamp>_policy_pack
+.venv\Scripts\locality.exe policy-pack-check --pack reports\agent_packet_probe_<timestamp>_policy_pack
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\agent_packet_probe_<timestamp>_policy_pack --out reports\agent_packet_probe_<timestamp>_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\agent_packet_probe_<timestamp>_policy_pack.zip --out reports\agent_packet_probe_<timestamp>_policy_pack_zip_check
 .venv\Scripts\locality.exe advisor import-check --source runs\agent_packet_probe_<timestamp> --strict-readiness --out reports\agent_packet_probe_<timestamp>_import
 ```
 
-Run that command from the repo root. Start with:
+Run those commands from the repo root. Start with:
 
 ```text
+reports/agent_packet_probe_<timestamp>_trace_check/agent_trace_check.md
+reports/agent_packet_probe_<timestamp>_policy_pack/report.md
+reports/agent_packet_probe_<timestamp>_policy_pack_zip_check/policy_pack_check.md
 reports/agent_packet_probe_<timestamp>_import/evidence_bundle.md
 reports/agent_packet_probe_<timestamp>_import/advisor_report/advisor_summary.md
 reports/agent_packet_probe_<timestamp>_import/advisor_report/suitability_matrix.csv

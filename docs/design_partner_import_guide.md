@@ -321,9 +321,9 @@ Run the probe:
 ```
 
 It writes `agent_trace.jsonl` and a native-ish `vllm_request_dump.json` under
-`runs/agent_packet_probe_<timestamp>/`, then prints the exact strict import
-check command for that packet. Use `--engine sglang --base-url
-http://127.0.0.1:30000/v1` for SGLang.
+`runs/agent_packet_probe_<timestamp>/`, then prints the exact trace-check,
+policy-pack, archive, archive-check, and strict import-check commands for that
+packet. Use `--engine sglang --base-url http://127.0.0.1:30000/v1` for SGLang.
 
 On Windows, Ollama is a useful local smoke test when vLLM/SGLang are not
 available. It writes a generic `request_dump.jsonl` rather than claiming native

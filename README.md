@@ -569,8 +569,8 @@ Longer agent-shaped run:
 .venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
-The script prints the exact `advisor import-check` command for the packet it
-writes.
+The script prints the exact trace-check, policy-pack, archive, archive-check,
+and advisor import commands for the packet it writes.
 
 It also writes an `agent_trace.jsonl` file. Feed the run directory back through
 the trace and policy-pack checks:
