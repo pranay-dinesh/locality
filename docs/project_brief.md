@@ -42,7 +42,8 @@ The current repo can:
 - replay sanitized agent traces offline across `round-robin`,
   `session-affinity`, and `agent-locality-lease`;
 - sweep lease durations and autotune phase-locality parameters such as
-  `lease_ms` and `min_prefix_tokens`;
+  `lease_ms` and `min_prefix_tokens`, with ranked `results.tsv`,
+  `progress.json`, and `best_policy.json` artifacts;
 - validate an offline recommendation against local or Modal vLLM worker
   evidence;
 - package skewed-agent validation evidence into a concise proof artifact;
@@ -141,6 +142,8 @@ Safe to claim:
   fallback, and bounded locality leases on sanitized traces.
 - It can autotune a phase-locality lease from safe counters and validate that
   recommendation against local or Modal vLLM evidence.
+- It can emit an offline AutoLocality evidence trail showing which candidate
+  beat the best baseline and by how much.
 - It can produce an evidence packet that explains locality, balance, latency,
   and tradeoffs before production routing changes.
 

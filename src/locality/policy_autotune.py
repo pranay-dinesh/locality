@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import csv
 import json
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Iterable, Literal
 
@@ -26,6 +28,38 @@ AutotunePolicyName = Literal[
 ]
 
 DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS: tuple[int, ...] = (0, 256, 512, 1000, 1200, 1600, 2000)
+POLICY_AUTOTUNE_SCHEMA = "locality-policy-autotune-v1"
+AUTOLOCALITY_PROGRESS_SCHEMA = "locality-autolocality-progress-v1"
+AUTOLOCALITY_BEST_POLICY_SCHEMA = "locality-autolocality-best-policy-v1"
+
+AUTOTUNE_RESULTS_FIELDS: tuple[str, ...] = (
+    "rank",
+    "label",
+    "policy_family",
+    "policy_name",
+    "replay_policy",
+    "lease_ms",
+    "min_prefix_tokens",
+    "estimated_locality_cache_value_tokens",
+    "estimated_missed_locality_cache_value_tokens",
+    "estimated_response_cache_saved_tokens",
+    "estimated_compaction_saved_tokens",
+    "estimated_total_token_value",
+    "worker_distribution_imbalance",
+    "worker_distribution_imbalance_ratio",
+    "session_worker_switch_count",
+    "locality_reuse_count",
+    "missed_locality_reuse_count",
+    "locality_lease_reuse_count",
+    "locality_retention_ratio",
+    "locality_tokens_vs_round_robin",
+    "locality_tokens_vs_best_baseline",
+    "worker_imbalance_vs_session_affinity",
+    "worker_imbalance_vs_best_baseline",
+    "session_switches_vs_round_robin",
+    "session_switches_vs_best_baseline",
+    "worker_counts",
+)
 
 
 @dataclass(frozen=True)
@@ -250,11 +284,20 @@ def write_policy_autotune_report(report: PolicyAutotuneReport) -> None:
         render_policy_autotune_markdown(report),
         encoding="utf-8",
     )
+    write_autolocality_results_tsv(report)
+    (report.out_dir / "progress.json").write_text(
+        json.dumps(autolocality_progress_to_dict(report), indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (report.out_dir / "best_policy.json").write_text(
+        json.dumps(autolocality_best_policy_to_dict(report), indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
 
 
 def policy_autotune_report_to_dict(report: PolicyAutotuneReport) -> dict[str, Any]:
     return {
-        "schema": "locality-policy-autotune-v1",
+        "schema": POLICY_AUTOTUNE_SCHEMA,
         "trace_path": _shareable_path_label(report.trace_path),
         "worker_ids": list(report.worker_ids),
         "request_count": report.request_count,
@@ -264,7 +307,16 @@ def policy_autotune_report_to_dict(report: PolicyAutotuneReport) -> dict[str, An
         "worker_inference_warnings": list(report.worker_inference_warnings),
         "recommendation": report.recommendation,
         "winner": _autotune_candidate_to_dict(report.winner),
+        "best_baseline": _autotune_candidate_to_dict(_best_baseline_candidate(report)),
+        "winner_baseline_deltas": _baseline_deltas_for_candidate(report, report.winner),
         "candidates": [_autotune_candidate_to_dict(candidate) for candidate in report.candidates],
+        "artifacts": {
+            "results_tsv": "results.tsv",
+            "progress_json": "progress.json",
+            "best_policy_json": "best_policy.json",
+            "report_json": "policy_autotune_report.json",
+            "report_markdown": "policy_autotune_report.md",
+        },
         "privacy": {
             "stored_prompt_text": False,
             "stored_completion_text": False,
@@ -274,9 +326,128 @@ def policy_autotune_report_to_dict(report: PolicyAutotuneReport) -> dict[str, An
     }
 
 
+def write_autolocality_results_tsv(report: PolicyAutotuneReport) -> None:
+    rows = list(_autolocality_ranked_result_rows(report))
+    with (report.out_dir / "results.tsv").open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=AUTOTUNE_RESULTS_FIELDS, delimiter="\t")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def autolocality_progress_to_dict(report: PolicyAutotuneReport) -> dict[str, Any]:
+    ranked_candidates = _ranked_candidates(report)
+    phase_candidates = [
+        candidate for candidate in report.candidates if candidate.policy_name == "phase-locality-lease"
+    ]
+    return {
+        "schema": AUTOLOCALITY_PROGRESS_SCHEMA,
+        "status": "complete",
+        "generated_at_utc": datetime.now(tz=UTC).isoformat(),
+        "trace_path": _shareable_path_label(report.trace_path),
+        "request_count": report.request_count,
+        "routed_request_count": report.routed_request_count,
+        "worker_ids": list(report.worker_ids),
+        "search_space": {
+            "baselines": [
+                candidate.policy_name for candidate in report.candidates
+                if candidate.policy_name != "phase-locality-lease"
+            ],
+            "phase_policy": "phase-locality-lease",
+            "lease_ms_candidates": sorted(
+                {
+                    candidate.lease_ms
+                    for candidate in phase_candidates
+                    if candidate.lease_ms is not None
+                }
+            ),
+            "min_prefix_tokens_candidates": sorted(
+                {
+                    candidate.min_prefix_tokens
+                    for candidate in phase_candidates
+                    if candidate.min_prefix_tokens is not None
+                }
+            ),
+            "candidate_count": len(report.candidates),
+            "ranking": report.recommendation["decision_basis"],
+        },
+        "evaluated_count": len(report.candidates),
+        "winner_label": _candidate_label(report.winner),
+        "best_baseline_label": _candidate_label(_best_baseline_candidate(report)),
+        "events": [
+            {
+                "event": "candidate_evaluated",
+                "rank": rank,
+                "candidate": _candidate_label(candidate),
+                "policy_name": candidate.policy_name,
+                "replay_policy": candidate.replay_policy,
+                "lease_ms": candidate.lease_ms,
+                "min_prefix_tokens": candidate.min_prefix_tokens,
+                "metrics": _candidate_metrics_to_dict(candidate),
+            }
+            for rank, candidate in enumerate(ranked_candidates, start=1)
+        ],
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+        },
+    }
+
+
+def autolocality_best_policy_to_dict(report: PolicyAutotuneReport) -> dict[str, Any]:
+    winner = report.winner
+    best_baseline = _best_baseline_candidate(report)
+    return {
+        "schema": AUTOLOCALITY_BEST_POLICY_SCHEMA,
+        "mode": "offline-hypothesis",
+        "validation_required": True,
+        "trace_path": _shareable_path_label(report.trace_path),
+        "policy": {
+            "policy_name": winner.policy_name,
+            "replay_policy": winner.replay_policy,
+            "lease_ms": winner.lease_ms,
+            "min_prefix_tokens": winner.min_prefix_tokens,
+            "label": _candidate_label(winner),
+        },
+        "best_baseline": _autotune_candidate_to_dict(best_baseline),
+        "winner": _autotune_candidate_to_dict(winner),
+        "baseline_deltas": _baseline_deltas_for_candidate(report, winner),
+        "recommendation": report.recommendation,
+        "evidence_boundary": (
+            "Offline replay over sanitized counters only. Treat this as a policy "
+            "hypothesis generator; validate against vLLM, Ollama, SGLang, Modal, "
+            "or local serving traces before changing production routing."
+        ),
+        "suggested_validation": {
+            "command": (
+                "locality policy-validation-ledger --prediction "
+                "policy_autotune_report.json --validation <live-summary.json> "
+                "--out <validation-report-dir>"
+            ),
+            "compare_against": [
+                "round-robin",
+                "session-affinity",
+                "prefix-aware-load-fallback",
+            ],
+            "watch_metrics": [
+                "worker-local prefix-cache value or hit ratio",
+                "cold-prefix recompute tokens",
+                "p95 latency",
+                "worker distribution imbalance",
+                "session worker switches",
+            ],
+        },
+    }
+
+
 def render_policy_autotune_markdown(report: PolicyAutotuneReport) -> str:
+    best_baseline = _best_baseline_candidate(report)
+    best_baseline_delta = _candidate_delta_to_dict(
+        candidate=report.winner,
+        baseline=best_baseline,
+    )
     lines = [
-        "# Locality Policy Autotune",
+        "# Locality AutoLocality Offline Experiment",
         "",
         f"Input trace: `{_shareable_path_label(report.trace_path)}`",
         f"LLM requests: {report.request_count}",
@@ -288,6 +459,11 @@ def render_policy_autotune_markdown(report: PolicyAutotuneReport) -> str:
         f"**Winner:** `{_candidate_label(report.winner)}`",
         "",
         str(report.recommendation["reason"]),
+        "",
+        (
+            "This is an offline hypothesis generator. Validate the winner against "
+            "live or recorded serving evidence before changing production routing."
+        ),
         "",
         "## Winner Metrics",
         "",
@@ -301,32 +477,66 @@ def render_policy_autotune_markdown(report: PolicyAutotuneReport) -> str:
         f"| Locality tokens vs round-robin | {report.winner.locality_tokens_vs_round_robin} |",
         f"| Imbalance vs session-affinity | {report.winner.worker_imbalance_vs_session_affinity} |",
         "",
+        "## Baseline Delta",
+        "",
+        f"Best baseline: `{_candidate_label(best_baseline)}`",
+        "",
+        "| Metric | Winner vs best baseline |",
+        "|---|---:|",
+        (
+            "| Locality/cache tokens | "
+            f"{best_baseline_delta['estimated_locality_cache_value_tokens_delta']} |"
+        ),
+        (
+            "| Missed locality/cache tokens | "
+            f"{best_baseline_delta['estimated_missed_locality_cache_value_tokens_delta']} |"
+        ),
+        (
+            "| Worker-count imbalance | "
+            f"{best_baseline_delta['worker_distribution_imbalance_delta']} |"
+        ),
+        (
+            "| Session worker switches | "
+            f"{best_baseline_delta['session_worker_switch_count_delta']} |"
+        ),
+        (
+            "| Lease reuse count | "
+            f"{best_baseline_delta['locality_lease_reuse_count_delta']} |"
+        ),
+        "",
         "## Top Candidates",
         "",
         (
-            "| Candidate | Locality/cache tokens | Imbalance | Switches | "
-            "Lease reuse | Retention |"
+            "| Candidate | Locality/cache tokens | vs best baseline | Imbalance | "
+            "Switches | Lease reuse | Retention |"
         ),
-        "|---|---:|---:|---:|---:|---:|",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
-    for candidate in sorted(
-        report.candidates,
-        key=lambda item: _autotune_candidate_rank(
-            item,
-            max_static_locality=max(
-                report.recommendation["deltas"]["round_robin_locality_cache_tokens"],
-                report.recommendation["deltas"]["session_affinity_locality_cache_tokens"],
-            ),
-        ),
-    )[:12]:
+    for candidate in _ranked_candidates(report)[:12]:
+        vs_best_baseline = (
+            candidate.result.estimated_locality_cache_value_tokens
+            - best_baseline.result.estimated_locality_cache_value_tokens
+        )
         lines.append(
             f"| {_candidate_label(candidate)} | "
             f"{candidate.result.estimated_locality_cache_value_tokens} | "
+            f"{vs_best_baseline} | "
             f"{candidate.result.worker_distribution_imbalance} | "
             f"{candidate.result.session_worker_switch_count} | "
             f"{candidate.result.locality_lease_reuse_count} | "
             f"{_format_ratio(candidate.locality_retention_ratio)} |"
         )
+
+    lines.extend(
+        [
+            "",
+            "## Machine-Readable Artifacts",
+            "",
+            "- `results.tsv`: ranked candidates and baseline deltas.",
+            "- `progress.json`: completed candidate-evaluation log and search space.",
+            "- `best_policy.json`: winner, baseline comparison, and validation boundary.",
+        ]
+    )
 
     if report.worker_inference_warnings:
         lines.extend(["", "## Warnings", ""])
@@ -381,6 +591,188 @@ def _candidate_from_result(
             result.session_worker_switch_count - round_robin.session_worker_switch_count
         ),
     )
+
+
+def _ranked_candidates(report: PolicyAutotuneReport) -> tuple[PolicyAutotuneCandidate, ...]:
+    max_static_locality = _max_static_locality(report)
+    return tuple(
+        sorted(
+            report.candidates,
+            key=lambda candidate: _autotune_candidate_rank(
+                candidate,
+                max_static_locality=max_static_locality,
+            ),
+        )
+    )
+
+
+def _baseline_candidates(report: PolicyAutotuneReport) -> tuple[PolicyAutotuneCandidate, ...]:
+    return tuple(
+        candidate
+        for candidate in report.candidates
+        if candidate.policy_name != "phase-locality-lease"
+    )
+
+
+def _best_baseline_candidate(report: PolicyAutotuneReport) -> PolicyAutotuneCandidate:
+    baselines = _baseline_candidates(report)
+    if not baselines:
+        raise ValueError("policy autotune report has no baseline candidates")
+    max_static_locality = _max_static_locality(report)
+    return min(
+        baselines,
+        key=lambda candidate: _autotune_candidate_rank(
+            candidate,
+            max_static_locality=max_static_locality,
+        ),
+    )
+
+
+def _max_static_locality(report: PolicyAutotuneReport) -> int:
+    baselines = _baseline_candidates(report)
+    if not baselines:
+        return 0
+    return max(
+        candidate.result.estimated_locality_cache_value_tokens
+        for candidate in baselines
+    )
+
+
+def _candidate_metrics_to_dict(candidate: PolicyAutotuneCandidate) -> dict[str, Any]:
+    result = candidate.result
+    return {
+        "estimated_locality_cache_value_tokens": (
+            result.estimated_locality_cache_value_tokens
+        ),
+        "estimated_missed_locality_cache_value_tokens": (
+            result.estimated_missed_locality_cache_value_tokens
+        ),
+        "estimated_response_cache_saved_tokens": result.estimated_response_cache_saved_tokens,
+        "estimated_compaction_saved_tokens": result.estimated_compaction_saved_tokens,
+        "estimated_total_token_value": result.estimated_total_token_value,
+        "worker_distribution_imbalance": result.worker_distribution_imbalance,
+        "worker_distribution_imbalance_ratio": result.worker_distribution_imbalance_ratio,
+        "session_worker_switch_count": result.session_worker_switch_count,
+        "locality_reuse_count": result.locality_reuse_count,
+        "missed_locality_reuse_count": result.missed_locality_reuse_count,
+        "locality_lease_reuse_count": result.locality_lease_reuse_count,
+        "locality_retention_ratio": candidate.locality_retention_ratio,
+        "worker_counts": result.worker_counts,
+    }
+
+
+def _baseline_deltas_for_candidate(
+    report: PolicyAutotuneReport,
+    candidate: PolicyAutotuneCandidate,
+) -> dict[str, Any]:
+    deltas: dict[str, Any] = {
+        baseline.policy_name: _candidate_delta_to_dict(
+            candidate=candidate,
+            baseline=baseline,
+        )
+        for baseline in _baseline_candidates(report)
+    }
+    deltas["best_baseline"] = _candidate_delta_to_dict(
+        candidate=candidate,
+        baseline=_best_baseline_candidate(report),
+    )
+    return deltas
+
+
+def _candidate_delta_to_dict(
+    *,
+    candidate: PolicyAutotuneCandidate,
+    baseline: PolicyAutotuneCandidate,
+) -> dict[str, Any]:
+    result = candidate.result
+    baseline_result = baseline.result
+    return {
+        "baseline_label": _candidate_label(baseline),
+        "estimated_locality_cache_value_tokens_delta": (
+            result.estimated_locality_cache_value_tokens
+            - baseline_result.estimated_locality_cache_value_tokens
+        ),
+        "estimated_locality_cache_value_tokens_ratio": _ratio_or_none(
+            result.estimated_locality_cache_value_tokens,
+            baseline_result.estimated_locality_cache_value_tokens,
+        ),
+        "estimated_missed_locality_cache_value_tokens_delta": (
+            result.estimated_missed_locality_cache_value_tokens
+            - baseline_result.estimated_missed_locality_cache_value_tokens
+        ),
+        "worker_distribution_imbalance_delta": (
+            result.worker_distribution_imbalance
+            - baseline_result.worker_distribution_imbalance
+        ),
+        "session_worker_switch_count_delta": (
+            result.session_worker_switch_count
+            - baseline_result.session_worker_switch_count
+        ),
+        "locality_lease_reuse_count_delta": (
+            result.locality_lease_reuse_count
+            - baseline_result.locality_lease_reuse_count
+        ),
+        "estimated_total_token_value_delta": (
+            result.estimated_total_token_value - baseline_result.estimated_total_token_value
+        ),
+    }
+
+
+def _autolocality_ranked_result_rows(
+    report: PolicyAutotuneReport,
+) -> Iterable[dict[str, Any]]:
+    best_baseline = _best_baseline_candidate(report)
+    for rank, candidate in enumerate(_ranked_candidates(report), start=1):
+        result = candidate.result
+        yield {
+            "rank": rank,
+            "label": _candidate_label(candidate),
+            "policy_family": (
+                "phase-locality" if candidate.policy_name == "phase-locality-lease" else "baseline"
+            ),
+            "policy_name": candidate.policy_name,
+            "replay_policy": candidate.replay_policy,
+            "lease_ms": candidate.lease_ms,
+            "min_prefix_tokens": candidate.min_prefix_tokens,
+            "estimated_locality_cache_value_tokens": (
+                result.estimated_locality_cache_value_tokens
+            ),
+            "estimated_missed_locality_cache_value_tokens": (
+                result.estimated_missed_locality_cache_value_tokens
+            ),
+            "estimated_response_cache_saved_tokens": (
+                result.estimated_response_cache_saved_tokens
+            ),
+            "estimated_compaction_saved_tokens": result.estimated_compaction_saved_tokens,
+            "estimated_total_token_value": result.estimated_total_token_value,
+            "worker_distribution_imbalance": result.worker_distribution_imbalance,
+            "worker_distribution_imbalance_ratio": result.worker_distribution_imbalance_ratio,
+            "session_worker_switch_count": result.session_worker_switch_count,
+            "locality_reuse_count": result.locality_reuse_count,
+            "missed_locality_reuse_count": result.missed_locality_reuse_count,
+            "locality_lease_reuse_count": result.locality_lease_reuse_count,
+            "locality_retention_ratio": candidate.locality_retention_ratio,
+            "locality_tokens_vs_round_robin": candidate.locality_tokens_vs_round_robin,
+            "locality_tokens_vs_best_baseline": (
+                result.estimated_locality_cache_value_tokens
+                - best_baseline.result.estimated_locality_cache_value_tokens
+            ),
+            "worker_imbalance_vs_session_affinity": (
+                candidate.worker_imbalance_vs_session_affinity
+            ),
+            "worker_imbalance_vs_best_baseline": (
+                result.worker_distribution_imbalance
+                - best_baseline.result.worker_distribution_imbalance
+            ),
+            "session_switches_vs_round_robin": (
+                candidate.session_switches_vs_round_robin
+            ),
+            "session_switches_vs_best_baseline": (
+                result.session_worker_switch_count
+                - best_baseline.result.session_worker_switch_count
+            ),
+            "worker_counts": _format_worker_counts(result.worker_counts),
+        }
 
 
 def _requests_for_phase_locality(
@@ -462,6 +854,9 @@ def _no_locality_policy_complexity(candidate: PolicyAutotuneCandidate) -> int:
 def _autotune_candidate_to_dict(candidate: PolicyAutotuneCandidate) -> dict[str, Any]:
     return {
         "label": _candidate_label(candidate),
+        "policy_family": (
+            "phase-locality" if candidate.policy_name == "phase-locality-lease" else "baseline"
+        ),
         "policy_name": candidate.policy_name,
         "replay_policy": candidate.replay_policy,
         "lease_ms": candidate.lease_ms,
@@ -523,3 +918,7 @@ def _format_ratio(value: float | None) -> str:
     if value is None:
         return "n/a"
     return f"{value:.3f}"
+
+
+def _format_worker_counts(worker_counts: dict[str, int]) -> str:
+    return "|".join(f"{worker}:{count}" for worker, count in sorted(worker_counts.items()))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 from pathlib import Path
 
@@ -34,10 +35,36 @@ def test_policy_autotune_discovers_phase_locality_parameters(tmp_path: Path) -> 
     summary = json.loads((out_dir / "policy_autotune_report.json").read_text(encoding="utf-8"))
     assert summary["schema"] == "locality-policy-autotune-v1"
     assert summary["winner"]["label"] == "phase-locality-lease@250ms/min_prefix=1600"
+    assert summary["best_baseline"]["label"] == "session-affinity"
+    assert summary["winner_baseline_deltas"]["best_baseline"][
+        "estimated_locality_cache_value_tokens_delta"
+    ] == 0
+    assert summary["artifacts"]["results_tsv"] == "results.tsv"
     assert summary["privacy"]["stored_prompt_text"] is False
 
     markdown = (out_dir / "policy_autotune_report.md").read_text(encoding="utf-8")
     assert "**Winner:** `phase-locality-lease@250ms/min_prefix=1600`" in markdown
+    assert "AutoLocality Offline Experiment" in markdown
+    assert "Machine-Readable Artifacts" in markdown
+
+    progress = json.loads((out_dir / "progress.json").read_text(encoding="utf-8"))
+    assert progress["schema"] == "locality-autolocality-progress-v1"
+    assert progress["status"] == "complete"
+    assert progress["search_space"]["candidate_count"] == len(report.candidates)
+    assert progress["winner_label"] == "phase-locality-lease@250ms/min_prefix=1600"
+
+    best_policy = json.loads((out_dir / "best_policy.json").read_text(encoding="utf-8"))
+    assert best_policy["schema"] == "locality-autolocality-best-policy-v1"
+    assert best_policy["mode"] == "offline-hypothesis"
+    assert best_policy["validation_required"] is True
+    assert best_policy["policy"]["label"] == "phase-locality-lease@250ms/min_prefix=1600"
+    assert "prefix-aware-load-fallback" in best_policy["baseline_deltas"]
+
+    with (out_dir / "results.tsv").open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    assert rows[0]["label"] == "phase-locality-lease@250ms/min_prefix=1600"
+    assert rows[0]["policy_family"] == "phase-locality"
+    assert rows[0]["locality_tokens_vs_best_baseline"] == "0"
 
 
 def test_policy_autotune_prefers_round_robin_without_locality(tmp_path: Path) -> None:
@@ -91,5 +118,11 @@ def test_policy_autotune_cli_writes_report(tmp_path: Path) -> None:
     assert result.exit_code == 0
     assert "Policy Autotune" in result.output
     assert "Recommended policy: phase-locality-lease@250ms/min_prefix=1600" in result.output
+    assert "Best baseline:" in result.output
+    assert "session-affinity" in result.output
+    assert "AutoLocality artifacts" in result.output
     assert (out_dir / "policy_autotune_report.json").exists()
     assert (out_dir / "policy_autotune_report.md").exists()
+    assert (out_dir / "results.tsv").exists()
+    assert (out_dir / "progress.json").exists()
+    assert (out_dir / "best_policy.json").exists()

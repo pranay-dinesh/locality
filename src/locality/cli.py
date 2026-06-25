@@ -90,6 +90,7 @@ from locality.experiments.webgl_experiment import WebglExperimentConfig, run_web
 from locality.logging_utils import console
 from locality.policy_autotune import (
     DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
+    autolocality_best_policy_to_dict,
     run_policy_autotune,
 )
 from locality.policy_pack import (
@@ -938,6 +939,9 @@ def _write_demo_policy_pack(
             "report": "report.md",
             "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
             "policy_autotune_report": "policy_autotune/policy_autotune_report.md",
+            "policy_autotune_results": "policy_autotune/results.tsv",
+            "policy_autotune_progress": "policy_autotune/progress.json",
+            "policy_autotune_best_policy": "policy_autotune/best_policy.json",
             "agent_locality_proof": (
                 "agent_locality_skewed_proof/agent_locality_skewed_proof.md"
             ),
@@ -1073,6 +1077,9 @@ def _write_trace_policy_pack(
         "report": "report.md",
         "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
         "policy_autotune_report": "policy_autotune/policy_autotune_report.md",
+        "policy_autotune_results": "policy_autotune/results.tsv",
+        "policy_autotune_progress": "policy_autotune/progress.json",
+        "policy_autotune_best_policy": "policy_autotune/best_policy.json",
     }
     if source_packet_summary is not None:
         evidence["packet_summary"] = "packet_summary.json"
@@ -1194,7 +1201,10 @@ def _render_trace_policy_pack_report(
                 else []
             ),
             "- `policy_replay_lab/`: full replay JSON and Markdown.",
-            "- `policy_autotune/`: full autotune JSON and Markdown.",
+            (
+                "- `policy_autotune/`: full autotune JSON/Markdown plus "
+                "`results.tsv`, `progress.json`, and `best_policy.json`."
+            ),
             "",
             *_policy_pack_verification_lines(pack_dir),
             "",
@@ -1262,6 +1272,12 @@ def _render_demo_report(
             f"`lease_ms={lease_ms}` and `min_prefix_tokens={min_prefix_tokens}`.",
             "",
             str(autotune.recommendation["reason"]),
+            "",
+            (
+                "AutoLocality artifacts are in `policy_autotune/results.tsv`, "
+                "`policy_autotune/progress.json`, and "
+                "`policy_autotune/best_policy.json`."
+            ),
             "",
             *_policy_pack_verification_lines(pack_dir),
             "",
@@ -3185,14 +3201,31 @@ def policy_autotune_cmd(
         )
     console.print(table)
     winner = report.winner
+    best_policy = autolocality_best_policy_to_dict(report)
+    best_baseline = best_policy["best_baseline"]
+    best_baseline_delta = best_policy["baseline_deltas"]["best_baseline"]
     winner_label = (
         winner.policy_name
         if winner.policy_name != "phase-locality-lease"
         else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
     )
     console.print(f"Recommended policy: {winner_label}")
+    console.print(
+        "Best baseline: "
+        f"{best_baseline['label']} "
+        f"(winner locality-token delta "
+        f"{best_baseline_delta['estimated_locality_cache_value_tokens_delta']:+d}, "
+        f"imbalance delta "
+        f"{best_baseline_delta['worker_distribution_imbalance_delta']:+d})"
+    )
     console.print(str(report.recommendation["reason"]), soft_wrap=True)
     console.print(f"Report: {report.out_dir}")
+    console.print(
+        "AutoLocality artifacts: "
+        f"{report.out_dir / 'results.tsv'}, "
+        f"{report.out_dir / 'progress.json'}, "
+        f"{report.out_dir / 'best_policy.json'}"
+    )
 
 
 @app.command("agent-locality-proof")

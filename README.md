@@ -178,6 +178,10 @@ For the underlying commands, run the no-GPU proof path manually:
 .venv\Scripts\locality.exe agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 ```
 
+`policy-autotune` also writes `results.tsv`, `progress.json`, and
+`best_policy.json`, so the offline AutoLocality winner and its baseline deltas
+can be inspected without parsing the Markdown report.
+
 Read:
 
 ```text
@@ -356,7 +360,8 @@ It can:
 - sweep lease durations;
 - run a multi-scenario discovery suite;
 - autotune `lease_ms` and `min_prefix_tokens`;
-- write deterministic JSON/Markdown reports.
+- write deterministic JSON/Markdown reports plus AutoLocality
+  `results.tsv`, `progress.json`, and `best_policy.json` artifacts.
 
 This is the fastest way to test whether a trace contains useful locality
 signal.
@@ -726,7 +731,7 @@ packs, and live validation packets.
 | `locality policy-replay-lab` | Replay a sanitized trace across `round-robin`, `session-affinity`, `prefix-aware-load-fallback`, and `agent-locality-lease`. |
 | `locality policy-sweep` | Sweep lease durations against non-lease baselines to find the shortest useful bounded lease. |
 | `locality policy-discovery-suite` | Run replay/sweep across multiple scenario directories. |
-| `locality policy-autotune` | Search `lease_ms` and `min_prefix_tokens` for phase-locality leases. |
+| `locality policy-autotune` | Run the offline AutoLocality search over `lease_ms` and `min_prefix_tokens`, then write ranked TSV/progress/best-policy artifacts. |
 | `locality policy-validation-ledger` | Join an offline prediction to live or recorded validation evidence. |
 | `locality agent-locality-proof` | Package skewed validation evidence into a concise proof report. |
 | `locality agent-locality-compare` | Combine single-policy live probe summaries into a side-by-side locality, balance, and latency report. |

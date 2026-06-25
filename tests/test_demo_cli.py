@@ -276,8 +276,16 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert policy["routing"]["offline_winner"] == "phase-locality-lease"
     assert policy["evidence"]["trace_check_json"] == "agent_trace_check.json"
     assert policy["evidence"]["trace_check_report"] == "agent_trace_check.md"
+    assert policy["evidence"]["policy_autotune_results"] == "policy_autotune/results.tsv"
+    assert policy["evidence"]["policy_autotune_progress"] == "policy_autotune/progress.json"
+    assert policy["evidence"]["policy_autotune_best_policy"] == (
+        "policy_autotune/best_policy.json"
+    )
     assert manifest["pack_dir"] == "."
     assert manifest["artifact_count"] >= 7
+    assert "policy_autotune/results.tsv" in {
+        artifact["path"] for artifact in manifest["artifacts"]
+    }
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Policy Pack Report" in report
@@ -730,6 +738,9 @@ def test_policy_pack_archive_writes_validated_zip(tmp_path) -> None:
         "report.md",
         "policy_replay_lab/policy_replay_report.md",
         "policy_autotune/policy_autotune_report.md",
+        "policy_autotune/results.tsv",
+        "policy_autotune/progress.json",
+        "policy_autotune/best_policy.json",
     }.issubset(names)
     assert "policy_pack_check.json" not in names
     assert "policy_pack_check.md" not in names

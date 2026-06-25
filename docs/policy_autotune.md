@@ -1,8 +1,9 @@
 # Policy Autotune
 
-Policy Autotune searches a small, falsifiable agent-routing policy space from a
-sanitized trace. It is the next step after `policy-sweep`: instead of only
-varying the lease duration, it also searches when a request is worth leasing.
+Policy Autotune is Locality's first offline AutoLocality experiment harness. It
+searches a small, falsifiable agent-routing policy space from a sanitized trace.
+It is the next step after `policy-sweep`: instead of only varying the lease
+duration, it also searches when a request is worth leasing.
 
 The first policy family is:
 
@@ -36,6 +37,15 @@ The report writes:
 
 - `policy_autotune_report.json`
 - `policy_autotune_report.md`
+- `results.tsv`
+- `progress.json`
+- `best_policy.json`
+
+`results.tsv` is the plot-and-diff surface: every baseline and candidate is
+ranked with locality-token, missed-locality, imbalance, switch, lease-reuse, and
+baseline-delta fields. `progress.json` records the completed search space and
+candidate evaluations. `best_policy.json` is the concise policy hypothesis with
+the winner, best baseline, deltas, and validation boundary.
 
 ## What It Searches
 
@@ -63,6 +73,9 @@ through safe counters. Prefix-aware routing is known prior art too, so autotune
 uses a prefix-aware load-fallback baseline to avoid strawman comparisons.
 Autotune turns the remaining structure into a concrete policy proposal with
 parameters only when the trace earns it.
+
+The output is still an offline hypothesis generator. A winning candidate means
+"try this first in validation," not "ship this routing policy."
 
 The claim is still incomplete until validation. Use the Policy Validation Ledger
 to check the autotuned prediction against live or recorded serving evidence:
