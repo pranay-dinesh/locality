@@ -828,6 +828,11 @@ def trace_check_cmd(
         "--out",
         help="Optional output directory for agent_trace_check.json and .md.",
     ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
 ) -> None:
     """Preflight an agent trace for privacy, replayability, and routing signal."""
 
@@ -838,7 +843,7 @@ def trace_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_trace_validation(validation)
-    if validation.status == "fail":
+    if validation.status == "fail" or (strict and validation.status == "warn"):
         raise typer.Exit(code=2)
 
 

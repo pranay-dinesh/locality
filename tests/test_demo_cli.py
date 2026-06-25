@@ -819,4 +819,7 @@ def test_trace_check_warns_for_weak_routing_signal(tmp_path) -> None:
     check = json.loads((tmp_path / "agent_trace_check.json").read_text(encoding="utf-8"))
     warned_names = {item["name"] for item in check["checks"] if item["status"] == "warn"}
     assert "routing_context_present" in warned_names
+    strict_result = CliRunner().invoke(app, ["trace-check", "--trace", str(trace), "--strict"])
+    assert strict_result.exit_code == 2, strict_result.output
+    assert "Status: warn" in strict_result.output
 

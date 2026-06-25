@@ -131,6 +131,8 @@ patterns:
 .venv\Scripts\locality.exe trace-check --trace data\agent_trace_examples\policy_replay_lab
 ```
 
+Use `--strict` here too when trace warnings should fail CI.
+
 Then generate the same kind of policy pack directly:
 
 ```powershell
