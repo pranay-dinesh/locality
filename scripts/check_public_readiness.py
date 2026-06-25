@@ -63,6 +63,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "trace-check",
     "policy-pack",
     "policy-pack-check",
+    "policy-pack-archive",
     "doctor",
     "agent-gateway",
     "policy-replay-lab",

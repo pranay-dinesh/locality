@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -18,6 +19,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "trace-check",
         "policy-pack",
         "policy-pack-check",
+        "policy-pack-archive",
         "agent-gateway",
         "policy-replay-lab",
         "policy-autotune",
@@ -316,6 +318,90 @@ def test_policy_pack_check_fails_tampered_manifest_artifact(tmp_path) -> None:
     check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
     assert "manifest_integrity" in failed_names
+
+
+def test_policy_pack_archive_writes_validated_zip(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out = tmp_path / "policy-pack"
+    archive = tmp_path / "policy-pack.zip"
+
+    generated = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "1600",
+        ],
+    )
+    assert generated.exit_code == 0, generated.output
+
+    archived = CliRunner().invoke(
+        app,
+        ["policy-pack-archive", "--pack", str(out), "--out", str(archive)],
+    )
+
+    assert archived.exit_code == 0, archived.output
+    assert "Locality Policy Pack Archive" in archived.output
+    assert archive.exists()
+    with zipfile.ZipFile(archive) as zipped:
+        names = set(zipped.namelist())
+    assert {
+        "agent_trace_check.json",
+        "agent_trace_check.md",
+        "manifest.json",
+        "policy.yaml",
+        "profile.json",
+        "replay_results.csv",
+        "report.md",
+        "policy_replay_lab/policy_replay_report.md",
+        "policy_autotune/policy_autotune_report.md",
+    }.issubset(names)
+    assert "policy_pack_check.json" not in names
+    assert "policy_pack_check.md" not in names
+
+
+def test_policy_pack_archive_refuses_tampered_pack(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out = tmp_path / "policy-pack"
+    archive = tmp_path / "policy-pack.zip"
+
+    generated = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "1600",
+        ],
+    )
+    assert generated.exit_code == 0, generated.output
+    (out / "report.md").write_text(
+        (out / "report.md").read_text(encoding="utf-8") + "\nTampered after generation.\n",
+        encoding="utf-8",
+    )
+
+    archived = CliRunner().invoke(
+        app,
+        ["policy-pack-archive", "--pack", str(out), "--out", str(archive)],
+    )
+
+    assert archived.exit_code == 2, archived.output
+    assert "Policy pack archive failed" in archived.output
+    assert "manifest_integrity" in archived.output
+    assert not archive.exists()
 
 
 def test_trace_check_passes_sanitized_trace(tmp_path) -> None:

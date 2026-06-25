@@ -92,6 +92,7 @@ from locality.policy_autotune import (
 from locality.policy_pack import (
     NO_ROUTING_CHANGE_POLICY,
     PolicyPackValidationReport,
+    create_policy_pack_archive,
     validate_policy_pack,
     write_policy_pack_manifest,
 )
@@ -597,6 +598,40 @@ def policy_pack_check_cmd(
     _print_policy_pack_validation(validation)
     if validation.status == "fail":
         raise typer.Exit(code=2)
+
+
+@app.command("policy-pack-archive")
+def policy_pack_archive_cmd(
+    pack: Path = typer.Option(
+        ...,
+        "--pack",
+        help="Validated policy pack directory to archive.",
+    ),
+    out: Path = typer.Option(
+        ...,
+        "--out",
+        help="Output .zip path for the shareable policy pack archive.",
+    ),
+) -> None:
+    """Validate and zip a report-only runtime policy pack for sharing."""
+
+    try:
+        archive = create_policy_pack_archive(pack_dir=pack, archive_path=out)
+    except ValueError as exc:
+        console.print(f"[red]Policy pack archive failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Policy pack archive failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Locality Policy Pack Archive")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Archive", str(archive.archive_path))
+    table.add_row("Validation", archive.validation.status)
+    table.add_row("Artifacts", str(archive.artifact_count))
+    console.print(table)
+    console.print(f"Archive: {archive.archive_path}")
 
 
 def _print_policy_pack_validation(validation: PolicyPackValidationReport) -> None:

@@ -140,6 +140,14 @@ Before sharing the pack or using it to plan a live validation run, check it:
 .venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack
 ```
 
+Then create a shareable archive. The archive command reruns the same validation
+and refuses to write a zip if a manifest-covered evidence file was changed after
+pack generation:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip
+```
+
 For the underlying commands, run the no-GPU proof path manually:
 
 ```powershell
@@ -668,6 +676,7 @@ packs, and live validation packets.
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
+| `locality policy-pack-archive` | Validate a policy pack and zip its manifest-covered evidence files for sharing. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 

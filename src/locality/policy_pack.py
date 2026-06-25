@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import re
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -68,6 +69,14 @@ class PolicyPackValidationReport:
     outputs: dict[str, Path]
 
 
+@dataclass(frozen=True)
+class PolicyPackArchiveResult:
+    pack_dir: Path
+    archive_path: Path
+    validation: PolicyPackValidationReport
+    artifact_count: int
+
+
 def validate_policy_pack(
     *,
     pack_dir: Path,
@@ -109,6 +118,44 @@ def validate_policy_pack(
     )
     _write_validation_report(report)
     return report
+
+
+def create_policy_pack_archive(
+    *,
+    pack_dir: Path,
+    archive_path: Path,
+) -> PolicyPackArchiveResult:
+    """Validate a policy pack and write a shareable zip archive."""
+
+    validation = validate_policy_pack(pack_dir=pack_dir)
+    if validation.status == "fail":
+        failed = ", ".join(check.name for check in validation.checks if check.status == "fail")
+        raise ValueError(f"policy pack failed validation: {failed}")
+    manifest, error = _load_json(pack_dir / "manifest.json")
+    if error is not None or not isinstance(manifest, dict):
+        raise ValueError("policy pack manifest is missing or unreadable")
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list):
+        raise ValueError("policy pack manifest has no artifacts list")
+    archive_members = _archive_member_paths(pack_dir=pack_dir, artifacts=artifacts)
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(
+        archive_path,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+        compresslevel=9,
+    ) as archive:
+        for relative_path, path in archive_members:
+            info = zipfile.ZipInfo(relative_path)
+            info.date_time = (1980, 1, 1, 0, 0, 0)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, path.read_bytes())
+    return PolicyPackArchiveResult(
+        pack_dir=pack_dir,
+        archive_path=archive_path,
+        validation=validation,
+        artifact_count=len(archive_members),
+    )
 
 
 def write_policy_pack_manifest(*, pack_dir: Path) -> dict[str, Any]:
@@ -699,6 +746,27 @@ def _manifest_artifact_paths(*, pack_dir: Path, policy: Any) -> tuple[Path, ...]
         if path.exists() and path.is_file() and _is_safe_pack_child(pack_dir=pack_dir, path=path):
             deduped[_relative_pack_path(pack_dir=pack_dir, path=path)] = path
     return tuple(path for _, path in sorted(deduped.items()))
+
+
+def _archive_member_paths(
+    *,
+    pack_dir: Path,
+    artifacts: list[Any],
+) -> tuple[tuple[str, Path], ...]:
+    members: dict[str, Path] = {
+        "manifest.json": pack_dir / "manifest.json",
+    }
+    for raw_entry in artifacts:
+        if not isinstance(raw_entry, dict):
+            raise ValueError("manifest artifact entries must be objects")
+        relative_path = raw_entry.get("path")
+        if not isinstance(relative_path, str):
+            raise ValueError("manifest artifact entries must include string paths")
+        path = _resolve_manifest_path(pack_dir=pack_dir, relative_path=relative_path)
+        if path is None or not path.exists() or not path.is_file():
+            raise ValueError(f"manifest artifact is not archiveable: {relative_path}")
+        members[relative_path] = path
+    return tuple((relative_path, members[relative_path]) for relative_path in sorted(members))
 
 
 def _manifest_artifact_entry(*, pack_dir: Path, path: Path) -> dict[str, Any]:

@@ -155,6 +155,17 @@ for what to try first on a self-hosted OpenAI-compatible backend.
 `locality policy-pack-check` verifies those hashes before the pack is shared or
 used as validation input.
 
+For a one-file handoff, run:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip
+```
+
+The archive command reruns policy-pack validation and includes only
+`manifest.json` plus manifest-covered evidence artifacts. If someone edits an
+evidence file after generation, the manifest hash check fails and no archive is
+written.
+
 ## What To Build Next
 
 The highest-value policy extensions are:
