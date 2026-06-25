@@ -112,12 +112,18 @@ def validate_policy_pack(
         _check_safe_optimizations(policy),
         _check_evidence_artifacts(pack_dir, policy),
         _check_manifest_integrity(pack_dir),
-        _check_source_trace_check(pack_dir, policy),
-        _check_replay_csv(pack_dir, policy),
-        _check_report_claim_boundaries(pack_dir, policy),
-        _check_local_path_privacy(pack_dir, policy),
-        _check_profile_policy_consistency(profile, policy),
     ]
+    if packet_summary_check := _check_packet_summary_privacy(pack_dir, policy):
+        checks.append(packet_summary_check)
+    checks.extend(
+        [
+            _check_source_trace_check(pack_dir, policy),
+            _check_replay_csv(pack_dir, policy),
+            _check_report_claim_boundaries(pack_dir, policy),
+            _check_local_path_privacy(pack_dir, policy),
+            _check_profile_policy_consistency(profile, policy),
+        ]
+    )
     status = _rollup_status(checks)
     report = PolicyPackValidationReport(
         generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -442,6 +448,50 @@ def _check_evidence_artifacts(pack_dir: Path, policy: Any) -> PolicyPackCheck:
         "pass",
         str(len(evidence)),
         "Referenced evidence artifacts exist and are nonempty.",
+    )
+
+
+def _check_packet_summary_privacy(pack_dir: Path, policy: Any) -> PolicyPackCheck | None:
+    if not isinstance(policy, dict):
+        return None
+    evidence = _mapping(policy.get("evidence"))
+    if not evidence.get("packet_summary"):
+        return None
+    summary_path = _resolve_pack_artifact(pack_dir, evidence.get("packet_summary"))
+    if summary_path is None:
+        return _check(
+            "packet_summary_privacy",
+            "fail",
+            "packet_summary:unsafe-reference",
+            "Regenerate the pack so packet_summary.json is inside the policy pack.",
+        )
+    summary, error = _load_json(summary_path)
+    if error is not None or not isinstance(summary, dict):
+        return _check(
+            "packet_summary_privacy",
+            "fail",
+            "packet_summary:unreadable",
+            "Regenerate packet_summary.json from locality-packet-probe.",
+        )
+    failures: list[str] = []
+    if summary.get("schema") != "locality-agent-packet-summary-v1":
+        failures.append(f"schema={summary.get('schema')!r}")
+    privacy = _mapping(summary.get("privacy"))
+    for key in ("stored_prompt_text", "stored_completion_text", "stored_tool_outputs"):
+        if privacy.get(key) is not False:
+            failures.append(f"privacy.{key}={privacy.get(key)!r}")
+    if failures:
+        return _check(
+            "packet_summary_privacy",
+            "fail",
+            ", ".join(failures),
+            "Packet summaries must use the current schema and explicit false privacy flags.",
+        )
+    return _check(
+        "packet_summary_privacy",
+        "pass",
+        "packet_summary.json",
+        "Packet summary schema and privacy flags are safe.",
     )
 
 

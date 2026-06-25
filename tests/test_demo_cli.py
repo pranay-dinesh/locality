@@ -327,10 +327,13 @@ def test_policy_pack_carries_packet_probe_summary(tmp_path) -> None:
     assert "Packet summary" in result.output
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    pack_check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     report = (out / "report.md").read_text(encoding="utf-8")
     assert policy["evidence"]["packet_summary"] == "packet_summary.json"
     assert (out / "packet_summary.json").exists()
     assert "packet_summary.json" in {artifact["path"] for artifact in manifest["artifacts"]}
+    passed_names = {item["name"] for item in pack_check["checks"] if item["status"] == "pass"}
+    assert "packet_summary_privacy" in passed_names
     assert "`packet_summary.json`" in report
 
     archived = CliRunner().invoke(
@@ -343,6 +346,50 @@ def test_policy_pack_carries_packet_probe_summary(tmp_path) -> None:
         ["policy-pack-check", "--pack", str(archive), "--out", str(tmp_path / "zip-check")],
     )
     assert checked.exit_code == 0, checked.output
+
+
+def test_policy_pack_check_fails_unsafe_packet_summary_with_fresh_manifest(
+    tmp_path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"
+    trace = tmp_path / "packet-source"
+    trace.mkdir()
+    (trace / "agent_trace.jsonl").write_text(fixture.read_text(encoding="utf-8"), encoding="utf-8")
+    (trace / "packet_summary.json").write_text(
+        json.dumps(
+            {
+                "schema": "locality-agent-packet-summary-v1",
+                "privacy": {
+                    "stored_prompt_text": False,
+                    "stored_completion_text": False,
+                    "stored_tool_outputs": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "policy-pack"
+    generated = CliRunner().invoke(
+        app,
+        ["policy-pack", "--trace", str(trace), "--out", str(out)],
+    )
+    assert generated.exit_code == 0, generated.output
+    summary = json.loads((out / "packet_summary.json").read_text(encoding="utf-8"))
+    summary["privacy"]["stored_prompt_text"] = True
+    (out / "packet_summary.json").write_text(
+        json.dumps(summary, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    write_policy_pack_manifest(pack_dir=out)
+
+    checked = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out)])
+
+    assert checked.exit_code == 2, checked.output
+    check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
+    failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
+    assert "packet_summary_privacy" in failed_names
+    assert "manifest_integrity" not in failed_names
 
 
 def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
