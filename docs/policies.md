@@ -142,6 +142,7 @@ a production scheduler.
   agent_trace_check.json
   agent_trace_check.md
   policy.yaml
+  manifest.json
   replay_results.csv
   report.md
   policy_pack_check.json
@@ -150,6 +151,9 @@ a production scheduler.
 
 The pack is not a production config. It is an evidence-backed starting point
 for what to try first on a self-hosted OpenAI-compatible backend.
+`manifest.json` records SHA-256 hashes for generated pack artifacts, and
+`locality policy-pack-check` verifies those hashes before the pack is shared or
+used as validation input.
 
 ## What To Build Next
 

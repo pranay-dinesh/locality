@@ -53,6 +53,7 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
     trace_check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     replay_csv = (out / "replay_results.csv").read_text(encoding="utf-8")
     report = (out / "report.md").read_text(encoding="utf-8")
@@ -63,6 +64,8 @@ def test_demo_writes_policy_pack(tmp_path) -> None:
     assert policy["schema"] == "locality-runtime-policy-pack-v1"
     assert policy["mode"] == "report-only"
     assert policy["routing"]["policy"] == "phase-locality-lease"
+    assert manifest["schema"] == "locality-policy-pack-manifest-v1"
+    assert "policy.yaml" in {artifact["path"] for artifact in manifest["artifacts"]}
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Demo Report" in report
@@ -103,6 +106,7 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     profile = json.loads((out / "profile.json").read_text(encoding="utf-8"))
     trace_check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     replay_csv = (out / "replay_results.csv").read_text(encoding="utf-8")
     report = (out / "report.md").read_text(encoding="utf-8")
@@ -119,12 +123,15 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert policy["routing"]["offline_winner"] == "phase-locality-lease"
     assert policy["evidence"]["trace_check_json"] == "agent_trace_check.json"
     assert policy["evidence"]["trace_check_report"] == "agent_trace_check.md"
+    assert manifest["artifact_count"] >= 7
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Policy Pack Report" in report
     assert "This pack is offline evidence" in report
     assert check["schema"] == "locality-policy-pack-check-v1"
     assert check["status"] == "pass"
+    passed_names = {item["name"] for item in check["checks"] if item["status"] == "pass"}
+    assert "manifest_integrity" in passed_names
 
 
 def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
@@ -274,7 +281,41 @@ def test_policy_pack_check_fails_incomplete_pack(tmp_path) -> None:
     check = json.loads((pack / "policy_pack_check.json").read_text(encoding="utf-8"))
     failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
     assert "evidence_artifacts_present" in failed_names
+    assert "manifest_integrity" in failed_names
     assert "replay_csv_complete" in failed_names
+
+
+def test_policy_pack_check_fails_tampered_manifest_artifact(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out = tmp_path / "policy-pack"
+
+    generated = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "1600",
+        ],
+    )
+    assert generated.exit_code == 0, generated.output
+    (out / "report.md").write_text(
+        (out / "report.md").read_text(encoding="utf-8") + "\nTampered after generation.\n",
+        encoding="utf-8",
+    )
+
+    checked = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out)])
+
+    assert checked.exit_code == 2, checked.output
+    check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
+    failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
+    assert "manifest_integrity" in failed_names
 
 
 def test_trace_check_passes_sanitized_trace(tmp_path) -> None:

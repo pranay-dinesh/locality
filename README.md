@@ -113,6 +113,7 @@ It writes a report-only policy pack:
 .locality/demo/agent_trace_check.json
 .locality/demo/agent_trace_check.md
 .locality/demo/policy.yaml
+.locality/demo/manifest.json
 .locality/demo/replay_results.csv
 .locality/demo/report.md
 .locality/demo/policy_pack_check.json
@@ -663,7 +664,7 @@ packs, and live validation packets.
 
 | Command | Purpose |
 |---|---|
-| `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, trace check, `policy.yaml`, replay CSV, report, and pack check. |
+| `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, trace check, `policy.yaml`, `manifest.json`, replay CSV, report, and pack check. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |

@@ -39,6 +39,7 @@ It writes a report-only policy pack under `.locality\demo\`:
 .locality\demo\agent_trace_check.json
 .locality\demo\agent_trace_check.md
 .locality\demo\policy.yaml
+.locality\demo\manifest.json
 .locality\demo\replay_results.csv
 .locality\demo\report.md
 .locality\demo\policy_pack_check.json

@@ -93,6 +93,7 @@ from locality.policy_pack import (
     NO_ROUTING_CHANGE_POLICY,
     PolicyPackValidationReport,
     validate_policy_pack,
+    write_policy_pack_manifest,
 )
 from locality.policy_probe_compare import run_agent_locality_probe_comparison
 from locality.policy_proof import run_agent_locality_skewed_proof
@@ -462,6 +463,7 @@ def demo_cmd(
     )
     table.add_row("Trace check", str(out / "agent_trace_check.md"))
     table.add_row("Policy pack", str(out / "policy.yaml"))
+    table.add_row("Manifest", str(out / "manifest.json"))
     table.add_row("Pack check", str(validation.outputs["markdown"]))
     console.print(table)
 
@@ -559,6 +561,7 @@ def policy_pack_cmd(
     table.add_row("Profile", str(out / "profile.json"))
     table.add_row("Trace check", str(out / "agent_trace_check.md"))
     table.add_row("Policy", str(out / "policy.yaml"))
+    table.add_row("Manifest", str(out / "manifest.json"))
     table.add_row("Replay CSV", str(out / "replay_results.csv"))
     table.add_row("Report", str(out / "report.md"))
     table.add_row("Pack check", str(validation.outputs["markdown"]))
@@ -739,6 +742,7 @@ def _write_demo_policy_pack(
         ),
         encoding="utf-8",
     )
+    write_policy_pack_manifest(pack_dir=out)
 
 
 def _write_demo_replay_csv(path: Path, replay: Any) -> None:
@@ -868,6 +872,7 @@ def _write_trace_policy_pack(
         ),
         encoding="utf-8",
     )
+    write_policy_pack_manifest(pack_dir=out)
 
 
 def _render_trace_policy_pack_report(
@@ -932,6 +937,7 @@ def _render_trace_policy_pack_report(
             "- `profile.json`: sanitized workload profile and selected policy signals.",
             "- `agent_trace_check.json` / `agent_trace_check.md`: source trace preflight.",
             "- `policy.yaml`: report-only runtime policy pack.",
+            "- `manifest.json`: SHA-256 integrity manifest for generated artifacts.",
             "- `replay_results.csv`: policy comparison table for quick inspection.",
             "- `policy_replay_lab/`: full replay JSON and Markdown.",
             "- `policy_autotune/`: full autotune JSON and Markdown.",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from locality.policy_replay import REPLAY_POLICIES
 POLICY_PACK_SCHEMA = "locality-runtime-policy-pack-v1"
 PROFILE_SCHEMA = "locality-agent-performance-profile-v1"
 POLICY_PACK_CHECK_SCHEMA = "locality-policy-pack-check-v1"
+POLICY_PACK_MANIFEST_SCHEMA = "locality-policy-pack-manifest-v1"
 NO_ROUTING_CHANGE_POLICY = "no-routing-change"
 ALLOWED_POLICY_NAMES = frozenset(
     (*REPLAY_POLICIES, "phase-locality-lease", NO_ROUTING_CHANGE_POLICY)
@@ -88,6 +90,7 @@ def validate_policy_pack(
         _check_routing_policy(policy),
         _check_safe_optimizations(policy),
         _check_evidence_artifacts(pack_dir, policy),
+        _check_manifest_integrity(pack_dir),
         _check_source_trace_check(pack_dir, policy),
         _check_replay_csv(pack_dir, policy),
         _check_report_claim_boundaries(pack_dir, policy),
@@ -106,6 +109,28 @@ def validate_policy_pack(
     )
     _write_validation_report(report)
     return report
+
+
+def write_policy_pack_manifest(*, pack_dir: Path) -> dict[str, Any]:
+    """Write a self-contained manifest for a generated policy pack."""
+
+    policy, _ = _load_yaml(pack_dir / "policy.yaml")
+    artifact_paths = _manifest_artifact_paths(pack_dir=pack_dir, policy=policy)
+    manifest = {
+        "schema": POLICY_PACK_MANIFEST_SCHEMA,
+        "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
+        "pack_dir": str(pack_dir),
+        "artifact_count": len(artifact_paths),
+        "artifacts": [
+            _manifest_artifact_entry(pack_dir=pack_dir, path=path)
+            for path in artifact_paths
+        ],
+    }
+    (pack_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    return manifest
 
 
 def policy_pack_validation_report_to_dict(
@@ -318,6 +343,95 @@ def _check_evidence_artifacts(pack_dir: Path, policy: Any) -> PolicyPackCheck:
         "pass",
         str(len(evidence)),
         "Referenced evidence artifacts exist and are nonempty.",
+    )
+
+
+def _check_manifest_integrity(pack_dir: Path) -> PolicyPackCheck:
+    manifest_path = pack_dir / "manifest.json"
+    manifest, error = _load_json(manifest_path)
+    if error is not None:
+        return _check(
+            "manifest_integrity",
+            "fail",
+            str(manifest_path),
+            "Regenerate the pack so manifest.json is present and readable.",
+        )
+    if not isinstance(manifest, dict):
+        return _check(
+            "manifest_integrity",
+            "fail",
+            str(manifest_path),
+            "manifest.json must be a JSON object.",
+        )
+    if manifest.get("schema") != POLICY_PACK_MANIFEST_SCHEMA:
+        return _check(
+            "manifest_integrity",
+            "fail",
+            f"schema={manifest.get('schema')!r}",
+            "Regenerate manifest.json with the current Locality policy-pack writer.",
+        )
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list):
+        return _check(
+            "manifest_integrity",
+            "fail",
+            "artifacts missing",
+            "Regenerate manifest.json with artifact hashes.",
+        )
+
+    policy, _ = _load_yaml(pack_dir / "policy.yaml")
+    expected_paths = {
+        _relative_pack_path(pack_dir=pack_dir, path=path)
+        for path in _manifest_artifact_paths(pack_dir=pack_dir, policy=policy)
+    }
+    failures: list[str] = []
+    seen_paths: set[str] = set()
+    for index, raw_entry in enumerate(artifacts):
+        if not isinstance(raw_entry, dict):
+            failures.append(f"entry-{index}:not-object")
+            continue
+        relative_path = raw_entry.get("path")
+        expected_sha256 = raw_entry.get("sha256")
+        expected_size = raw_entry.get("size_bytes")
+        if not isinstance(relative_path, str) or not relative_path:
+            failures.append(f"entry-{index}:missing-path")
+            continue
+        if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+            failures.append(f"{relative_path}:bad-sha256")
+            continue
+        if not _is_nonnegative_int(expected_size):
+            failures.append(f"{relative_path}:bad-size")
+            continue
+        seen_paths.add(relative_path)
+        path = _resolve_manifest_path(pack_dir=pack_dir, relative_path=relative_path)
+        if path is None:
+            failures.append(f"{relative_path}:unsafe-path")
+            continue
+        if not path.exists() or not path.is_file():
+            failures.append(f"{relative_path}:missing-file")
+            continue
+        actual_size = path.stat().st_size
+        actual_sha256 = _sha256_file(path)
+        if actual_size != expected_size:
+            failures.append(f"{relative_path}:size-mismatch")
+        if actual_sha256 != expected_sha256:
+            failures.append(f"{relative_path}:sha256-mismatch")
+    missing_from_manifest = sorted(expected_paths - seen_paths)
+    extra_in_manifest = sorted(seen_paths - expected_paths)
+    failures.extend(f"{path}:missing-from-manifest" for path in missing_from_manifest)
+    failures.extend(f"{path}:unexpected-manifest-entry" for path in extra_in_manifest)
+    if failures:
+        return _check(
+            "manifest_integrity",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the policy pack or investigate post-generation artifact edits.",
+        )
+    return _check(
+        "manifest_integrity",
+        "pass",
+        f"{len(artifacts)} artifacts",
+        "manifest.json hashes match the generated policy-pack artifacts.",
     )
 
 
@@ -571,6 +685,58 @@ def _resolve_pack_artifact(pack_dir: Path, raw: Any) -> Path | None:
     if path.is_absolute():
         return path
     return pack_dir / path
+
+
+def _manifest_artifact_paths(*, pack_dir: Path, policy: Any) -> tuple[Path, ...]:
+    paths: list[Path] = [pack_dir / "profile.json", pack_dir / "policy.yaml"]
+    if isinstance(policy, dict):
+        for raw in _mapping(policy.get("evidence")).values():
+            path = _resolve_pack_artifact(pack_dir, raw)
+            if path is not None and _is_safe_pack_child(pack_dir=pack_dir, path=path) and path.exists():
+                paths.append(path)
+    deduped: dict[str, Path] = {}
+    for path in paths:
+        if path.exists() and path.is_file() and _is_safe_pack_child(pack_dir=pack_dir, path=path):
+            deduped[_relative_pack_path(pack_dir=pack_dir, path=path)] = path
+    return tuple(path for _, path in sorted(deduped.items()))
+
+
+def _manifest_artifact_entry(*, pack_dir: Path, path: Path) -> dict[str, Any]:
+    return {
+        "path": _relative_pack_path(pack_dir=pack_dir, path=path),
+        "size_bytes": path.stat().st_size,
+        "sha256": _sha256_file(path),
+    }
+
+
+def _relative_pack_path(*, pack_dir: Path, path: Path) -> str:
+    return path.resolve().relative_to(pack_dir.resolve()).as_posix()
+
+
+def _resolve_manifest_path(*, pack_dir: Path, relative_path: str) -> Path | None:
+    raw_path = Path(relative_path)
+    if raw_path.is_absolute() or ".." in raw_path.parts:
+        return None
+    path = pack_dir / raw_path
+    if not _is_safe_pack_child(pack_dir=pack_dir, path=path):
+        return None
+    return path
+
+
+def _is_safe_pack_child(*, pack_dir: Path, path: Path) -> bool:
+    try:
+        path.resolve().relative_to(pack_dir.resolve())
+    except ValueError:
+        return False
+    return True
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _mapping(value: Any) -> dict[str, Any]:
