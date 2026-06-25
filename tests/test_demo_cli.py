@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from locality import cli as cli_module
 from locality.cli import app
+from locality.policy_pack import write_policy_pack_manifest
 
 
 def test_public_cli_help_stays_on_policy_pack_loop() -> None:
@@ -210,6 +211,7 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert check["status"] == "pass"
     passed_names = {item["name"] for item in check["checks"] if item["status"] == "pass"}
     assert "manifest_integrity" in passed_names
+    assert "local_path_privacy" in passed_names
 
 
 def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
@@ -449,6 +451,41 @@ def test_policy_pack_check_fails_tampered_manifest_artifact(tmp_path) -> None:
     check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
     failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
     assert "manifest_integrity" in failed_names
+
+
+def test_policy_pack_check_fails_local_path_leak_with_fresh_manifest(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    out = tmp_path / "policy-pack"
+
+    generated = CliRunner().invoke(
+        app,
+        [
+            "policy-pack",
+            "--trace",
+            str(trace),
+            "--out",
+            str(out),
+            "--lease-ms",
+            "250",
+            "--min-prefix-tokens",
+            "1600",
+        ],
+    )
+    assert generated.exit_code == 0, generated.output
+    profile_path = out / "profile.json"
+    profile = json.loads(profile_path.read_text(encoding="utf-8"))
+    profile["source"]["trace"] = r"C:\Users\Alice\private-customer\agent_trace.jsonl"
+    profile_path.write_text(json.dumps(profile, indent=2, sort_keys=True), encoding="utf-8")
+    write_policy_pack_manifest(pack_dir=out)
+
+    checked = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out)])
+
+    assert checked.exit_code == 2, checked.output
+    check = json.loads((out / "policy_pack_check.json").read_text(encoding="utf-8"))
+    failed_names = {item["name"] for item in check["checks"] if item["status"] == "fail"}
+    assert "local_path_privacy" in failed_names
+    assert "manifest_integrity" not in failed_names
 
 
 def test_policy_pack_archive_writes_validated_zip(tmp_path) -> None:

@@ -52,6 +52,14 @@ FORBIDDEN_CLAIM_PATTERNS = (
     r"\bautomatically\s+routes?\b",
     r"\bautomatically\s+changes?\s+power\s+caps?\b",
 )
+LOCAL_PATH_PRIVACY_PATTERNS = (
+    ("windows_drive_path", re.compile(r"\b[A-Za-z]:[\\/][^\s`'\")]+")),
+    ("windows_unc_path", re.compile(r"(?<![A-Za-z0-9_.-])\\\\[^\\/\s`'\"]+[\\/][^\s`'\"]+")),
+    (
+        "unix_home_or_tmp_path",
+        re.compile(r"(?<!:)\/(?:Users|home|tmp|private\/var|var\/folders)\/[^\s`'\")]+"),
+    ),
+)
 
 Status = Literal["pass", "warn", "fail"]
 
@@ -107,6 +115,7 @@ def validate_policy_pack(
         _check_source_trace_check(pack_dir, policy),
         _check_replay_csv(pack_dir, policy),
         _check_report_claim_boundaries(pack_dir, policy),
+        _check_local_path_privacy(pack_dir, policy),
         _check_profile_policy_consistency(profile, policy),
     ]
     status = _rollup_status(checks)
@@ -682,6 +691,38 @@ def _check_report_claim_boundaries(pack_dir: Path, policy: Any) -> PolicyPackChe
     )
 
 
+def _check_local_path_privacy(pack_dir: Path, policy: Any) -> PolicyPackCheck:
+    scan_paths = _local_path_privacy_scan_paths(pack_dir=pack_dir, policy=policy)
+    findings: list[str] = []
+    for path in scan_paths:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            findings.append(
+                f"{_relative_pack_path(pack_dir=pack_dir, path=path)}:read-error:{exc}"
+            )
+            continue
+        for pattern_name, pattern in LOCAL_PATH_PRIVACY_PATTERNS:
+            if pattern.search(text):
+                findings.append(
+                    f"{_relative_pack_path(pack_dir=pack_dir, path=path)}:{pattern_name}"
+                )
+                break
+    if findings:
+        return _check(
+            "local_path_privacy",
+            "fail",
+            ", ".join(findings[:8]),
+            "Regenerate the pack with current Locality or remove local filesystem paths.",
+        )
+    return _check(
+        "local_path_privacy",
+        "pass",
+        f"{len(scan_paths)} artifacts scanned",
+        "Shareable pack artifacts do not expose common local filesystem paths.",
+    )
+
+
 def _check_profile_policy_consistency(profile: Any, policy: Any) -> PolicyPackCheck:
     if not isinstance(profile, dict) or not isinstance(policy, dict):
         return _check(
@@ -781,6 +822,24 @@ def _manifest_artifact_paths(*, pack_dir: Path, policy: Any) -> tuple[Path, ...]
     deduped: dict[str, Path] = {}
     for path in paths:
         if path.exists() and path.is_file() and _is_safe_pack_child(pack_dir=pack_dir, path=path):
+            deduped[_relative_pack_path(pack_dir=pack_dir, path=path)] = path
+    return tuple(path for _, path in sorted(deduped.items()))
+
+
+def _local_path_privacy_scan_paths(*, pack_dir: Path, policy: Any) -> tuple[Path, ...]:
+    candidates = [
+        pack_dir / "manifest.json",
+        *_manifest_artifact_paths(pack_dir=pack_dir, policy=policy),
+        pack_dir / "policy_replay_lab" / "policy_replay_report.json",
+        pack_dir / "policy_autotune" / "policy_autotune_report.json",
+    ]
+    deduped: dict[str, Path] = {}
+    for path in candidates:
+        if (
+            path.exists()
+            and path.is_file()
+            and _is_safe_pack_child(pack_dir=pack_dir, path=path)
+        ):
             deduped[_relative_pack_path(pack_dir=pack_dir, path=path)] = path
     return tuple(path for _, path in sorted(deduped.items()))
 

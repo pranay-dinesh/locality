@@ -25,6 +25,12 @@ DEFAULT_POLICY_SWEEP_LEASE_MS: tuple[int, ...] = (0, 50, 100, 250, 400, 500, 100
 DEFAULT_PREFIX_AWARE_LOAD_FALLBACK_MAX_IMBALANCE = 1
 
 
+def _shareable_path_label(path: Path, *, placeholder: str = "<redacted-trace-source>") -> str:
+    if path.is_absolute() or ".." in path.parts:
+        return placeholder
+    return path.as_posix()
+
+
 @dataclass(frozen=True)
 class ReplayRequest:
     row_index: int
@@ -810,7 +816,7 @@ def write_policy_discovery_suite_report(report: PolicyDiscoverySuiteReport) -> N
 def policy_replay_report_to_dict(report: PolicyReplayReport) -> dict[str, Any]:
     return {
         "schema": "locality-policy-replay-lab-v1",
-        "trace_path": str(report.trace_path),
+        "trace_path": _shareable_path_label(report.trace_path),
         "worker_ids": list(report.worker_ids),
         "request_count": report.request_count,
         "routed_request_count": report.routed_request_count,
@@ -836,7 +842,7 @@ def policy_discovery_suite_report_to_dict(
 ) -> dict[str, Any]:
     return {
         "schema": "locality-policy-discovery-suite-v1",
-        "trace_dir": str(report.trace_dir),
+        "trace_dir": _shareable_path_label(report.trace_dir, placeholder="<redacted-trace-dir>"),
         "scenario_count": report.scenario_count,
         "recommendation": report.recommendation,
         "winner_counts": report.winner_counts,
@@ -858,7 +864,7 @@ def policy_sweep_report_to_dict(report: PolicySweepReport) -> dict[str, Any]:
     session_affinity = report.baselines["session-affinity"]
     return {
         "schema": "locality-policy-sweep-v1",
-        "trace_path": str(report.trace_path),
+        "trace_path": _shareable_path_label(report.trace_path),
         "worker_ids": list(report.worker_ids),
         "request_count": report.request_count,
         "routed_request_count": report.routed_request_count,
@@ -922,7 +928,7 @@ def render_policy_replay_markdown(report: PolicyReplayReport) -> str:
     lines = [
         "# Locality Policy Replay Lab",
         "",
-        f"Input trace: `{report.trace_path}`",
+        f"Input trace: `{_shareable_path_label(report.trace_path)}`",
         f"LLM requests: {report.request_count}",
         f"Routed GPU calls: {report.routed_request_count}",
         f"Workers: {', '.join(report.worker_ids)}",
@@ -1014,7 +1020,7 @@ def render_policy_sweep_markdown(report: PolicySweepReport) -> str:
     lines = [
         "# Locality Policy Sweep",
         "",
-        f"Input trace: `{report.trace_path}`",
+        f"Input trace: `{_shareable_path_label(report.trace_path)}`",
         f"LLM requests: {report.request_count}",
         f"Routed GPU calls: {report.routed_request_count}",
         f"Workers: {', '.join(report.worker_ids)}",
@@ -1133,7 +1139,7 @@ def render_policy_discovery_suite_markdown(report: PolicyDiscoverySuiteReport) -
                 "",
                 f"## Scenario: {scenario.name}",
                 "",
-                f"Trace: `{scenario.trace_path}`",
+                f"Trace: `{_shareable_path_label(scenario.trace_path)}`",
                 "",
                 "| Choice | Switches | Worker counts | Imbalance | Lease reuse | Locality/cache tokens |",
                 "|---|---:|---|---:|---:|---:|",
@@ -1489,7 +1495,7 @@ def _policy_discovery_scenario_to_dict(
 ) -> dict[str, Any]:
     return {
         "name": scenario.name,
-        "trace_path": str(scenario.trace_path),
+        "trace_path": _shareable_path_label(scenario.trace_path),
         "worker_ids": list(scenario.worker_ids),
         "request_count": scenario.request_count,
         "routed_request_count": scenario.routed_request_count,

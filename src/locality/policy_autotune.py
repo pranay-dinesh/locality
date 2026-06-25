@@ -15,6 +15,7 @@ from locality.policy_replay import (
     load_replay_requests,
     resolve_agent_trace_path,
     simulate_policy,
+    _shareable_path_label,
 )
 
 AutotunePolicyName = Literal[
@@ -254,7 +255,7 @@ def write_policy_autotune_report(report: PolicyAutotuneReport) -> None:
 def policy_autotune_report_to_dict(report: PolicyAutotuneReport) -> dict[str, Any]:
     return {
         "schema": "locality-policy-autotune-v1",
-        "trace_path": str(report.trace_path),
+        "trace_path": _shareable_path_label(report.trace_path),
         "worker_ids": list(report.worker_ids),
         "request_count": report.request_count,
         "routed_request_count": report.routed_request_count,
@@ -277,7 +278,7 @@ def render_policy_autotune_markdown(report: PolicyAutotuneReport) -> str:
     lines = [
         "# Locality Policy Autotune",
         "",
-        f"Input trace: `{report.trace_path}`",
+        f"Input trace: `{_shareable_path_label(report.trace_path)}`",
         f"LLM requests: {report.request_count}",
         f"Routed GPU calls: {report.routed_request_count}",
         f"Workers: {', '.join(report.worker_ids)}",

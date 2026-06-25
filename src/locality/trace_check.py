@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from locality.policy_replay import infer_replay_workers, load_replay_requests, resolve_agent_trace_path
+from locality.policy_replay import (
+    _shareable_path_label,
+    infer_replay_workers,
+    load_replay_requests,
+    resolve_agent_trace_path,
+)
 
 TRACE_CHECK_SCHEMA = "locality-agent-trace-check-v1"
 
@@ -135,8 +140,8 @@ def trace_validation_report_to_dict(report: TraceValidationReport) -> dict[str, 
         "schema": TRACE_CHECK_SCHEMA,
         "generated_at_utc": report.generated_at_utc,
         "status": report.status,
-        "trace_path": str(report.trace_path),
-        "resolved_trace_path": str(report.resolved_trace_path),
+        "trace_path": _shareable_path_label(report.trace_path),
+        "resolved_trace_path": _shareable_path_label(report.resolved_trace_path),
         "checks": [
             {
                 "name": check.name,
@@ -146,7 +151,10 @@ def trace_validation_report_to_dict(report: TraceValidationReport) -> dict[str, 
             }
             for check in report.checks
         ],
-        "outputs": {key: str(path) for key, path in report.outputs.items()},
+        "outputs": {
+            key: _shareable_output_path_label(path)
+            for key, path in report.outputs.items()
+        },
     }
 
 
@@ -155,7 +163,7 @@ def render_trace_validation_markdown(report: TraceValidationReport) -> str:
         "# Locality Agent Trace Check",
         "",
         f"Status: `{report.status}`",
-        f"Trace: `{report.resolved_trace_path}`",
+        f"Trace: `{_shareable_path_label(report.resolved_trace_path)}`",
         "",
         "| Check | Status | Evidence | Remediation |",
         "|---|---:|---|---|",
@@ -177,14 +185,15 @@ def _check_trace_readable(
     raw_error: str | None,
     load_error: str | None,
 ) -> TraceCheck:
+    trace_label = _shareable_path_label(trace_path)
     if raw_error is not None:
-        return _check("trace_readable", "fail", str(trace_path), raw_error)
+        return _check("trace_readable", "fail", trace_label, raw_error)
     if load_error is not None:
-        return _check("trace_readable", "fail", str(trace_path), load_error)
+        return _check("trace_readable", "fail", trace_label, load_error)
     return _check(
         "trace_readable",
         "pass",
-        str(trace_path),
+        trace_label,
         "Trace is readable as JSONL or JSON.",
     )
 
@@ -514,6 +523,12 @@ def _default_output_dir(*, trace_path: Path, out_dir: Path | None) -> Path:
     if trace_path.exists() and trace_path.is_dir():
         return trace_path
     return trace_path.parent if trace_path.parent != Path("") else Path(".")
+
+
+def _shareable_output_path_label(path: Path) -> str:
+    if path.is_absolute() or ".." in path.parts:
+        return path.name
+    return path.as_posix()
 
 
 def _check(name: str, status: Status, evidence: str, remediation: str) -> TraceCheck:
