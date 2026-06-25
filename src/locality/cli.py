@@ -718,6 +718,8 @@ def policy_pack_cmd(
     table.add_row("Policy", str(out / "policy.yaml"))
     table.add_row("Manifest", str(out / "manifest.json"))
     table.add_row("Replay CSV", str(out / "replay_results.csv"))
+    if (out / "packet_summary.json").exists():
+        table.add_row("Packet summary", str(out / "packet_summary.json"))
     table.add_row("Report", str(out / "report.md"))
     table.add_row("Pack check", str(validation.outputs["markdown"]))
     console.print(table)

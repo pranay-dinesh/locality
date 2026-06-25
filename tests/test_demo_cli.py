@@ -314,6 +314,7 @@ def test_policy_pack_carries_packet_probe_summary(tmp_path) -> None:
     )
 
     assert result.exit_code == 0, result.output
+    assert "Packet summary" in result.output
     policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     report = (out / "report.md").read_text(encoding="utf-8")
