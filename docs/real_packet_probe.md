@@ -1,8 +1,9 @@
 # Real Packet Probe
 
-Use `scripts/run_agent_packet_probe.py` to create the next practical external
-validation packet from a local OpenAI-compatible vLLM, SGLang, or Ollama
-server.
+Use `locality-packet-probe` to create the next practical external validation
+packet from a local OpenAI-compatible vLLM, SGLang, or Ollama server. The
+legacy `scripts/run_agent_packet_probe.py` wrapper is kept for repo-local
+compatibility.
 
 The probe is read-only. It sends a tiny synthetic agent workflow to the serving
 endpoint, streams responses, measures request timing, and writes sanitized
@@ -22,7 +23,7 @@ The probe defaults to `http://127.0.0.1:8000/v1` and model
 ## Run The Probe
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py
+.venv\Scripts\locality-packet-probe.exe
 ```
 
 The default output directory is:
@@ -34,26 +35,26 @@ runs/agent_packet_probe_<timestamp>/
 For SGLang:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine sglang --base-url http://127.0.0.1:30000/v1
+.venv\Scripts\locality-packet-probe.exe --engine sglang --base-url http://127.0.0.1:30000/v1
 ```
 
 For Ollama on Windows:
 
 ```powershell
 ollama pull qwen2.5-coder:1.5b
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --capture-nvidia-smi
 ```
 
 For a longer local 5060 pressure run:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
 For a cache-sensitive long-prefix vLLM run:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine vllm --scenario coding-agent --calls 24 --max-tokens 128 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --static-context-repetitions 48 --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine vllm --scenario coding-agent --calls 24 --max-tokens 128 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --static-context-repetitions 48 --capture-nvidia-smi
 ```
 
 `--static-context-repetitions` appends repeated sanitized context blocks to every
@@ -173,7 +174,7 @@ token-saving opportunity.
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --capture-nvidia-smi
 ```
 
 If `nvidia-smi` is not installed or not on `PATH`, the probe continues and

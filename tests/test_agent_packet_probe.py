@@ -1,25 +1,18 @@
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
-from types import ModuleType
+
+from locality import agent_packet_probe as probe
 
 
-def _load_probe_module() -> ModuleType:
+def test_legacy_packet_probe_script_delegates_to_package() -> None:
     repo_root = Path(__file__).resolve().parents[1]
-    module_path = repo_root / "scripts" / "run_agent_packet_probe.py"
-    spec = importlib.util.spec_from_file_location("run_agent_packet_probe", module_path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+    script = repo_root / "scripts" / "run_agent_packet_probe.py"
+    text = script.read_text(encoding="utf-8")
 
-
-probe = _load_probe_module()
+    assert "from locality.agent_packet_probe import" in text
+    assert "raise SystemExit(main())" in text
 
 
 def test_compute_stream_metrics_uses_ttft_and_inter_token_gap() -> None:

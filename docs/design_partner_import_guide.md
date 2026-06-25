@@ -304,9 +304,9 @@ powershell -ExecutionPolicy Bypass -File scripts/validate_design_partner_import.
 
 ## Capture A Local OpenAI-Compatible Packet
 
-For a real local vLLM/SGLang validation packet, use
-`scripts/run_agent_packet_probe.py`. The full walkthrough lives in
-`docs/real_packet_probe.md`.
+For a real local vLLM/SGLang validation packet, use `locality-packet-probe`.
+The legacy `scripts/run_agent_packet_probe.py` wrapper remains available for
+repo-local workflows. The full walkthrough lives in `docs/real_packet_probe.md`.
 
 Start vLLM:
 
@@ -317,7 +317,7 @@ vllm serve Qwen/Qwen2.5-1.5B-Instruct --host 0.0.0.0 --port 8000 --generation-co
 Run the probe:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py
+.venv\Scripts\locality-packet-probe.exe
 ```
 
 It writes `agent_trace.jsonl` and a native-ish `vllm_request_dump.json` under
@@ -331,13 +331,13 @@ vLLM/SGLang evidence:
 
 ```powershell
 ollama pull qwen2.5-coder:1.5b
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --capture-nvidia-smi
 ```
 
 For a longer local pressure run:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
 Primary outputs:

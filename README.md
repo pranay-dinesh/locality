@@ -556,20 +556,20 @@ generic OpenAI-compatible endpoint.
 Generic local vLLM:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine vllm --base-url http://127.0.0.1:8000/v1 --model Qwen/Qwen2.5-1.5B-Instruct
+.venv\Scripts\locality-packet-probe.exe --engine vllm --base-url http://127.0.0.1:8000/v1 --model Qwen/Qwen2.5-1.5B-Instruct
 ```
 
 Windows/Ollama smoke:
 
 ```powershell
 ollama pull qwen2.5-coder:1.5b
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --capture-nvidia-smi
 ```
 
 Longer agent-shaped run:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
 The script prints the exact trace-check, policy-pack, archive, archive-check,
@@ -729,7 +729,7 @@ See [Archived Research Notes](docs/archive/README.md).
 
 | Script | Purpose |
 |---|---|
-| `scripts/run_agent_packet_probe.py` | Create a sanitized packet from a real OpenAI-compatible model endpoint. |
+| `locality-packet-probe` / `scripts/run_agent_packet_probe.py` | Create a sanitized packet from a real OpenAI-compatible model endpoint. |
 | `scripts/run_agent_gateway_smoke.py` | Smoke test the gateway and validate the packet. |
 | `scripts/run_agent_gateway_routing_probe.py` | Compare local round-robin vs session-affinity routing labels. |
 | `scripts/run_agent_gateway_lease_probe.py` | Compare local round-robin, static affinity, and locality leases. |

@@ -61,6 +61,7 @@ cloud = [
 
 [project.scripts]
 locality = "locality.cli:app"
+locality-packet-probe = "locality.agent_packet_probe:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -4,7 +4,7 @@ import json
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 PROBE_COMPARISON_SCHEMA = "locality-agent-locality-probe-comparison-v1"
 SINGLE_POLICY_SUMMARY_NAME = "agent_locality_lease_summary.json"
@@ -387,7 +387,7 @@ def _metric_value(
     value = getattr(observation, metric_name)
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{metric_name} is not numeric")
-    return value
+    return cast(int | float, value)
 
 
 def _metric_delta(*, baseline: int | float, candidate: int | float) -> MetricDelta:

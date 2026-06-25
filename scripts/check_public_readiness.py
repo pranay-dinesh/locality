@@ -321,6 +321,7 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
         name != "locality"
         or "inference routing lab" not in description.lower()
         or "locality" not in scripts
+        or "locality-packet-probe" not in scripts
         or "MIT" not in license_text
         or "MIT License" not in classifier_text
     ):
