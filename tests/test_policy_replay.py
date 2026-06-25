@@ -84,6 +84,23 @@ def test_policy_replay_lab_cli_writes_reports(tmp_path: Path) -> None:
     assert (out_dir / "policy_replay_report.md").exists()
 
 
+def test_policy_replay_accepts_utf8_bom_jsonl(tmp_path: Path) -> None:
+    trace_path = _write_agent_trace(tmp_path)
+    trace_text = trace_path.read_text(encoding="utf-8")
+    bom_trace = tmp_path / "agent_trace_bom.jsonl"
+    bom_trace.write_text(trace_text, encoding="utf-8-sig")
+    out_dir = tmp_path / "bom-report"
+
+    report = run_policy_replay_lab(
+        trace_path=bom_trace,
+        out_dir=out_dir,
+        workers=("worker-a", "worker-b"),
+    )
+
+    assert report.request_count == 5
+    assert report.routed_request_count == 4
+
+
 def test_policy_sweep_discovers_shortest_balanced_lease(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     fixture_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"

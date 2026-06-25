@@ -1515,7 +1515,7 @@ def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:
         return _read_raw_rows_from_json(trace_path)
 
     rows: list[_RawReplayRow] = []
-    for row_index, line in enumerate(trace_path.read_text(encoding="utf-8").splitlines()):
+    for row_index, line in enumerate(trace_path.read_text(encoding="utf-8-sig").splitlines()):
         if not line.strip():
             continue
         try:
@@ -1538,7 +1538,7 @@ def _read_raw_rows(trace_path: Path) -> list[_RawReplayRow]:
 
 def _read_raw_rows_from_json(trace_path: Path) -> list[_RawReplayRow]:
     try:
-        payload = json.loads(trace_path.read_text(encoding="utf-8"))
+        payload = json.loads(trace_path.read_text(encoding="utf-8-sig"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"invalid JSON in {trace_path}: {exc}") from exc
 

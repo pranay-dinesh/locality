@@ -270,6 +270,39 @@ def test_trace_check_passes_sanitized_trace(tmp_path) -> None:
     assert check["status"] == "pass"
 
 
+def test_trace_check_accepts_utf8_bom_json(tmp_path) -> None:
+    trace = tmp_path / "agent_trace.json"
+    trace.write_text(
+        json.dumps(
+            {
+                "spans": [
+                    {
+                        "workflow_id": "wf-bom",
+                        "session_id": "sess-bom",
+                        "span_kind": "llm",
+                        "request_id": "req-a",
+                        "upstream_id": "worker-a",
+                        "upstream_count": 2,
+                        "prompt_tokens": 42,
+                        "output_tokens": 5,
+                        "stored_prompt_text": False,
+                        "stored_completion_text": False,
+                        "stored_tool_output": False,
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8-sig",
+    )
+
+    result = CliRunner().invoke(app, ["trace-check", "--trace", str(trace)])
+
+    assert result.exit_code == 0, result.output
+    assert "Status:" in result.output
+    check = json.loads((tmp_path / "agent_trace_check.json").read_text(encoding="utf-8"))
+    assert check["schema"] == "locality-agent-trace-check-v1"
+
+
 def test_trace_check_fails_raw_messages(tmp_path) -> None:
     trace = tmp_path / "raw_agent_trace.jsonl"
     trace.write_text(
