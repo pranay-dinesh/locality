@@ -321,3 +321,22 @@ def test_validation_command_matches_import_check_contract() -> None:
         "--strict-readiness "
         f"--out {probe.powershell_quote(report_dir)}"
     )
+
+
+def test_next_step_commands_include_trace_policy_pack_and_advisor_checks() -> None:
+    out_dir = Path("runs") / "agent_packet_probe_20260619T000000Z"
+    commands = probe.next_step_commands(out_dir)
+    labels = [label for label, _ in commands]
+    command_text = "\n".join(command for _, command in commands)
+
+    assert labels == [
+        "Trace preflight",
+        "Policy pack",
+        "Policy pack check",
+        "Advisor import check",
+    ]
+    assert " trace-check " in command_text
+    assert " policy-pack " in command_text
+    assert " policy-pack-check " in command_text
+    assert " advisor import-check " in command_text
+    assert "agent_packet_probe_20260619T000000Z_policy_pack" in command_text
