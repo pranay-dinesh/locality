@@ -223,6 +223,16 @@ The request dump therefore labels cache evidence as
 `repeated_static_context_observed`; treat it as an input-shape signal, not a
 verified engine cache trace.
 
+Each successful run writes a compact summary for quick inspection:
+
+```text
+runs/agent_packet_probe_<timestamp>/packet_summary.json
+```
+
+The summary contains request counts, worker count, p50/p95 latency and prefill
+timings, token totals, repeated-prefix signal counts, telemetry-file presence,
+and privacy flags. It does not contain prompts, completions, or tool outputs.
+
 ## Validate The Packet
 
 At the end of a successful run, the script prints the exact validation and

@@ -731,6 +731,97 @@ def write_engine_dump(
     return path
 
 
+def build_packet_summary(
+    *,
+    metadata: dict[str, Any],
+    agent_rows: list[dict[str, Any]],
+    request_rows: list[dict[str, Any]],
+    nvidia_smi_path: Path,
+) -> dict[str, Any]:
+    llm_rows = [row for row in agent_rows if row.get("span_kind") == "llm"]
+    worker_ids = sorted(
+        {
+            str(worker_id).strip()
+            for row in request_rows
+            if (worker_id := row.get("worker_id") or row.get("instance_id"))
+        }
+    )
+    return {
+        "schema": "locality-agent-packet-summary-v1",
+        "engine": metadata.get("engine"),
+        "model": metadata.get("model"),
+        "scenario": metadata.get("scenario"),
+        "workflow_id": metadata.get("workflow_id"),
+        "workflow_family": metadata.get("workflow_family"),
+        "llm_call_count": len(llm_rows),
+        "tool_wait_count": sum(1 for row in agent_rows if row.get("span_kind") == "tool"),
+        "worker_count": len(worker_ids),
+        "worker_ids": worker_ids,
+        "routing_signal": "multi-worker" if len(worker_ids) > 1 else "single-worker",
+        "timing": {
+            "latency_p50_ms": percentile(_numeric_values(llm_rows, "latency_ms"), 0.50),
+            "latency_p95_ms": percentile(_numeric_values(llm_rows, "latency_ms"), 0.95),
+            "prefill_p50_ms": percentile(_numeric_values(llm_rows, "prefill_ms"), 0.50),
+            "prefill_p95_ms": percentile(_numeric_values(llm_rows, "prefill_ms"), 0.95),
+            "decode_p50_ms": percentile(_numeric_values(llm_rows, "decode_ms"), 0.50),
+            "decode_p95_ms": percentile(_numeric_values(llm_rows, "decode_ms"), 0.95),
+        },
+        "tokens": {
+            "prompt_tokens": _int_total(llm_rows, "prompt_tokens"),
+            "output_tokens": _int_total(llm_rows, "output_tokens"),
+            "cacheable_prefix_tokens_estimated": _int_total(
+                llm_rows,
+                "cacheable_prefix_tokens_estimated",
+            ),
+        },
+        "cache_signal": {
+            "basis": metadata.get("cache_signal_basis"),
+            "repeated_prefix_observed_count": sum(
+                1 for row in llm_rows if row.get("prefix_cache_hits")
+            ),
+        },
+        "telemetry": {
+            "nvidia_smi_csv_written": nvidia_smi_path.exists(),
+        },
+        "privacy": {
+            "stored_prompt_text": metadata.get("stored_prompt_text") is True,
+            "stored_completion_text": metadata.get("stored_completion_text") is True,
+            "stored_tool_outputs": metadata.get("stored_tool_outputs") is True,
+        },
+    }
+
+
+def _numeric_values(rows: Iterable[dict[str, Any]], key: str) -> list[float]:
+    values: list[float] = []
+    for row in rows:
+        value = row.get(key)
+        if isinstance(value, int | float):
+            values.append(float(value))
+    return values
+
+
+def _int_total(rows: Iterable[dict[str, Any]], key: str) -> int:
+    total = 0
+    for row in rows:
+        value = row.get(key)
+        if isinstance(value, int):
+            total += value
+    return total
+
+
+def percentile(values: list[float], q: float) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(values)
+    if len(ordered) == 1:
+        return round(ordered[0], 3)
+    position = (len(ordered) - 1) * q
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    fraction = position - lower
+    return round(ordered[lower] + (ordered[upper] - ordered[lower]) * fraction, 3)
+
+
 def powershell_quote(value: Path | str) -> str:
     text = str(value)
     if not text or re.search(r"\s|'", text):
@@ -1126,8 +1217,17 @@ def run_probe(args: argparse.Namespace) -> Path:
         request_rows=request_rows,
         metadata=metadata,
     )
+    summary = build_packet_summary(
+        metadata=metadata,
+        agent_rows=agent_rows,
+        request_rows=request_rows,
+        nvidia_smi_path=out_dir / "nvidia_smi.csv",
+    )
+    summary_path = out_dir / "packet_summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8")
     print(f"Wrote {out_dir / 'agent_trace.jsonl'}")
     print(f"Wrote {engine_path}")
+    print(f"Wrote {summary_path}")
     if args.capture_nvidia_smi:
         if (out_dir / "nvidia_smi.csv").exists():
             print(f"Wrote {out_dir / 'nvidia_smi.csv'}")

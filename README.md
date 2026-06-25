@@ -589,6 +589,12 @@ telemetry.
 It also writes an `agent_trace.jsonl` file. Feed the run directory back through
 the trace and policy-pack checks:
 
+```text
+runs\<agent_packet_probe_dir>\packet_summary.json
+runs\<agent_packet_probe_dir>\agent_trace.jsonl
+runs\<agent_packet_probe_dir>\request_dump.jsonl
+```
+
 ```powershell
 .venv\Scripts\locality.exe trace-check --trace runs\<agent_packet_probe_dir>
 .venv\Scripts\locality.exe policy-pack --trace runs\<agent_packet_probe_dir> --out reports\local_probe_policy_pack

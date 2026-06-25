@@ -185,6 +185,133 @@ def test_write_engine_dump_uses_generic_request_dump_for_ollama(tmp_path: Path) 
     assert path.read_text(encoding="utf-8").strip() == '{"request_id":"req-0001"}'
 
 
+def test_packet_summary_rolls_up_timings_workers_and_privacy(tmp_path: Path) -> None:
+    result_a = probe.CallResult(
+        request_id="req-0001",
+        response_id="chatcmpl-a",
+        step_id="scope",
+        start_time="2026-06-19T00:00:00.000Z",
+        end_time="2026-06-19T00:00:01.000Z",
+        latency_ms=1000.0,
+        ttft_ms=100.0,
+        tpot_ms=20.0,
+        prompt_tokens=100,
+        output_tokens=10,
+        prompt_tokens_estimated=False,
+        output_tokens_estimated=False,
+        output_chars=40,
+        stream_chunk_count=10,
+        finish_reason="stop",
+        repeated_prefix_observed=False,
+    )
+    result_b = probe.CallResult(
+        request_id="req-0002",
+        response_id="chatcmpl-b",
+        step_id="readiness",
+        start_time="2026-06-19T00:00:01.000Z",
+        end_time="2026-06-19T00:00:03.000Z",
+        latency_ms=2000.0,
+        ttft_ms=300.0,
+        tpot_ms=30.0,
+        prompt_tokens=120,
+        output_tokens=20,
+        prompt_tokens_estimated=False,
+        output_tokens_estimated=False,
+        output_chars=80,
+        stream_chunk_count=20,
+        finish_reason="stop",
+        repeated_prefix_observed=True,
+    )
+    agent_rows = [
+        probe.build_agent_trace_row(
+            result_a,
+            workflow_id="wf-unit",
+            session_id="sess-unit",
+            workflow_family="agent-packet-probe",
+            engine="ollama",
+            model="unit-model",
+            gpu_pool="pool-a",
+            prefix_hash="prefix-unit",
+            cacheable_prefix_tokens_estimated=80,
+        ),
+        probe.build_tool_wait_row(
+            workflow_id="wf-unit",
+            session_id="sess-unit",
+            workflow_family="agent-packet-probe",
+            step_id="wait",
+            tool_name="simulated-wait",
+            start_time="2026-06-19T00:00:01.000Z",
+            end_time="2026-06-19T00:00:02.000Z",
+        ),
+        probe.build_agent_trace_row(
+            result_b,
+            workflow_id="wf-unit",
+            session_id="sess-unit",
+            workflow_family="agent-packet-probe",
+            engine="ollama",
+            model="unit-model",
+            gpu_pool="pool-a",
+            prefix_hash="prefix-unit",
+            cacheable_prefix_tokens_estimated=80,
+        ),
+    ]
+    request_rows = [
+        probe.build_engine_request_row(
+            result_a,
+            engine="ollama",
+            model="unit-model",
+            gpu_pool="pool-a",
+            worker_id="worker-a",
+            workflow_family="agent-packet-probe",
+            prefix_hash="prefix-unit",
+            payload_metadata={"stored_prompt_text": False},
+        ),
+        probe.build_engine_request_row(
+            result_b,
+            engine="ollama",
+            model="unit-model",
+            gpu_pool="pool-a",
+            worker_id="worker-b",
+            workflow_family="agent-packet-probe",
+            prefix_hash="prefix-unit",
+            payload_metadata={"stored_prompt_text": False},
+        ),
+    ]
+    nvidia_smi_path = tmp_path / "nvidia_smi.csv"
+    nvidia_smi_path.write_text("timestamp,uuid\n", encoding="utf-8")
+
+    summary = probe.build_packet_summary(
+        metadata={
+            "engine": "ollama",
+            "model": "unit-model",
+            "scenario": "smoke",
+            "workflow_id": "wf-unit",
+            "workflow_family": "agent-packet-probe",
+            "cache_signal_basis": "repeated_static_context_observed",
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_outputs": False,
+        },
+        agent_rows=agent_rows,
+        request_rows=request_rows,
+        nvidia_smi_path=nvidia_smi_path,
+    )
+
+    assert summary["schema"] == "locality-agent-packet-summary-v1"
+    assert summary["llm_call_count"] == 2
+    assert summary["tool_wait_count"] == 1
+    assert summary["worker_count"] == 2
+    assert summary["routing_signal"] == "multi-worker"
+    assert summary["timing"]["latency_p50_ms"] == 1500.0
+    assert summary["timing"]["latency_p95_ms"] == 1950.0
+    assert summary["timing"]["prefill_p50_ms"] == 200.0
+    assert summary["tokens"]["prompt_tokens"] == 220
+    assert summary["tokens"]["cacheable_prefix_tokens_estimated"] == 160
+    assert summary["cache_signal"]["repeated_prefix_observed_count"] == 1
+    assert summary["telemetry"]["nvidia_smi_csv_written"] is True
+    assert summary["privacy"]["stored_prompt_text"] is False
+
+
 def test_ollama_defaults_match_windows_local_server() -> None:
     assert probe.default_base_url("ollama") == "http://127.0.0.1:11434/v1"
     assert probe.default_model("ollama") == "qwen2.5-coder:1.5b"
