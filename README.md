@@ -547,6 +547,15 @@ Longer agent-shaped run:
 The script prints the exact `advisor import-check` command for the packet it
 writes.
 
+It also writes an `agent_trace.jsonl` file. Feed the run directory back through
+the trace and policy-pack checks:
+
+```powershell
+.venv\Scripts\locality.exe trace-check --trace runs\<agent_packet_probe_dir>
+.venv\Scripts\locality.exe policy-pack --trace runs\<agent_packet_probe_dir> --out reports\local_probe_policy_pack
+.venv\Scripts\locality.exe policy-pack-check --pack reports\local_probe_policy_pack
+```
+
 ### Workflow 5: Run Fresh Modal/vLLM Validation
 
 Use this when offline evidence is specific enough to justify cloud spend.

@@ -26,19 +26,44 @@ py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-Run the offline replay lab on the bundled sanitized trace:
+Run the bundled offline demo:
 
 ```powershell
-.venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
+.venv\Scripts\locality.exe demo
 ```
 
-Run phase-locality autotune:
+It writes a report-only policy pack under `.locality\demo\`:
 
-```powershell
-.venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
+```text
+.locality\demo\profile.json
+.locality\demo\policy.yaml
+.locality\demo\replay_results.csv
+.locality\demo\report.md
+.locality\demo\policy_pack_check.md
 ```
 
 Expected recommendation:
+
+```text
+phase-locality-lease@250ms/min_prefix=1600
+```
+
+You can also run the current trace-to-pack loop directly:
+
+```powershell
+.venv\Scripts\locality.exe trace-check --trace data\agent_trace_examples\policy_replay_lab
+.venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_pack
+.venv\Scripts\locality.exe policy-pack-check --pack reports\policy_replay_lab_pack
+```
+
+The lower-level commands still exist when you want to inspect each stage:
+
+```powershell
+.venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
+.venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
+```
+
+The replay/autotune winner should still be:
 
 ```text
 phase-locality-lease@250ms/min_prefix=1600
@@ -126,10 +151,17 @@ cache hit/miss counters when available
 agent_locality_* routing counters when exported from the gateway
 ```
 
-Run:
+Preflight it first:
 
 ```powershell
-.venv\Scripts\locality.exe policy-autotune --trace <sanitized_trace_dir_or_file> --out reports\partner_policy_autotune
+.venv\Scripts\locality.exe trace-check --trace <sanitized_trace_dir_or_file>
+```
+
+Then generate and validate a report-only policy pack:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack --trace <sanitized_trace_dir_or_file> --out reports\partner_policy_pack
+.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack
 ```
 
 For a fuller advisor packet with serving and telemetry context, follow
