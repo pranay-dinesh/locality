@@ -57,6 +57,9 @@ jobs:
             --telemetry-db "${{ runner.temp }}/joined-context.sqlite" \
             --bundle-out-dir "${{ runner.temp }}/design-partner-import" \
             --packet-out-dir "${{ runner.temp }}/public-demo-packet"
+          python scripts/check_public_readiness.py \
+            --packet-dir "${{ runner.temp }}/public-demo-packet" \
+            --out "${{ runner.temp }}/public-demo-packet"
 
       - name: Policy pack archive smoke
         run: |
