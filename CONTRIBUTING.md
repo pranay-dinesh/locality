@@ -39,6 +39,13 @@ For public-demo changes, also run:
 .venv\Scripts\python.exe scripts\check_public_readiness.py
 ```
 
+For policy-pack changes, generate and validate the bundled trace pack:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\my_policy_pack
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack
+```
+
 ## Contribution Priorities
 
 Good first areas:

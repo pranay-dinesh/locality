@@ -1,0 +1,519 @@
+from __future__ import annotations
+
+import csv
+import json
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal, TypeGuard
+
+import yaml
+
+from locality.policy_replay import REPLAY_POLICIES
+
+POLICY_PACK_SCHEMA = "locality-runtime-policy-pack-v1"
+PROFILE_SCHEMA = "locality-agent-performance-profile-v1"
+POLICY_PACK_CHECK_SCHEMA = "locality-policy-pack-check-v1"
+ALLOWED_POLICY_NAMES = frozenset((*REPLAY_POLICIES, "phase-locality-lease"))
+REQUIRED_EVIDENCE_KEYS = (
+    "profile",
+    "replay_results",
+    "report",
+    "policy_replay_report",
+    "policy_autotune_report",
+)
+REQUIRED_SAFE_OPTIMIZATIONS = (
+    "deterministic_response_dedup",
+    "canonicalize_prompt_layout",
+    "context_compaction",
+)
+REQUIRED_REPORT_PHRASES = (
+    "offline evidence",
+    "report-only",
+    "not an automatic production config change",
+)
+FORBIDDEN_CLAIM_PATTERNS = (
+    r"\bbeats\s+(vllm|sglang|dynamo)\b",
+    r"\bproduction\s+autopilot\b",
+    r"\bproven\s+(cost|latency|performance)\s+wins?\b",
+    r"\bautomatically\s+routes?\b",
+    r"\bautomatically\s+changes?\s+power\s+caps?\b",
+)
+
+Status = Literal["pass", "fail"]
+
+
+@dataclass(frozen=True)
+class PolicyPackCheck:
+    name: str
+    status: Status
+    evidence: str
+    remediation: str
+
+
+@dataclass(frozen=True)
+class PolicyPackValidationReport:
+    generated_at_utc: str
+    status: Status
+    pack_dir: Path
+    checks: tuple[PolicyPackCheck, ...]
+    outputs: dict[str, Path]
+
+
+def validate_policy_pack(
+    *,
+    pack_dir: Path,
+    out_dir: Path | None = None,
+) -> PolicyPackValidationReport:
+    """Validate a report-only runtime policy pack and write check artifacts."""
+
+    output_dir = _default_output_dir(pack_dir=pack_dir, out_dir=out_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    profile_path = pack_dir / "profile.json"
+    policy_path = pack_dir / "policy.yaml"
+    profile, profile_error = _load_json(profile_path)
+    policy, policy_error = _load_yaml(policy_path)
+
+    checks = [
+        _check_pack_directory(pack_dir),
+        _check_profile(profile_path, profile, profile_error),
+        _check_policy_schema(policy_path, policy, policy_error),
+        _check_routing_policy(policy),
+        _check_safe_optimizations(policy),
+        _check_evidence_artifacts(pack_dir, policy),
+        _check_replay_csv(pack_dir, policy),
+        _check_report_claim_boundaries(pack_dir, policy),
+        _check_profile_policy_consistency(profile, policy),
+    ]
+    status: Status = "pass" if all(check.status == "pass" for check in checks) else "fail"
+    report = PolicyPackValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=status,
+        pack_dir=pack_dir,
+        checks=tuple(checks),
+        outputs={
+            "json": output_dir / "policy_pack_check.json",
+            "markdown": output_dir / "policy_pack_check.md",
+        },
+    )
+    _write_validation_report(report)
+    return report
+
+
+def policy_pack_validation_report_to_dict(
+    report: PolicyPackValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": POLICY_PACK_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "pack_dir": str(report.pack_dir),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {key: str(path) for key, path in report.outputs.items()},
+    }
+
+
+def render_policy_pack_validation_markdown(report: PolicyPackValidationReport) -> str:
+    lines = [
+        "# Locality Policy Pack Check",
+        "",
+        f"Status: `{report.status}`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _check_pack_directory(pack_dir: Path) -> PolicyPackCheck:
+    if not pack_dir.exists():
+        return _check(
+            "pack_directory_present",
+            "fail",
+            str(pack_dir),
+            "Generate a policy pack with `locality policy-pack`.",
+        )
+    if not pack_dir.is_dir():
+        return _check(
+            "pack_directory_present",
+            "fail",
+            str(pack_dir),
+            "Policy pack path must be a directory.",
+        )
+    return _check(
+        "pack_directory_present",
+        "pass",
+        str(pack_dir),
+        "Policy pack directory exists.",
+    )
+
+
+def _check_profile(path: Path, profile: Any, error: str | None) -> PolicyPackCheck:
+    if error is not None:
+        return _check("profile_readable", "fail", str(path), error)
+    if not isinstance(profile, dict):
+        return _check("profile_readable", "fail", str(path), "profile.json must be a JSON object.")
+    workload = _mapping(profile.get("workload"))
+    signals = _mapping(profile.get("signals"))
+    failures: list[str] = []
+    if profile.get("schema") != PROFILE_SCHEMA:
+        failures.append(f"schema={profile.get('schema')!r}")
+    for key in ("request_count", "routed_request_count", "session_count"):
+        value = workload.get(key)
+        if not _is_nonnegative_int(value) or int(value) <= 0:
+            failures.append(f"workload.{key}={value!r}")
+    worker_count = signals.get("worker_count")
+    if not _is_nonnegative_int(worker_count) or int(worker_count) <= 0:
+        failures.append(f"signals.worker_count={worker_count!r}")
+    if not isinstance(signals.get("recommended_policy"), str):
+        failures.append("signals.recommended_policy missing")
+    if failures:
+        return _check(
+            "profile_readable",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the pack from a sanitized trace with routed LLM requests.",
+        )
+    return _check(
+        "profile_readable",
+        "pass",
+        f"{workload['request_count']} requests / {workload['session_count']} sessions",
+        "Profile schema and workload counters are valid.",
+    )
+
+
+def _check_policy_schema(path: Path, policy: Any, error: str | None) -> PolicyPackCheck:
+    if error is not None:
+        return _check("policy_schema", "fail", str(path), error)
+    if not isinstance(policy, dict):
+        return _check("policy_schema", "fail", str(path), "policy.yaml must be a YAML object.")
+    failures: list[str] = []
+    if policy.get("schema") != POLICY_PACK_SCHEMA:
+        failures.append(f"schema={policy.get('schema')!r}")
+    if policy.get("mode") != "report-only":
+        failures.append(f"mode={policy.get('mode')!r}")
+    if failures:
+        return _check(
+            "policy_schema",
+            "fail",
+            ", ".join(failures),
+            "Policy packs must remain schema v1 and report-only until live validation exists.",
+        )
+    return _check(
+        "policy_schema",
+        "pass",
+        POLICY_PACK_SCHEMA,
+        "Policy schema and report-only mode are valid.",
+    )
+
+
+def _check_routing_policy(policy: Any) -> PolicyPackCheck:
+    if not isinstance(policy, dict):
+        return _check("routing_policy_bounded", "fail", "policy unreadable", "Fix policy.yaml.")
+    routing = _mapping(policy.get("routing"))
+    policy_name = routing.get("policy")
+    lease_ms = routing.get("lease_ms")
+    min_prefix_tokens = routing.get("min_prefix_tokens")
+    failures: list[str] = []
+    if policy_name not in ALLOWED_POLICY_NAMES:
+        failures.append(f"policy={policy_name!r}")
+    if not _is_nonnegative_int(lease_ms) or int(lease_ms) > 600_000:
+        failures.append(f"lease_ms={lease_ms!r}")
+    if not _is_nonnegative_int(min_prefix_tokens) or int(min_prefix_tokens) > 1_000_000:
+        failures.append(f"min_prefix_tokens={min_prefix_tokens!r}")
+    if failures:
+        return _check(
+            "routing_policy_bounded",
+            "fail",
+            ", ".join(failures),
+            "Use a known routing policy with bounded nonnegative lease/prefix values.",
+        )
+    return _check(
+        "routing_policy_bounded",
+        "pass",
+        f"{policy_name}@{lease_ms}ms/min_prefix={min_prefix_tokens}",
+        "Routing policy is known and bounded.",
+    )
+
+
+def _check_safe_optimizations(policy: Any) -> PolicyPackCheck:
+    if not isinstance(policy, dict):
+        return _check("safe_optimizations_report_only", "fail", "policy unreadable", "Fix policy.yaml.")
+    safe_optimizations = _mapping(policy.get("safe_optimizations"))
+    failures = [
+        f"{key}={safe_optimizations.get(key)!r}"
+        for key in REQUIRED_SAFE_OPTIMIZATIONS
+        if safe_optimizations.get(key) != "report-only"
+    ]
+    if failures:
+        return _check(
+            "safe_optimizations_report_only",
+            "fail",
+            ", ".join(failures),
+            "Keep optimizations as report-only suggestions until live validation confirms them.",
+        )
+    return _check(
+        "safe_optimizations_report_only",
+        "pass",
+        ", ".join(REQUIRED_SAFE_OPTIMIZATIONS),
+        "All optimization hints are report-only.",
+    )
+
+
+def _check_evidence_artifacts(pack_dir: Path, policy: Any) -> PolicyPackCheck:
+    if not isinstance(policy, dict):
+        return _check("evidence_artifacts_present", "fail", "policy unreadable", "Fix policy.yaml.")
+    evidence = _mapping(policy.get("evidence"))
+    failures: list[str] = []
+    for key in REQUIRED_EVIDENCE_KEYS:
+        path = _resolve_pack_artifact(pack_dir, evidence.get(key))
+        if path is None:
+            failures.append(f"{key}:missing-reference")
+        elif not path.exists():
+            failures.append(f"{key}:missing-file")
+        elif not path.is_file():
+            failures.append(f"{key}:not-file")
+        elif path.stat().st_size <= 0:
+            failures.append(f"{key}:empty")
+    for key, raw in evidence.items():
+        if key in REQUIRED_EVIDENCE_KEYS or raw in (None, ""):
+            continue
+        path = _resolve_pack_artifact(pack_dir, raw)
+        if path is not None and not path.exists():
+            failures.append(f"{key}:missing-file")
+    if failures:
+        return _check(
+            "evidence_artifacts_present",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the pack or repair policy.yaml evidence paths.",
+        )
+    return _check(
+        "evidence_artifacts_present",
+        "pass",
+        str(len(evidence)),
+        "Referenced evidence artifacts exist and are nonempty.",
+    )
+
+
+def _check_replay_csv(pack_dir: Path, policy: Any) -> PolicyPackCheck:
+    if not isinstance(policy, dict):
+        return _check("replay_csv_complete", "fail", "policy unreadable", "Fix policy.yaml.")
+    evidence = _mapping(policy.get("evidence"))
+    replay_path = _resolve_pack_artifact(pack_dir, evidence.get("replay_results"))
+    if replay_path is None or not replay_path.exists():
+        return _check(
+            "replay_csv_complete",
+            "fail",
+            "replay_results missing",
+            "Regenerate the policy pack.",
+        )
+    try:
+        with replay_path.open("r", encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+    except (OSError, csv.Error) as exc:
+        return _check(
+            "replay_csv_complete",
+            "fail",
+            str(exc),
+            "Rewrite replay_results.csv with the generated pack writer.",
+        )
+    if not rows:
+        return _check("replay_csv_complete", "fail", str(replay_path), "Replay CSV has no rows.")
+    policies = {str(row.get("policy")) for row in rows}
+    routing = _mapping(policy.get("routing"))
+    selected_policy = str(routing.get("policy"))
+    selected_replay_policy = (
+        "agent-locality-lease" if selected_policy == "phase-locality-lease" else selected_policy
+    )
+    required_policies = {"round-robin", "session-affinity", selected_replay_policy}
+    missing = sorted(required_policies - policies)
+    required_columns = {
+        "policy",
+        "worker_counts",
+        "session_worker_switch_count",
+        "worker_imbalance",
+        "estimated_locality_cache_value_tokens",
+        "estimated_missed_locality_cache_value_tokens",
+    }
+    columns = set(rows[0].keys())
+    missing_columns = sorted(required_columns - columns)
+    if missing or missing_columns:
+        evidence_parts = []
+        if missing:
+            evidence_parts.append("missing policies: " + ", ".join(missing))
+        if missing_columns:
+            evidence_parts.append("missing columns: " + ", ".join(missing_columns))
+        return _check(
+            "replay_csv_complete",
+            "fail",
+            "; ".join(evidence_parts),
+            "Regenerate replay_results.csv from Locality's replay lab.",
+        )
+    return _check(
+        "replay_csv_complete",
+        "pass",
+        ", ".join(sorted(policies)),
+        "Replay CSV includes required baselines and selected policy evidence.",
+    )
+
+
+def _check_report_claim_boundaries(pack_dir: Path, policy: Any) -> PolicyPackCheck:
+    if not isinstance(policy, dict):
+        return _check("report_claim_boundaries", "fail", "policy unreadable", "Fix policy.yaml.")
+    evidence = _mapping(policy.get("evidence"))
+    report_path = _resolve_pack_artifact(pack_dir, evidence.get("report"))
+    if report_path is None or not report_path.exists():
+        return _check(
+            "report_claim_boundaries",
+            "fail",
+            "report missing",
+            "Regenerate the policy pack report.",
+        )
+    text = report_path.read_text(encoding="utf-8")
+    lowered = text.lower()
+    missing_phrases = [phrase for phrase in REQUIRED_REPORT_PHRASES if phrase not in lowered]
+    forbidden = [
+        pattern
+        for pattern in FORBIDDEN_CLAIM_PATTERNS
+        if re.search(pattern, lowered)
+    ]
+    if missing_phrases or forbidden:
+        evidence_parts = []
+        if missing_phrases:
+            evidence_parts.append("missing: " + ", ".join(missing_phrases))
+        if forbidden:
+            evidence_parts.append("forbidden: " + ", ".join(forbidden))
+        return _check(
+            "report_claim_boundaries",
+            "fail",
+            "; ".join(evidence_parts),
+            "Keep the report framed as offline, report-only evidence.",
+        )
+    return _check(
+        "report_claim_boundaries",
+        "pass",
+        str(report_path),
+        "Report includes offline/report-only guardrails and no forbidden claims.",
+    )
+
+
+def _check_profile_policy_consistency(profile: Any, policy: Any) -> PolicyPackCheck:
+    if not isinstance(profile, dict) or not isinstance(policy, dict):
+        return _check(
+            "profile_policy_consistent",
+            "fail",
+            "profile or policy unreadable",
+            "Regenerate the pack.",
+        )
+    signals = _mapping(profile.get("signals"))
+    routing = _mapping(policy.get("routing"))
+    comparisons = (
+        ("recommended_policy", "policy"),
+        ("lease_ms", "lease_ms"),
+        ("min_prefix_tokens", "min_prefix_tokens"),
+    )
+    failures = [
+        f"signals.{left}={signals.get(left)!r} routing.{right}={routing.get(right)!r}"
+        for left, right in comparisons
+        if signals.get(left) != routing.get(right)
+    ]
+    if failures:
+        return _check(
+            "profile_policy_consistent",
+            "fail",
+            ", ".join(failures),
+            "Regenerate profile.json and policy.yaml from the same policy-pack run.",
+        )
+    return _check(
+        "profile_policy_consistent",
+        "pass",
+        str(routing.get("policy")),
+        "Profile signals match policy routing values.",
+    )
+
+
+def _write_validation_report(report: PolicyPackValidationReport) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(policy_pack_validation_report_to_dict(report), indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_policy_pack_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def _load_json(path: Path) -> tuple[Any, str | None]:
+    if not path.exists():
+        return None, "File is missing."
+    try:
+        return json.loads(path.read_text(encoding="utf-8")), None
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, f"Could not read JSON: {exc}"
+
+
+def _load_yaml(path: Path) -> tuple[Any, str | None]:
+    if not path.exists():
+        return None, "File is missing."
+    try:
+        return yaml.safe_load(path.read_text(encoding="utf-8")), None
+    except (OSError, yaml.YAMLError) as exc:
+        return None, f"Could not read YAML: {exc}"
+
+
+def _default_output_dir(*, pack_dir: Path, out_dir: Path | None) -> Path:
+    if out_dir is not None:
+        return out_dir
+    if pack_dir.exists():
+        return pack_dir
+    return pack_dir.parent if pack_dir.parent != Path("") else Path(".")
+
+
+def _resolve_pack_artifact(pack_dir: Path, raw: Any) -> Path | None:
+    if not isinstance(raw, str) or not raw:
+        return None
+    path = Path(raw)
+    if path.is_absolute():
+        return path
+    return pack_dir / path
+
+
+def _mapping(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _is_nonnegative_int(value: Any) -> TypeGuard[int]:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _check(name: str, status: Status, evidence: str, remediation: str) -> PolicyPackCheck:
+    return PolicyPackCheck(
+        name=name,
+        status=status,
+        evidence=evidence,
+        remediation=remediation,
+    )
+
+
+def _escape_table(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")

@@ -121,6 +121,12 @@ For your own sanitized trace, generate the same kind of policy pack directly:
 .venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\my_policy_pack
 ```
 
+Before sharing the pack or using it to plan a live validation run, check it:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack
+```
+
 For the underlying commands, run the no-GPU proof path manually:
 
 ```powershell
@@ -632,6 +638,7 @@ Use these as lab tools, not public product claims.
 |---|---|
 | `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, `policy.yaml`, replay CSV, and report. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
+| `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 | `locality collect` | Supporting research command: collect GPU telemetry into SQLite from `mock`, `auto`, or NVIDIA providers. |
