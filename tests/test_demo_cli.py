@@ -282,6 +282,58 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert "local_path_privacy" in passed_names
 
 
+def test_policy_pack_carries_packet_probe_summary(tmp_path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"
+    trace = tmp_path / "packet-source"
+    trace.mkdir()
+    (trace / "agent_trace.jsonl").write_text(fixture.read_text(encoding="utf-8"), encoding="utf-8")
+    (trace / "packet_summary.json").write_text(
+        json.dumps(
+            {
+                "schema": "locality-agent-packet-summary-v1",
+                "routing_signal": "multi-worker",
+                "worker_count": 2,
+                "privacy": {
+                    "stored_prompt_text": False,
+                    "stored_completion_text": False,
+                    "stored_tool_outputs": False,
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    out = tmp_path / "policy-pack"
+    archive = tmp_path / "policy-pack.zip"
+
+    result = CliRunner().invoke(
+        app,
+        ["policy-pack", "--trace", str(trace), "--out", str(out)],
+    )
+
+    assert result.exit_code == 0, result.output
+    policy = yaml.safe_load((out / "policy.yaml").read_text(encoding="utf-8"))
+    manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    report = (out / "report.md").read_text(encoding="utf-8")
+    assert policy["evidence"]["packet_summary"] == "packet_summary.json"
+    assert (out / "packet_summary.json").exists()
+    assert "packet_summary.json" in {artifact["path"] for artifact in manifest["artifacts"]}
+    assert "`packet_summary.json`" in report
+
+    archived = CliRunner().invoke(
+        app,
+        ["policy-pack-archive", "--pack", str(out), "--out", str(archive)],
+    )
+    assert archived.exit_code == 0, archived.output
+    checked = CliRunner().invoke(
+        app,
+        ["policy-pack-check", "--pack", str(archive), "--out", str(tmp_path / "zip-check")],
+    )
+    assert checked.exit_code == 0, checked.output
+
+
 def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
     trace = tmp_path / "single_worker_trace.jsonl"
     trace.write_text(

@@ -1003,6 +1003,18 @@ def _shareable_path_label(path: Path, *, placeholder: str) -> str:
     return path.as_posix()
 
 
+def _source_packet_summary_path(trace_path: Path) -> Path | None:
+    candidates = (
+        (trace_path / "packet_summary.json",)
+        if trace_path.is_dir()
+        else (trace_path.parent / "packet_summary.json",)
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 def _write_trace_policy_pack(
     *,
     out: Path,
@@ -1024,6 +1036,7 @@ def _write_trace_policy_pack(
         min_prefix_tokens = 0
     generated_at = datetime.now(UTC).isoformat()
     session_count = max(result.session_count for result in replay.policies.values())
+    source_packet_summary = _source_packet_summary_path(trace_path)
     profile = {
         "schema": "locality-agent-performance-profile-v1",
         "generated_at": generated_at,
@@ -1045,6 +1058,17 @@ def _write_trace_policy_pack(
             "routing_recommendation_reason": weak_routing_reason or "offline-autotune",
         },
     }
+    evidence = {
+        "profile": "profile.json",
+        "trace_check_json": "agent_trace_check.json",
+        "trace_check_report": "agent_trace_check.md",
+        "replay_results": "replay_results.csv",
+        "report": "report.md",
+        "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
+        "policy_autotune_report": "policy_autotune/policy_autotune_report.md",
+    }
+    if source_packet_summary is not None:
+        evidence["packet_summary"] = "packet_summary.json"
     policy_pack = {
         "schema": "locality-runtime-policy-pack-v1",
         "generated_at": generated_at,
@@ -1061,15 +1085,7 @@ def _write_trace_policy_pack(
             "canonicalize_prompt_layout": "report-only",
             "context_compaction": "report-only",
         },
-        "evidence": {
-            "profile": "profile.json",
-            "trace_check_json": "agent_trace_check.json",
-            "trace_check_report": "agent_trace_check.md",
-            "replay_results": "replay_results.csv",
-            "report": "report.md",
-            "policy_replay_report": "policy_replay_lab/policy_replay_report.md",
-            "policy_autotune_report": "policy_autotune/policy_autotune_report.md",
-        },
+        "evidence": evidence,
     }
     (out / "profile.json").write_text(
         json.dumps(profile, indent=2, sort_keys=True),
@@ -1080,6 +1096,8 @@ def _write_trace_policy_pack(
         encoding="utf-8",
     )
     _write_demo_replay_csv(out / "replay_results.csv", replay)
+    if source_packet_summary is not None:
+        shutil.copyfile(source_packet_summary, out / "packet_summary.json")
     (out / "report.md").write_text(
         _render_trace_policy_pack_report(
             pack_dir=out,
@@ -1161,6 +1179,13 @@ def _render_trace_policy_pack_report(
             "- `policy.yaml`: report-only runtime policy pack.",
             "- `manifest.json`: SHA-256 integrity manifest for generated artifacts.",
             "- `replay_results.csv`: policy comparison table for quick inspection.",
+            *(
+                [
+                    "- `packet_summary.json`: packet-probe timing, token, worker, telemetry, and privacy summary.",
+                ]
+                if (pack_dir / "packet_summary.json").exists()
+                else []
+            ),
             "- `policy_replay_lab/`: full replay JSON and Markdown.",
             "- `policy_autotune/`: full autotune JSON and Markdown.",
             "",
