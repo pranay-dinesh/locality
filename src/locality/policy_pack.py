@@ -15,7 +15,10 @@ from locality.policy_replay import REPLAY_POLICIES
 POLICY_PACK_SCHEMA = "locality-runtime-policy-pack-v1"
 PROFILE_SCHEMA = "locality-agent-performance-profile-v1"
 POLICY_PACK_CHECK_SCHEMA = "locality-policy-pack-check-v1"
-ALLOWED_POLICY_NAMES = frozenset((*REPLAY_POLICIES, "phase-locality-lease"))
+NO_ROUTING_CHANGE_POLICY = "no-routing-change"
+ALLOWED_POLICY_NAMES = frozenset(
+    (*REPLAY_POLICIES, "phase-locality-lease", NO_ROUTING_CHANGE_POLICY)
+)
 REQUIRED_EVIDENCE_KEYS = (
     "profile",
     "trace_check_json",
@@ -403,10 +406,13 @@ def _check_replay_csv(pack_dir: Path, policy: Any) -> PolicyPackCheck:
     policies = {str(row.get("policy")) for row in rows}
     routing = _mapping(policy.get("routing"))
     selected_policy = str(routing.get("policy"))
-    selected_replay_policy = (
-        "agent-locality-lease" if selected_policy == "phase-locality-lease" else selected_policy
-    )
-    required_policies = {"round-robin", "session-affinity", selected_replay_policy}
+    if selected_policy == NO_ROUTING_CHANGE_POLICY:
+        required_policies = {"round-robin", "session-affinity"}
+    else:
+        selected_replay_policy = (
+            "agent-locality-lease" if selected_policy == "phase-locality-lease" else selected_policy
+        )
+        required_policies = {"round-robin", "session-affinity", selected_replay_policy}
     missing = sorted(required_policies - policies)
     required_columns = {
         "policy",
