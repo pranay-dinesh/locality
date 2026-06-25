@@ -30,6 +30,7 @@ Contributor branches should be narrow and reviewable:
 - no generated run artifacts committed unless they are small checked-in fixtures;
 - no prompts, completions, raw logs, secrets, private IDs, or raw KV/cache
   tensors;
+- branch pushes under `codex/**` run CI before the branch becomes a PR;
 - `ruff`, `mypy`, `pytest`, and public readiness checks should pass before a
   review request;
 - policy-pack changes should generate, check, archive, and verify the bundled
@@ -44,6 +45,7 @@ Keep `.github/workflows/ci.yml` as the required check. It runs:
 - `mypy src`;
 - `pytest -q`;
 - no-GPU public demo smoke;
+- public readiness gate;
 - policy-pack archive smoke;
 - wheel build and `py.typed` verification.
 
