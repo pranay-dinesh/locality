@@ -169,7 +169,7 @@ Then generate and validate a report-only policy pack:
 .venv\Scripts\locality.exe policy-pack --trace <sanitized_trace_dir_or_file> --out reports\partner_policy_pack
 .venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack
 .venv\Scripts\locality.exe policy-pack-archive --pack reports\partner_policy_pack --out reports\partner_policy_pack.zip --strict
-.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack.zip --strict
 ```
 
 For a fuller advisor packet with serving and telemetry context, follow

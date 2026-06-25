@@ -174,7 +174,7 @@ written.
 Recipients can verify the archive without manually extracting it:
 
 ```powershell
-.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip --strict
 ```
 
 For zip inputs, the check command writes a sidecar check directory named

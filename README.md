@@ -162,7 +162,7 @@ pack generation:
 Anyone who receives the archive can verify the zip directly:
 
 ```powershell
-.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip --strict
 ```
 
 For zip inputs, `policy-pack-check` writes a sidecar check directory named

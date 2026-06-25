@@ -76,7 +76,8 @@ jobs:
             --strict
           python -m locality.cli policy-pack-check \
             --pack "${{ runner.temp }}/policy-pack.zip" \
-            --out "${{ runner.temp }}/policy-pack-archive-check"
+            --out "${{ runner.temp }}/policy-pack-archive-check" \
+            --strict
 
       - name: Build wheel
         run: |
