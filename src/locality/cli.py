@@ -261,6 +261,45 @@ def _nvidia_gpu_detected() -> bool:
     return result.returncode == 0 and "GPU" in result.stdout
 
 
+def _amd_gpu_detected() -> bool:
+    amd_smi = shutil.which("amd-smi")
+    if amd_smi is not None:
+        try:
+            result = subprocess.run(
+                [amd_smi, "list"],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            result = None
+        if result is not None and result.returncode == 0 and _looks_like_amd_gpu_output(
+            result.stdout
+        ):
+            return True
+
+    rocm_smi = shutil.which("rocm-smi")
+    if rocm_smi is None:
+        return False
+    try:
+        result = subprocess.run(
+            [rocm_smi, "--showproductname"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and _looks_like_amd_gpu_output(result.stdout)
+
+
+def _looks_like_amd_gpu_output(output: str) -> bool:
+    normalized = output.lower()
+    return any(token in normalized for token in ("gpu", "card", "asic", "gfx"))
+
+
 def _openai_models_url(base_url: str) -> str:
     return f"{base_url.rstrip('/')}/models"
 
@@ -1271,6 +1310,8 @@ def doctor(
 
     sqlite_ok, sqlite_status = _sqlite_write_test()
     nvidia_smi_detected = shutil.which("nvidia-smi") is not None
+    rocm_smi_detected = shutil.which("rocm-smi") is not None
+    amd_smi_detected = shutil.which("amd-smi") is not None
     ollama_detected = shutil.which("ollama") is not None
     modal_detected = shutil.which("modal") is not None or _module_available("modal")
 
@@ -1282,6 +1323,9 @@ def doctor(
         ("nvidia_smi_detected", "nvidia-smi detected", _yes_no(nvidia_smi_detected)),
         ("nvml_import_works", "NVML import works", _yes_no(_module_available("pynvml"))),
         ("dcgm_exporter_reachable", "DCGM exporter reachable", _yes_no(_dcgm_reachable())),
+        ("amd_gpu_detected", "AMD GPU detected", _yes_no(_amd_gpu_detected())),
+        ("rocm_smi_detected", "rocm-smi detected", _yes_no(rocm_smi_detected)),
+        ("amd_smi_detected", "amd-smi detected", _yes_no(amd_smi_detected)),
         ("sqlite_write_test", "SQLite write test", sqlite_status),
         ("torch_installed", "Torch installed", _yes_no(_module_available("torch"))),
         ("vllm_installed", "vLLM installed", _yes_no(_module_available("vllm"))),

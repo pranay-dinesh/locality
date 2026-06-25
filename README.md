@@ -182,8 +182,8 @@ Check local readiness before using a real backend:
 .venv\Scripts\locality.exe doctor
 ```
 
-`doctor` checks Python, SQLite, NVIDIA tooling, optional serving modules, Modal,
-Ollama, and local OpenAI-compatible `/v1/models` endpoints. Use
+`doctor` checks Python, SQLite, NVIDIA and AMD/ROCm tooling, optional serving
+modules, Modal, Ollama, and local OpenAI-compatible `/v1/models` endpoints. Use
 `--skip-endpoints` when you only want static environment checks:
 
 ```powershell
@@ -698,7 +698,7 @@ packs, and live validation packets.
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
 | `locality policy-pack-archive` | Validate a policy pack and zip its manifest-covered evidence files for sharing. |
-| `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, and GPU/DCGM reachability. |
+| `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, NVIDIA/AMD tooling, GPU/DCGM reachability, and local endpoints. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 
 ### Policy Lab Commands

@@ -73,6 +73,9 @@ def test_doctor_reports_backend_readiness_without_endpoint_probe(monkeypatch) ->
     assert "vLLM installed" in result.output
     assert "SGLang installed" in result.output
     assert "Ollama executable" in result.output
+    assert "AMD GPU detected" in result.output
+    assert "rocm-smi detected" in result.output
+    assert "amd-smi detected" in result.output
     assert "Ollama /v1/models" in result.output
     assert "OpenAI-compatible /v1/models" in result.output
     assert "Modal CLI installed" in result.output
@@ -132,8 +135,32 @@ def test_doctor_can_emit_machine_readable_json(monkeypatch) -> None:
     checks = {check["name"]: check for check in report["checks"]}
     assert checks["sqlite_write_test"]["result"] == "pass"
     assert checks["torch_installed"]["result"] == "yes"
+    assert checks["amd_gpu_detected"]["result"] == "no"
+    assert checks["rocm_smi_detected"]["result"] == "no"
+    assert checks["amd_smi_detected"]["result"] == "no"
     assert checks["ollama_models_endpoint"]["result"] == "skipped"
     assert checks["openai_compatible_models_endpoint"]["result"] == "skipped"
+
+
+def test_doctor_detects_amd_gpu_from_rocm_smi(monkeypatch) -> None:
+    def fake_which(name: str) -> str | None:
+        if name == "rocm-smi":
+            return "rocm-smi"
+        return None
+
+    def fake_run(command: list[str], **kwargs: object) -> object:
+        assert command == ["rocm-smi", "--showproductname"]
+
+        class Result:
+            returncode = 0
+            stdout = "GPU[0]: Card series: AMD Instinct MI300X"
+
+        return Result()
+
+    monkeypatch.setattr(cli_module.shutil, "which", fake_which)
+    monkeypatch.setattr(cli_module.subprocess, "run", fake_run)
+
+    assert cli_module._amd_gpu_detected() is True
 
 
 def test_demo_writes_policy_pack(tmp_path) -> None:
