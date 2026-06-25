@@ -441,6 +441,7 @@ def demo_cmd(
             out_dir=out / "agent_locality_skewed_proof",
         )
         _write_demo_policy_pack(out=out, replay=replay, autotune=autotune, proof=proof)
+        validation = validate_policy_pack(pack_dir=out)
     except Exception as exc:
         console.print(f"[red]Demo failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
@@ -455,6 +456,7 @@ def demo_cmd(
         str(out / "agent_locality_skewed_proof" / "agent_locality_skewed_proof.md"),
     )
     table.add_row("Policy pack", str(out / "policy.yaml"))
+    table.add_row("Check", str(validation.outputs["markdown"]))
     console.print(table)
 
     winner = autotune.winner
@@ -464,8 +466,11 @@ def demo_cmd(
         else f"{winner.policy_name}@{winner.lease_ms}ms/min_prefix={winner.min_prefix_tokens}"
     )
     console.print(f"Recommended policy: {winner_label}")
+    console.print(f"Validation: {validation.status}")
     console.print(str(proof.recommendation["why"]), soft_wrap=True)
     console.print(f"Open the report: {out / 'report.md'}")
+    if validation.status != "pass":
+        raise typer.Exit(code=2)
 
 
 @app.command("policy-pack")
@@ -890,6 +895,7 @@ def _render_demo_report(
         "This no-GPU demo runs the bundled sanitized trace through Locality's offline "
         "routing lab, autotunes a phase-locality lease, and packages the checked-in "
         "skewed Modal/vLLM evidence into a report-only runtime policy pack.",
+        "This pack is offline evidence and not an automatic production config change.",
         "",
         "## Recommended Policy",
         "",
