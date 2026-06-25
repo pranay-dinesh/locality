@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue
+    url: https://github.com/pranay-dinesh/locality/security/policy
+    about: Report vulnerabilities or accidental private-data exposure through the security policy.
+  - name: Contribution guide
+    url: https://github.com/pranay-dinesh/locality/blob/main/CONTRIBUTING.md
+    about: Read privacy, evidence, and claim-boundary rules before contributing.

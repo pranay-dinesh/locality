@@ -55,6 +55,8 @@ REQUIRED_OPEN_SOURCE_FILES = (
     "SECURITY.md",
     "CODE_OF_CONDUCT.md",
     ".github/workflows/ci.yml",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/policy_pack_evidence.yml",
     "docs/architecture.md",
     "docs/repository_settings.md",
 )
