@@ -56,6 +56,7 @@ REQUIRED_OPEN_SOURCE_FILES = (
     "CODE_OF_CONDUCT.md",
     ".github/workflows/ci.yml",
     "docs/architecture.md",
+    "docs/repository_settings.md",
 )
 
 REQUIRED_PUBLIC_CLI_COMMANDS = (

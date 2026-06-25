@@ -24,6 +24,8 @@ Optional extras:
 Work on a topic branch or fork. `main` is protected: changes should land
 through pull requests after CI has had a chance to run. Keep branches narrow
 enough that they could plausibly be reviewed and merged as one unit.
+Maintainers should configure the GitHub-side protection described in
+[Repository Settings](docs/repository_settings.md).
 
 Run:
 

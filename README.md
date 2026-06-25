@@ -674,6 +674,7 @@ Useful references:
 
 - [Design-Partner Import Guide](docs/design_partner_import_guide.md)
 - [Agent Trace Advisor Source](docs/agent_trace_advisor_source.md)
+- [Repository Settings](docs/repository_settings.md)
 - [Archived Research Notes](docs/archive/README.md)
 
 Treat older thermal/control simulator output as background evidence only. The
