@@ -45,6 +45,8 @@ For policy-pack changes, generate and validate the bundled trace pack:
 .venv\Scripts\locality.exe trace-check --trace data\agent_trace_examples\policy_replay_lab
 .venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\my_policy_pack
 .venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip --out reports\my_policy_pack_zip_check
 ```
 
 ## Contribution Priorities

@@ -1,10 +1,18 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches:
       - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -49,6 +57,20 @@ jobs:
             --telemetry-db "${{ runner.temp }}/joined-context.sqlite" \
             --bundle-out-dir "${{ runner.temp }}/design-partner-import" \
             --packet-out-dir "${{ runner.temp }}/public-demo-packet"
+
+      - name: Policy pack archive smoke
+        run: |
+          python -m locality.cli policy-pack \
+            --trace data/agent_trace_examples/policy_replay_lab \
+            --out "${{ runner.temp }}/policy-pack" \
+            --lease-ms 250 \
+            --min-prefix-tokens 1600
+          python -m locality.cli policy-pack-archive \
+            --pack "${{ runner.temp }}/policy-pack" \
+            --out "${{ runner.temp }}/policy-pack.zip"
+          python -m locality.cli policy-pack-check \
+            --pack "${{ runner.temp }}/policy-pack.zip" \
+            --out "${{ runner.temp }}/policy-pack-archive-check"
 
       - name: Build wheel
         run: |

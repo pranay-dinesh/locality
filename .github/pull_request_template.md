@@ -7,7 +7,7 @@
 - [ ] `python -m ruff check .`
 - [ ] `python -m mypy src`
 - [ ] `python -m pytest -q`
-- [ ] If this changes policy packs: `locality trace-check`, `locality policy-pack`, and `locality policy-pack-check`
+- [ ] If this changes policy packs: `locality trace-check`, `locality policy-pack`, `locality policy-pack-check`, `locality policy-pack-archive`, and zip `policy-pack-check`
 - [ ] If this changes public-demo material: `python scripts/check_public_readiness.py`
 
 ## Evidence And Privacy
