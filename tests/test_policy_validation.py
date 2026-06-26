@@ -47,6 +47,8 @@ def test_policy_validation_ledger_confirms_replay_prediction(tmp_path: Path) -> 
         )
     )
     assert summary["schema"] == "locality-policy-validation-ledger-v1"
+    assert summary["prediction_path"] == "<redacted-prediction-path>"
+    assert summary["validation_path"] == "<redacted-validation-evidence>"
     assert summary["prediction"]["label"] == "agent-locality-lease@250ms"
     assert summary["observed_winner"]["label"] == "agent-locality-lease@250ms"
     assert summary["privacy"]["stored_prompt_text"] is False
@@ -55,6 +57,8 @@ def test_policy_validation_ledger_confirms_replay_prediction(tmp_path: Path) -> 
         encoding="utf-8"
     )
     assert "**confirmed**" in markdown
+    assert "<redacted-prediction-path>" in markdown
+    assert "<redacted-validation-evidence>" in markdown
     assert "| agent-locality-lease@250ms | 1 | 0 | 0.750 |" in markdown
 
 

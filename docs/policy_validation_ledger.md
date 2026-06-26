@@ -73,7 +73,9 @@ policy. This matches the shape written by the vLLM agent-locality lease probe:
 
 The ledger only records policy labels, routing counters, latency summaries,
 prefix-hit ratios, and token-rate summaries. It does not write prompts,
-completions, tool outputs, code, logs, secrets, or customer text.
+completions, tool outputs, code, logs, secrets, or customer text. Absolute local
+prediction and validation evidence paths are redacted in the JSON and Markdown
+outputs so ledgers can be shared with the evidence packet.
 
 ## Why This Matters
 

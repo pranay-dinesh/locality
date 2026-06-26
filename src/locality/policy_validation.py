@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from locality.policy_replay import ReplayPolicy
+from locality.policy_replay import ReplayPolicy, _shareable_path_label
 
 ValidationVerdict = Literal["confirmed", "partially_confirmed", "failed", "inconclusive"]
 
@@ -90,8 +90,14 @@ def write_policy_validation_ledger(ledger: PolicyValidationLedger) -> None:
 def policy_validation_ledger_to_dict(ledger: PolicyValidationLedger) -> dict[str, Any]:
     return {
         "schema": "locality-policy-validation-ledger-v1",
-        "prediction_path": str(ledger.prediction_path),
-        "validation_path": str(ledger.validation_path),
+        "prediction_path": _shareable_path_label(
+            ledger.prediction_path,
+            placeholder="<redacted-prediction-path>",
+        ),
+        "validation_path": _shareable_path_label(
+            ledger.validation_path,
+            placeholder="<redacted-validation-evidence>",
+        ),
         "prediction_scenario": ledger.prediction_scenario,
         "prediction": {
             "policy": ledger.predicted_policy,
@@ -125,8 +131,18 @@ def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> 
     lines = [
         "# Locality Policy Validation Ledger",
         "",
-        f"Prediction report: `{ledger.prediction_path}`",
-        f"Validation evidence: `{ledger.validation_path}`",
+        "Prediction report: `"
+        + _shareable_path_label(
+            ledger.prediction_path,
+            placeholder="<redacted-prediction-path>",
+        )
+        + "`",
+        "Validation evidence: `"
+        + _shareable_path_label(
+            ledger.validation_path,
+            placeholder="<redacted-validation-evidence>",
+        )
+        + "`",
         *(
             [f"Prediction scenario: `{ledger.prediction_scenario}`"]
             if ledger.prediction_scenario is not None
