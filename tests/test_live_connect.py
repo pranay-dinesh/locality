@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import threading
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -10,6 +11,7 @@ from typer.testing import CliRunner
 
 from locality.agent_gateway import GatewayConfig, GatewayState
 from locality.cli import app
+from locality.live_connect_archive import LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA
 from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
@@ -230,6 +232,49 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")
+
+    archive_path = tmp_path / "locality-live-validation-packet.zip"
+    archived = CliRunner().invoke(
+        app,
+        [
+            "connect-archive",
+            "--run",
+            str(artifacts.out_dir),
+            "--validation-dir",
+            str(tmp_path / "connect-ledger"),
+            "--out",
+            str(archive_path),
+        ],
+    )
+    assert archived.exit_code == 0, archived.output
+    assert "Locality Connect Validation Archive" in archived.output
+    assert archive_path.exists()
+    with zipfile.ZipFile(archive_path) as zipped:
+        names = set(zipped.namelist())
+        assert {
+            "manifest.json",
+            "connect/live_window_report.json",
+            "connect/current_recommendation.json",
+            "connect/validation_handoff.json",
+            "connect/current_window/agent_trace.jsonl",
+            "connect/autolocality/best_policy.json",
+            "validation/connect_check/live_connect_check.json",
+            "validation/trace_check/agent_trace_check.json",
+            "validation/policy_validation_ledger.json",
+            "validation/live_connect_validation_summary.json",
+        }.issubset(names)
+        assert "connect/packet/request_dump.jsonl" not in names
+        manifest = json.loads(zipped.read("manifest.json").decode("utf-8"))
+    assert manifest["schema"] == LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA
+    assert manifest["status"] == "confirmed"
+    assert manifest["verdict"] == "confirmed"
+    assert manifest["connect_check_status"] == "pass"
+    assert manifest["trace_check_status"] == "pass"
+    assert manifest["connect_run"] == "<redacted-live-connect-run>"
+    assert manifest["validation_dir"] == "<redacted-live-validation-dir>"
+    assert manifest["privacy"]["stored_prompt_text"] is False
+    assert manifest["artifact_count"] == len(manifest["artifacts"])
+    assert all("C:\\Users\\" not in artifact["path"] for artifact in manifest["artifacts"])
 
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:

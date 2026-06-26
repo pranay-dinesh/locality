@@ -95,6 +95,7 @@ from locality.live_connect import (
     DEFAULT_CONNECT_MIN_REQUESTS,
     run_live_connector_server,
 )
+from locality.live_connect_archive import create_live_connect_validation_archive
 from locality.live_connect_check import (
     LiveConnectValidationReport,
     validate_live_connect_run,
@@ -1868,6 +1869,56 @@ def connect_validate_cmd(
     console.print(f"Verdict: {ledger.verdict}")
     console.print(ledger.reason, soft_wrap=True)
     console.print(f"Report: {ledger.out_dir}")
+
+
+@app.command("connect-archive")
+def connect_archive_cmd(
+    run: Path = typer.Option(
+        ...,
+        "--run",
+        help="Locality Connect run directory already joined with validation evidence.",
+    ),
+    validation_dir: Path = typer.Option(
+        ...,
+        "--validation-dir",
+        help="Output directory produced by `locality connect-validate`.",
+    ),
+    out: Path = typer.Option(
+        ...,
+        "--out",
+        help="Output .zip path for the live validation packet.",
+    ),
+    allow_warnings: bool = typer.Option(
+        False,
+        "--allow-warnings",
+        help="Archive smoke packets even when connector or trace checks warn.",
+    ),
+) -> None:
+    """Archive a checked Locality Connect validation packet for review."""
+
+    try:
+        archive = create_live_connect_validation_archive(
+            run_dir=run,
+            validation_dir=validation_dir,
+            archive_path=out,
+            strict=not allow_warnings,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Live connect archive failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Live connect archive failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Locality Connect Validation Archive")
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("Archive", str(archive.archive_path))
+    table.add_row("Connect check", archive.connect_validation.status)
+    table.add_row("Trace check", archive.trace_validation.status)
+    table.add_row("Artifacts", str(archive.artifact_count))
+    console.print(table)
+    console.print(f"Archive: {archive.archive_path}")
 
 
 def _write_connect_validation_summary(

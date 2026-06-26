@@ -119,6 +119,19 @@ self-contained `connect_check/`, `policy_validation_ledger.json/.md`, and
 prediction-minus-baseline deltas for prefix-hit ratio, warm TTFT, p95 TTFT,
 token rate, switches, and worker imbalance.
 
+Create a single review packet after the validation ledger is written:
+
+```powershell
+.venv\Scripts\locality.exe connect-archive --run runs\locality_connect_<timestamp> --validation-dir reports\locality_live_validation_ledger --out reports\locality_live_validation_packet.zip
+```
+
+`connect-archive` reruns the connector and current-window trace checks, verifies
+that the live validation summary, ledger, and current `autolocality/best_policy.json`
+agree, then zips only allowlisted artifacts. The packet includes the sanitized
+current-window trace, AutoLocality winner, connector check, trace check,
+validation ledger, and validation summary. It deliberately excludes raw request
+dumps and unrelated sandbox files.
+
 ## Runtime Inspection
 
 While `connect` is running, Locality exposes read-only inspection endpoints on

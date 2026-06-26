@@ -604,6 +604,16 @@ summary back to the live prediction:
 That output includes `connect_check/`, `policy_validation_ledger.json/.md`, and
 `live_connect_validation_summary.json/.md`.
 
+Package the checked run, sanitized current-window trace, connector checks, and
+validation ledger into a single review packet:
+
+```powershell
+.venv\Scripts\locality.exe connect-archive --run runs\locality_connect_<timestamp> --validation-dir reports\locality_live_validation_ledger --out reports\locality_live_validation_packet.zip
+```
+
+The archive is allowlisted; it includes the evidence needed to reproduce the
+claim review and excludes raw request dumps or unrelated sandbox files.
+
 While it is running, inspect the live loop at:
 
 ```text
@@ -814,6 +824,7 @@ packs, and live validation packets.
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
 | `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
 | `locality connect-validate` | Join a checked Locality Connect prediction to live comparison evidence. |
+| `locality connect-archive` | Zip a checked Locality Connect validation packet for review. |
 
 ### Policy Lab Commands
 
