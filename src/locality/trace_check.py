@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from locality.policy_autotune import _autotune_context_phase_signals
+from locality.context_phase import context_phase_signals_for_replay_requests
 from locality.policy_replay import (
     ReplayRequest,
     _shareable_path_label,
@@ -342,7 +342,7 @@ def _check_context_phase_evidence(
         return _check("context_phase_evidence", "fail", load_error, "Fix trace parsing first.")
     if not requests:
         return _check("context_phase_evidence", "fail", "0 requests", "Add LLM rows.")
-    signals = _autotune_context_phase_signals(requests)
+    signals = context_phase_signals_for_replay_requests(requests)
     evidence = _summarize_context_phase_signals(signals)
     opportunity_count = _context_phase_opportunity_count(signals)
     if opportunity_count <= 0:
