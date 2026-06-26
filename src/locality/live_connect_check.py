@@ -1,0 +1,490 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, Literal
+
+from locality.live_connect import (
+    CURRENT_RECOMMENDATION_SCHEMA,
+    LIVE_VALIDATION_HANDOFF_SCHEMA,
+    LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
+    LIVE_WINDOW_REPORT_SCHEMA,
+)
+
+LIVE_CONNECT_CHECK_SCHEMA = "locality-live-connect-check-v1"
+Status = Literal["pass", "warn", "fail"]
+
+_REQUIRED_ARTIFACTS = (
+    "live_window_report.json",
+    "live_window_report.md",
+    "current_recommendation.json",
+    "validation_handoff.json",
+    "validation_handoff.md",
+    "window_history.jsonl",
+    "window_history.tsv",
+    "window_history_summary.json",
+    "window_history_summary.md",
+    "current_window/agent_trace.jsonl",
+)
+
+
+@dataclass(frozen=True)
+class LiveConnectCheck:
+    name: str
+    status: Status
+    evidence: str
+    remediation: str
+
+
+@dataclass(frozen=True)
+class LiveConnectValidationReport:
+    generated_at_utc: str
+    status: Status
+    run_dir: Path
+    checks: tuple[LiveConnectCheck, ...]
+    outputs: dict[str, Path]
+
+
+def validate_live_connect_run(
+    *,
+    run_dir: Path,
+    out_dir: Path | None = None,
+) -> LiveConnectValidationReport:
+    """Validate a Locality Connect run before sharing or trusting policy claims."""
+
+    if not run_dir.exists() or not run_dir.is_dir():
+        raise ValueError(f"live connect run directory not found: {run_dir}")
+    output_dir = out_dir or run_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    live_report, live_report_error = _load_json(run_dir / "live_window_report.json")
+    recommendation, recommendation_error = _load_json(
+        run_dir / "current_recommendation.json"
+    )
+    handoff, handoff_error = _load_json(run_dir / "validation_handoff.json")
+    history, history_error = _load_json(run_dir / "window_history_summary.json")
+    history_rows, history_rows_error = _read_jsonl(run_dir / "window_history.jsonl")
+
+    checks = (
+        _check_required_artifacts(run_dir),
+        _check_artifact_schemas(
+            live_report,
+            live_report_error,
+            recommendation,
+            recommendation_error,
+            handoff,
+            handoff_error,
+            history,
+            history_error,
+        ),
+        _check_dry_run_boundary(live_report, recommendation, handoff),
+        _check_privacy_boundary(live_report, handoff),
+        _check_recommendation_consistency(live_report, recommendation),
+        _check_readiness_consistency(live_report, recommendation, handoff),
+        _check_history_consistency(history, history_rows, history_rows_error),
+        _check_handoff_commands(handoff),
+        _check_claim_stability(handoff),
+    )
+    status = _rollup_status(checks)
+    report = LiveConnectValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=status,
+        run_dir=run_dir,
+        checks=checks,
+        outputs={
+            "json": output_dir / "live_connect_check.json",
+            "markdown": output_dir / "live_connect_check.md",
+        },
+    )
+    _write_live_connect_validation_report(report)
+    return report
+
+
+def live_connect_validation_report_to_dict(
+    report: LiveConnectValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": LIVE_CONNECT_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "run_dir": str(report.run_dir),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {key: str(path) for key, path in report.outputs.items()},
+    }
+
+
+def render_live_connect_validation_markdown(
+    report: LiveConnectValidationReport,
+) -> str:
+    lines = [
+        "# Locality Connect Check",
+        "",
+        f"Status: `{report.status}`",
+        f"Run directory: `{report.run_dir}`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _check_required_artifacts(run_dir: Path) -> LiveConnectCheck:
+    missing = [name for name in _REQUIRED_ARTIFACTS if not (run_dir / name).exists()]
+    if missing:
+        return _check(
+            "required_artifacts_present",
+            "fail",
+            "missing: " + ", ".join(missing),
+            "Run `locality connect` until the current live-window artifacts are written.",
+        )
+    return _check(
+        "required_artifacts_present",
+        "pass",
+        f"{len(_REQUIRED_ARTIFACTS)} artifacts present",
+        "All required live connector artifacts are present.",
+    )
+
+
+def _check_artifact_schemas(
+    live_report: Any,
+    live_report_error: str | None,
+    recommendation: Any,
+    recommendation_error: str | None,
+    handoff: Any,
+    handoff_error: str | None,
+    history: Any,
+    history_error: str | None,
+) -> LiveConnectCheck:
+    failures = []
+    for label, payload, error, schema in (
+        ("live_window_report", live_report, live_report_error, LIVE_WINDOW_REPORT_SCHEMA),
+        (
+            "current_recommendation",
+            recommendation,
+            recommendation_error,
+            CURRENT_RECOMMENDATION_SCHEMA,
+        ),
+        (
+            "validation_handoff",
+            handoff,
+            handoff_error,
+            LIVE_VALIDATION_HANDOFF_SCHEMA,
+        ),
+        (
+            "window_history_summary",
+            history,
+            history_error,
+            LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
+        ),
+    ):
+        if error is not None:
+            failures.append(f"{label}: {error}")
+            continue
+        if _dict_value(payload).get("schema") != schema:
+            failures.append(f"{label}.schema={_dict_value(payload).get('schema')!r}")
+    if failures:
+        return _check(
+            "artifact_schemas",
+            "fail",
+            "; ".join(failures),
+            "Regenerate the run with the current Locality connector.",
+        )
+    return _check(
+        "artifact_schemas",
+        "pass",
+        "live report, recommendation, handoff, and history schemas match",
+        "Artifact schemas are valid.",
+    )
+
+
+def _check_dry_run_boundary(
+    live_report: Any,
+    recommendation: Any,
+    handoff: Any,
+) -> LiveConnectCheck:
+    failures = []
+    for label, payload in (
+        ("live_window_report", live_report),
+        ("current_recommendation", recommendation),
+        ("validation_handoff", handoff),
+    ):
+        if _dict_value(payload).get("dry_run_only") is not True:
+            failures.append(label)
+    if failures:
+        return _check(
+            "dry_run_boundary",
+            "fail",
+            "dry_run_only missing/false: " + ", ".join(failures),
+            "Live connector artifacts must remain advisory unless a future mutating mode is explicit.",
+        )
+    return _check(
+        "dry_run_boundary",
+        "pass",
+        "all live connector artifacts are dry-run advisory",
+        "Dry-run boundary is explicit.",
+    )
+
+
+def _check_privacy_boundary(live_report: Any, handoff: Any) -> LiveConnectCheck:
+    failures = []
+    for label, payload in (
+        ("live_window_report", live_report),
+        ("validation_handoff", handoff),
+    ):
+        privacy = _dict_value(_dict_value(payload).get("privacy"))
+        for key in ("stored_prompt_text", "stored_completion_text", "stored_tool_output"):
+            if privacy.get(key) is not False:
+                failures.append(f"{label}.{key}={privacy.get(key)!r}")
+    if failures:
+        return _check(
+            "privacy_boundary",
+            "fail",
+            ", ".join(failures),
+            "Do not share live connector artifacts until privacy flags are false.",
+        )
+    return _check(
+        "privacy_boundary",
+        "pass",
+        "prompt/completion/tool-output storage flags are false",
+        "Privacy boundary is explicit.",
+    )
+
+
+def _check_recommendation_consistency(
+    live_report: Any,
+    recommendation: Any,
+) -> LiveConnectCheck:
+    current = _dict_value(_dict_value(live_report).get("current_recommendation"))
+    recommendation_status = _dict_value(recommendation).get("status")
+    report_status = current.get("status")
+    if recommendation_status != report_status:
+        return _check(
+            "recommendation_consistency",
+            "fail",
+            f"report={report_status!r}, current_recommendation={recommendation_status!r}",
+            "Regenerate live connector artifacts so report and recommendation match.",
+        )
+    policy = _dict_value(recommendation).get("policy")
+    policy_label = _dict_value(policy).get("label") if isinstance(policy, dict) else None
+    return _check(
+        "recommendation_consistency",
+        "pass",
+        f"status={recommendation_status}, policy={policy_label or 'none'}",
+        "Recommendation and report agree.",
+    )
+
+
+def _check_readiness_consistency(
+    live_report: Any,
+    recommendation: Any,
+    handoff: Any,
+) -> LiveConnectCheck:
+    report_readiness = _dict_value(_dict_value(live_report).get("validation_readiness"))
+    recommendation_readiness = _dict_value(
+        _dict_value(recommendation).get("validation_readiness")
+    )
+    handoff_payload = _dict_value(handoff)
+    values = {
+        "report": report_readiness.get("claim_readiness"),
+        "recommendation": recommendation_readiness.get("claim_readiness"),
+        "handoff": handoff_payload.get("claim_readiness"),
+    }
+    if len(set(values.values())) != 1:
+        return _check(
+            "readiness_consistency",
+            "fail",
+            ", ".join(f"{key}={value!r}" for key, value in values.items()),
+            "Regenerate artifacts from one connector refresh.",
+        )
+    return _check(
+        "readiness_consistency",
+        "pass",
+        f"claim_readiness={values['report']}",
+        "Readiness is consistent across live artifacts.",
+    )
+
+
+def _check_history_consistency(
+    history: Any,
+    history_rows: list[dict[str, Any]],
+    history_rows_error: str | None,
+) -> LiveConnectCheck:
+    if history_rows_error is not None:
+        return _check(
+            "history_consistency",
+            "fail",
+            history_rows_error,
+            "Fix or regenerate window_history.jsonl.",
+        )
+    window_count = _optional_int(_dict_value(history).get("window_count"))
+    if window_count != len(history_rows):
+        return _check(
+            "history_consistency",
+            "fail",
+            f"summary={window_count}, jsonl_rows={len(history_rows)}",
+            "Regenerate the history summary from connector refresh artifacts.",
+        )
+    return _check(
+        "history_consistency",
+        "pass",
+        f"{len(history_rows)} history rows",
+        "History summary matches window_history.jsonl.",
+    )
+
+
+def _check_handoff_commands(handoff: Any) -> LiveConnectCheck:
+    handoff_payload = _dict_value(handoff)
+    if handoff_payload.get("status") != "ready":
+        return _check(
+            "handoff_commands",
+            "warn",
+            f"handoff status={handoff_payload.get('status')}",
+            "Wait for a ready handoff before running validation probes.",
+        )
+    commands = _dict_value(handoff_payload.get("commands"))
+    collect = [item for item in _list_value(commands.get("collect")) if isinstance(item, dict)]
+    failures = []
+    if len(collect) != 3:
+        failures.append(f"collect_count={len(collect)}")
+    for key in ("compare", "ledger"):
+        if not isinstance(commands.get(key), str) or not commands.get(key):
+            failures.append(f"{key}=missing")
+    if failures:
+        return _check(
+            "handoff_commands",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the validation handoff with current Locality.",
+        )
+    return _check(
+        "handoff_commands",
+        "pass",
+        "3 collect commands plus compare and ledger commands",
+        "Validation handoff commands are present.",
+    )
+
+
+def _check_claim_stability(handoff: Any) -> LiveConnectCheck:
+    stability = _dict_value(_dict_value(handoff).get("history_stability"))
+    if stability.get("stable_enough_for_claim") is True:
+        return _check(
+            "claim_stability",
+            "pass",
+            (
+                f"status={stability.get('status')}, "
+                f"readiness_streak={stability.get('latest_claim_readiness_streak')}"
+            ),
+            "History is stable enough for stronger validation claims.",
+        )
+    return _check(
+        "claim_stability",
+        "warn",
+        (
+            f"status={stability.get('status')}, "
+            f"readiness_streak={stability.get('latest_claim_readiness_streak')}"
+        ),
+        "Collect another matching validation-ready window before making stronger claims.",
+    )
+
+
+def _write_live_connect_validation_report(
+    report: LiveConnectValidationReport,
+) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(live_connect_validation_report_to_dict(report), indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_live_connect_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def _load_json(path: Path) -> tuple[Any, str | None]:
+    if not path.exists():
+        return None, f"missing {path.name}"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return None, str(exc)
+    if not isinstance(payload, dict):
+        return payload, f"{path.name} must contain a JSON object"
+    return payload, None
+
+
+def _read_jsonl(path: Path) -> tuple[list[dict[str, Any]], str | None]:
+    if not path.exists():
+        return [], f"missing {path.name}"
+    rows: list[dict[str, Any]] = []
+    try:
+        for line_number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+            if not line.strip():
+                continue
+            payload = json.loads(line)
+            if not isinstance(payload, dict):
+                return [], f"{path.name}:{line_number} must contain a JSON object"
+            rows.append(payload)
+    except (OSError, json.JSONDecodeError) as exc:
+        return [], str(exc)
+    return rows, None
+
+
+def _check(
+    name: str,
+    status: Status,
+    evidence: str,
+    remediation: str,
+) -> LiveConnectCheck:
+    return LiveConnectCheck(
+        name=name,
+        status=status,
+        evidence=evidence,
+        remediation=remediation,
+    )
+
+
+def _rollup_status(checks: tuple[LiveConnectCheck, ...]) -> Status:
+    if any(check.status == "fail" for check in checks):
+        return "fail"
+    if any(check.status == "warn" for check in checks):
+        return "warn"
+    return "pass"
+
+
+def _dict_value(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _list_value(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _optional_int(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    return None
+
+
+def _escape_table(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")

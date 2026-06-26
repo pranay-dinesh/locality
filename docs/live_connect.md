@@ -92,6 +92,17 @@ trail with recommendation stability, policy flip count, latest policy streak,
 claim-readiness counts, readiness streaks, and first-to-latest latency/cache
 proxy trends.
 
+Validate a completed run before sharing it or treating its handoff as evidence:
+
+```powershell
+.venv\Scripts\locality.exe connect-check --run runs\locality_connect_<timestamp> --strict
+```
+
+The check writes `live_connect_check.json` and `live_connect_check.md`. A single
+ready window can still warn under `--strict`; repeat the window until
+`history_stability.stable_enough_for_claim` is true before making stronger
+claims.
+
 ## Runtime Inspection
 
 While `connect` is running, Locality exposes read-only inspection endpoints on

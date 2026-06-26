@@ -6,7 +6,11 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from typer.testing import CliRunner
+
 from locality.agent_gateway import GatewayConfig, GatewayState
+from locality.cli import app
+from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_STATUS_SCHEMA,
@@ -149,6 +153,20 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     )
     assert validation_handoff["history_stability"]["status"] == "stable"
     assert validation_handoff["history_stability"]["stable_enough_for_claim"] is True
+    checked = CliRunner().invoke(
+        app,
+        ["connect-check", "--run", str(artifacts.out_dir), "--strict"],
+    )
+    assert checked.exit_code == 0, checked.output
+    connect_check = json.loads(
+        (artifacts.out_dir / "live_connect_check.json").read_text(encoding="utf-8")
+    )
+    assert connect_check["schema"] == LIVE_CONNECT_CHECK_SCHEMA
+    assert connect_check["status"] == "pass"
+    passed_names = {
+        check["name"] for check in connect_check["checks"] if check["status"] == "pass"
+    }
+    assert "claim_stability" in passed_names
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")
@@ -182,6 +200,14 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
     assert artifacts.validation_handoff["status"] == "collecting"
     assert artifacts.validation_handoff["commands"] == {}
     assert artifacts.validation_handoff["blockers"][0]["name"] == "recommendation_ready"
+    checked = CliRunner().invoke(app, ["connect-check", "--run", str(artifacts.out_dir)])
+    assert checked.exit_code == 0, checked.output
+    assert "Status: warn" in checked.output
+    strict_checked = CliRunner().invoke(
+        app,
+        ["connect-check", "--run", str(artifacts.out_dir), "--strict"],
+    )
+    assert strict_checked.exit_code == 2, strict_checked.output
     assert not (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
 
 

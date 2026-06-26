@@ -52,9 +52,9 @@ proxy-visible evidence to justify a controlled live validation comparison.
 `validation_handoff.json` turns that readiness into a bounded next-step
 checklist with per-policy probe command templates and the policy validation
 ledger command, while its history-stability fields separate a single ready
-window from repeated evidence. If a metrics URL is supplied, it records a
-sanitized inventory of relevant aggregate Prometheus metric names, not the raw
-metrics body.
+window from repeated evidence. `connect-check` validates those artifacts before
+sharing a run. If a metrics URL is supplied, it records a sanitized inventory of
+relevant aggregate Prometheus metric names, not the raw metrics body.
 
 The same local server exposes read-only inspection endpoints:
 `/locality/status`, `/locality/recommendation`, `/locality/live-window`, and

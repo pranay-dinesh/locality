@@ -95,6 +95,10 @@ from locality.live_connect import (
     DEFAULT_CONNECT_MIN_REQUESTS,
     run_live_connector_server,
 )
+from locality.live_connect_check import (
+    LiveConnectValidationReport,
+    validate_live_connect_run,
+)
 from locality.policy_autotune import (
     DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     autolocality_best_policy_to_dict,
@@ -1736,6 +1740,54 @@ def connect_cmd(
         min_prefix_tokens_candidates=prefix_candidates,
         default_lease_ms=DEFAULT_AGENT_LOCALITY_LEASE_MS,
     )
+
+
+@app.command("connect-check")
+def connect_check_cmd(
+    run: Path = typer.Option(
+        ...,
+        "--run",
+        help="Locality Connect run directory containing live-window artifacts.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for live_connect_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate a Locality Connect run before sharing or trusting policy claims."""
+
+    try:
+        validation = validate_live_connect_run(run_dir=run, out_dir=out)
+    except Exception as exc:
+        console.print(f"[red]Live connect check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_live_connect_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_live_connect_validation(validation: LiveConnectValidationReport) -> None:
+    table = Table(title="Locality Connect Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
 
 
 @app.command("collect", hidden=True)

@@ -588,6 +588,12 @@ policy should be adopted. `window_history.tsv` and
 `window_history_summary.json` keep the same readiness signal across refreshes;
 `validation_handoff.json` adds a stricter stability flag before stronger claims.
 
+Before sharing or trusting a connector run:
+
+```powershell
+.venv\Scripts\locality.exe connect-check --run runs\locality_connect_<timestamp> --strict
+```
+
 While it is running, inspect the live loop at:
 
 ```text
@@ -796,6 +802,7 @@ packs, and live validation packets.
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, NVIDIA/AMD tooling, GPU/DCGM reachability, and local endpoints. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
+| `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
 
 ### Policy Lab Commands
 
