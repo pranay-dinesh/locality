@@ -106,7 +106,10 @@ The check writes `live_connect_check.json` and `live_connect_check.md`. A single
 ready window can still warn under `--strict`; repeat the window until
 `history_stability.stable_enough_for_claim` is true before making stronger
 claims. The check also scans the shareable JSON artifacts for raw-text field
-names and common secret patterns instead of trusting privacy flags alone.
+names and common secret patterns instead of trusting privacy flags alone. It
+also verifies that `current_recommendation.json` keeps
+`connector_control.runtime_mutation_allowed=false` and carries the compact
+optimization hypothesis expected for its recommendation status.
 
 After collecting the comparison summary named in `validation_handoff.json`, join
 it back to the live connector prediction:

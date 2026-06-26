@@ -82,6 +82,8 @@ def validate_live_connect_run(
             history_error,
         ),
         _check_dry_run_boundary(live_report, recommendation, handoff),
+        _check_connector_control_boundary(recommendation),
+        _check_optimization_hypothesis(recommendation),
         _check_privacy_boundary(live_report, handoff),
         _check_raw_text_and_secret_absence(
             {
@@ -262,6 +264,89 @@ def _check_dry_run_boundary(
         "pass",
         "all live connector artifacts are dry-run advisory",
         "Dry-run boundary is explicit.",
+    )
+
+
+def _check_connector_control_boundary(recommendation: Any) -> LiveConnectCheck:
+    control = _dict_value(_dict_value(recommendation).get("connector_control"))
+    failures = []
+    if control.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            f"runtime_mutation_allowed={control.get('runtime_mutation_allowed')!r}"
+        )
+    allowed_next_action = control.get("allowed_next_action")
+    if allowed_next_action not in {
+        "continue_observing",
+        "collect_controlled_validation",
+        "fix_window",
+    }:
+        failures.append(f"allowed_next_action={allowed_next_action!r}")
+    if not isinstance(control.get("control_boundary"), str) or not control.get(
+        "control_boundary"
+    ):
+        failures.append("control_boundary=missing")
+    if failures:
+        return _check(
+            "connector_control_boundary",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the recommendation; live connector artifacts must stay observe/report/validate only.",
+        )
+    return _check(
+        "connector_control_boundary",
+        "pass",
+        f"allowed_next_action={allowed_next_action}",
+        "Connector control boundary is explicit and non-mutating.",
+    )
+
+
+def _check_optimization_hypothesis(recommendation: Any) -> LiveConnectCheck:
+    recommendation_payload = _dict_value(recommendation)
+    recommendation_status = recommendation_payload.get("status")
+    hypothesis = _dict_value(recommendation_payload.get("optimization_hypothesis"))
+    hypothesis_status = hypothesis.get("status")
+    if not hypothesis:
+        return _check(
+            "optimization_hypothesis_present",
+            "fail",
+            "missing optimization_hypothesis",
+            "Regenerate current_recommendation.json with the current connector.",
+        )
+    if recommendation_status == "ready":
+        primary_signals = _dict_value(hypothesis.get("primary_signals"))
+        deltas = _dict_value(hypothesis.get("predicted_deltas_vs_best_baseline"))
+        failures = []
+        if hypothesis_status != "present":
+            failures.append(f"status={hypothesis_status!r}")
+        if not primary_signals:
+            failures.append("primary_signals=missing")
+        if not deltas:
+            failures.append("predicted_deltas_vs_best_baseline=missing")
+        if failures:
+            return _check(
+                "optimization_hypothesis_present",
+                "fail",
+                ", ".join(failures),
+                "Regenerate the ready recommendation so it carries its phase/waste rationale.",
+            )
+        return _check(
+            "optimization_hypothesis_present",
+            "pass",
+            f"status={hypothesis_status}, signals={len(primary_signals)}",
+            "Ready recommendation carries a compact optimization hypothesis.",
+        )
+    if hypothesis_status != "unavailable":
+        return _check(
+            "optimization_hypothesis_present",
+            "fail",
+            f"recommendation={recommendation_status!r}, hypothesis={hypothesis_status!r}",
+            "Non-ready recommendations should mark optimization_hypothesis unavailable.",
+        )
+    return _check(
+        "optimization_hypothesis_present",
+        "pass",
+        f"status={hypothesis_status}",
+        "Non-ready recommendation correctly withholds optimization claims.",
     )
 
 
