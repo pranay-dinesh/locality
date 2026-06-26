@@ -307,7 +307,10 @@ With `--watch`, it also appends `connector_poll_history.jsonl/.tsv` and refreshe
 trail of state/action changes while the GPU is running. Each poll includes a
 deterministic `decision_fingerprint`; repeated samples with the same action keep
 the same fingerprint, while changed wrapper guidance is marked as a
-`decision_changed` event in the history.
+`decision_changed` event in the history. Snapshots and history rows also include
+an `automation_hint`/`automation_trigger` for deduped sidecar actions such as
+notifying an operator, launching controlled validation, preparing review, or
+reverting an externally applied sandbox candidate.
 
 The status response also links the history artifacts:
 

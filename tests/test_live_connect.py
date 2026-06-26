@@ -1248,6 +1248,10 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert poll_snapshot["wrapper_behavior"]["primary_action"] == (
             "collect_followup_validation"
         )
+        assert poll_snapshot["automation_hint"]["trigger"] == (
+            "collect_followup_validation"
+        )
+        assert poll_snapshot["automation_hint"]["should_launch_validation"] is True
         assert poll_snapshot["provider_context"]["provider_label"] == "local"
         assert poll_snapshot["runtime_mutation_allowed"] is False
         assert "Locality Connector Poll Snapshot" in (
@@ -1258,8 +1262,12 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert {row["state"] for row in poll_history} == {"hold"}
         assert poll_history[0]["event"] == "sample"
         assert poll_history[0]["decision_changed"] is False
+        assert poll_history[0]["automation_trigger"] == "collect_followup_validation"
+        assert poll_history[0]["automation_event"] is True
         assert poll_history[1]["event"] == "sample"
         assert poll_history[1]["decision_changed"] is False
+        assert poll_history[1]["automation_trigger"] == "collect_followup_validation"
+        assert poll_history[1]["automation_event"] is False
         assert poll_history[0]["decision_fingerprint"] == poll_history[1][
             "decision_fingerprint"
         ]
@@ -1270,6 +1278,10 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert poll_summary["poll_count"] == 2
         assert poll_summary["state_counts"] == {"hold": 2}
         assert poll_summary["decision_change_count"] == 0
+        assert poll_summary["automation_event_count"] == 1
+        assert poll_summary["latest_automation"]["trigger"] == (
+            "collect_followup_validation"
+        )
         assert len(poll_summary["latest_poll"]["decision_fingerprint"]) == 64
         assert "Locality Connector Poll History" in (
             poll_dir / "connector_poll_summary.md"
@@ -1301,6 +1313,13 @@ def test_connector_poll_history_records_decision_changes(tmp_path: Path) -> None
             "promotion_allowed": False,
             "rollback_recommended": False,
         },
+        "automation_hint": {
+            "trigger": "none",
+            "should_notify_operator": False,
+            "should_launch_validation": False,
+            "should_prepare_review": False,
+            "should_revert_external_candidate": False,
+        },
         "provider_context": {"provider_label": "local"},
         "control_boundary": "test boundary",
     }
@@ -1321,6 +1340,13 @@ def test_connector_poll_history_records_decision_changes(tmp_path: Path) -> None
             "mode": "controlled-validation",
             "primary_action": "run_policy_comparison",
         },
+        "automation_hint": {
+            "trigger": "collect_controlled_validation",
+            "should_notify_operator": True,
+            "should_launch_validation": True,
+            "should_prepare_review": False,
+            "should_revert_external_candidate": False,
+        },
     }
     _record_connector_poll_history(out_dir=tmp_path, snapshot=changed_snapshot)
 
@@ -1329,11 +1355,16 @@ def test_connector_poll_history_records_decision_changes(tmp_path: Path) -> None
     assert rows[0]["decision_changed"] is False
     assert rows[1]["event"] == "decision_changed"
     assert rows[1]["decision_changed"] is True
+    assert rows[1]["automation_trigger"] == "collect_controlled_validation"
+    assert rows[1]["automation_event"] is True
+    assert rows[1]["should_launch_validation"] is True
     assert rows[1]["previous_decision_fingerprint"] == "a" * 64
     summary = json.loads(
         (tmp_path / "connector_poll_summary.json").read_text(encoding="utf-8")
     )
     assert summary["decision_change_count"] == 1
+    assert summary["automation_event_count"] == 1
+    assert summary["latest_automation"]["trigger"] == "collect_controlled_validation"
     assert summary["latest_poll"]["event"] == "decision_changed"
     assert summary["state_counts"] == {"stabilizing": 1, "validation-ready": 1}
 

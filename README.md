@@ -685,7 +685,9 @@ Use `--watch` to keep appending `connector_poll_history.jsonl/.tsv` and
 refreshing `connector_poll_summary.json/.md` while the connector is running.
 Each poll carries a deterministic `decision_fingerprint`; the history marks
 `decision_changed` events when the wrapper action or candidate-relevant state
-changes.
+changes. The snapshot also includes an `automation_hint` so sidecars can dedupe
+operator notifications, validation jobs, and sandbox rollback actions by the
+fingerprint.
 
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.

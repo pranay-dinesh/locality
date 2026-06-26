@@ -1905,6 +1905,7 @@ def connect_poll_cmd(
 
     state = _json_dict_value(snapshot.get("current_state"))
     behavior = _json_dict_value(snapshot.get("wrapper_behavior"))
+    automation = _json_dict_value(snapshot.get("automation_hint"))
     provider_context = _json_dict_value(snapshot.get("provider_context"))
     table = Table(title="Locality Connector Poll")
     table.add_column("Field")
@@ -1912,6 +1913,7 @@ def connect_poll_cmd(
     table.add_row("State", str(snapshot.get("status")))
     table.add_row("Allowed next action", str(state.get("allowed_next_action")))
     table.add_row("Wrapper action", str(behavior.get("primary_action")))
+    table.add_row("Automation", str(automation.get("trigger")))
     table.add_row("Provider", str(provider_context.get("provider_label") or "n/a"))
     table.add_row("Runtime mutation", str(snapshot.get("runtime_mutation_allowed")))
     table.add_row("Decision", str(snapshot.get("decision_fingerprint", ""))[:12])

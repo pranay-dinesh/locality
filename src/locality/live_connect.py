@@ -736,6 +736,11 @@ def poll_live_connector_snapshot(
         current_state=current_state,
         wrapper_behavior=wrapper_behavior,
     )
+    automation_hint = _connector_poll_automation_hint(
+        state_name=state_name,
+        allowed_next_action=allowed_next_action,
+        primary_action=_string_value(wrapper_behavior.get("primary_action")) or "missing",
+    )
     return {
         "schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
         "generated_at_utc": datetime.now(tz=UTC).isoformat(),
@@ -748,6 +753,7 @@ def poll_live_connector_snapshot(
         "provider_context": provider_context,
         "current_state": current_state,
         "wrapper_behavior": wrapper_behavior,
+        "automation_hint": automation_hint,
         "evidence_sources": _dict_value(connector_contract.get("evidence_sources")),
         "endpoints": _dict_value(status.get("endpoints")),
         "artifacts": _dict_value(status.get("artifacts")),
@@ -777,6 +783,7 @@ def poll_live_connector_snapshot(
 def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> str:
     state = _dict_value(snapshot.get("current_state"))
     behavior = _dict_value(snapshot.get("wrapper_behavior"))
+    automation = _dict_value(snapshot.get("automation_hint"))
     provider_context = _dict_value(snapshot.get("provider_context"))
     evidence = _dict_value(snapshot.get("evidence_sources"))
     lines = [
@@ -794,6 +801,14 @@ def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> st
         f"Traffic posture: `{_format_optional_text(behavior.get('traffic_posture'))}`",
         f"Promotion allowed: `{_format_optional_text(behavior.get('promotion_allowed'))}`",
         f"Rollback recommended: `{_format_optional_text(behavior.get('rollback_recommended'))}`",
+        "",
+        "## Automation Hint",
+        "",
+        f"Trigger: `{_format_optional_text(automation.get('trigger'))}`",
+        f"Notify operator: `{_format_optional_text(automation.get('should_notify_operator'))}`",
+        f"Launch validation: `{_format_optional_text(automation.get('should_launch_validation'))}`",
+        f"Prepare review: `{_format_optional_text(automation.get('should_prepare_review'))}`",
+        f"Revert external candidate: `{_format_optional_text(automation.get('should_revert_external_candidate'))}`",
         "",
         "## Evidence",
         "",
@@ -855,6 +870,65 @@ def _connector_poll_decision_fingerprint(
     ).hexdigest()
 
 
+def _connector_poll_automation_hint(
+    *,
+    state_name: str,
+    allowed_next_action: str,
+    primary_action: str,
+) -> dict[str, Any]:
+    if state_name == "validation-ready":
+        trigger = "collect_controlled_validation"
+        notify = True
+        launch_validation = True
+        prepare_review = False
+        revert = False
+    elif state_name == "hold":
+        trigger = "collect_followup_validation"
+        notify = True
+        launch_validation = True
+        prepare_review = False
+        revert = False
+    elif state_name == "validated":
+        trigger = "prepare_operator_review"
+        notify = True
+        launch_validation = False
+        prepare_review = True
+        revert = False
+    elif state_name == "rollback-required":
+        trigger = "revert_external_candidate"
+        notify = True
+        launch_validation = False
+        prepare_review = False
+        revert = True
+    elif state_name == "blocked":
+        trigger = "fix_connector_window"
+        notify = True
+        launch_validation = False
+        prepare_review = False
+        revert = False
+    else:
+        trigger = "none"
+        notify = False
+        launch_validation = False
+        prepare_review = False
+        revert = False
+    return {
+        "trigger": trigger,
+        "allowed_next_action": allowed_next_action,
+        "primary_action": primary_action,
+        "should_notify_operator": notify,
+        "should_launch_validation": launch_validation,
+        "should_prepare_review": prepare_review,
+        "should_revert_external_candidate": revert,
+        "dedupe_key": "decision_fingerprint",
+        "boundary": (
+            "Automation hints are advisory. Use decision_fingerprint to suppress "
+            "duplicate events, and do not promote production policy without the "
+            "validated evidence packet and operator review."
+        ),
+    }
+
+
 def _record_connector_poll_history(
     *,
     out_dir: Path,
@@ -883,6 +957,7 @@ def _record_connector_poll_history(
 
 def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> str:
     latest = _dict_value(summary.get("latest_poll"))
+    automation = _dict_value(summary.get("latest_automation"))
     lines = [
         "# Locality Connector Poll History",
         "",
@@ -895,6 +970,7 @@ def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> s
         "|---|---:|",
         f"| Decision fingerprint | {_format_optional_text(latest.get('decision_fingerprint'))} |",
         f"| Event | {_format_optional_text(latest.get('event'))} |",
+        f"| Automation trigger | {_format_optional_text(automation.get('trigger'))} |",
         f"| State | {_format_optional_text(latest.get('state'))} |",
         f"| Allowed next action | {_format_optional_text(latest.get('allowed_next_action'))} |",
         f"| Wrapper action | {_format_optional_text(latest.get('primary_action'))} |",
@@ -908,6 +984,7 @@ def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> s
         f"| States | `{json.dumps(summary.get('state_counts', {}), sort_keys=True)}` |",
         f"| Actions | `{json.dumps(summary.get('allowed_next_action_counts', {}), sort_keys=True)}` |",
         f"| Decision changes | `{summary.get('decision_change_count', 0)}` |",
+        f"| Automation events | `{summary.get('automation_event_count', 0)}` |",
         "",
         "## Boundary",
         "",
@@ -924,6 +1001,7 @@ def _connector_poll_history_row(
 ) -> dict[str, Any]:
     state = _dict_value(snapshot.get("current_state"))
     behavior = _dict_value(snapshot.get("wrapper_behavior"))
+    automation = _dict_value(snapshot.get("automation_hint"))
     provider_context = _dict_value(snapshot.get("provider_context"))
     candidate = _dict_value(state.get("candidate"))
     validation = _dict_value(state.get("validation_history"))
@@ -932,6 +1010,10 @@ def _connector_poll_history_row(
         _string_value(previous.get("decision_fingerprint")) if previous else None
     )
     decision_changed = previous_fingerprint is not None and fingerprint != previous_fingerprint
+    automation_trigger = _string_value(automation.get("trigger")) or "none"
+    automation_event = automation_trigger != "none" and (
+        previous_fingerprint is None or decision_changed
+    )
     return {
         "schema": LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA,
         "generated_at_utc": snapshot.get("generated_at_utc"),
@@ -940,6 +1022,14 @@ def _connector_poll_history_row(
         "previous_decision_fingerprint": previous_fingerprint,
         "decision_changed": decision_changed,
         "event": "decision_changed" if decision_changed else "sample",
+        "automation_trigger": automation_trigger,
+        "automation_event": automation_event,
+        "should_notify_operator": automation.get("should_notify_operator"),
+        "should_launch_validation": automation.get("should_launch_validation"),
+        "should_prepare_review": automation.get("should_prepare_review"),
+        "should_revert_external_candidate": automation.get(
+            "should_revert_external_candidate"
+        ),
         "state": state.get("state") or snapshot.get("status"),
         "allowed_next_action": state.get("allowed_next_action"),
         "primary_action": behavior.get("primary_action"),
@@ -975,6 +1065,7 @@ def _summarize_connector_poll_history_rows(
         if value
     ]
     decision_change_count = sum(1 for row in rows if row.get("decision_changed") is True)
+    automation_event_count = sum(1 for row in rows if row.get("automation_event") is True)
     return {
         "schema": LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
         "generated_at_utc": datetime.now(tz=UTC).isoformat(),
@@ -988,6 +1079,12 @@ def _summarize_connector_poll_history_rows(
                 "decision_fingerprint",
                 "event",
                 "decision_changed",
+                "automation_trigger",
+                "automation_event",
+                "should_notify_operator",
+                "should_launch_validation",
+                "should_prepare_review",
+                "should_revert_external_candidate",
                 "state",
                 "allowed_next_action",
                 "primary_action",
@@ -1006,6 +1103,17 @@ def _summarize_connector_poll_history_rows(
         "state_counts": _count_strings(known_states),
         "allowed_next_action_counts": _count_strings(known_actions),
         "decision_change_count": decision_change_count,
+        "automation_event_count": automation_event_count,
+        "latest_automation": {
+            "trigger": latest.get("automation_trigger"),
+            "automation_event": latest.get("automation_event"),
+            "should_notify_operator": latest.get("should_notify_operator"),
+            "should_launch_validation": latest.get("should_launch_validation"),
+            "should_prepare_review": latest.get("should_prepare_review"),
+            "should_revert_external_candidate": latest.get(
+                "should_revert_external_candidate"
+            ),
+        },
         "latest_state_streak": _latest_value_streak(known_states),
         "latest_action_streak": _latest_value_streak(known_actions),
         "artifacts": {
@@ -1031,6 +1139,12 @@ def _render_connector_poll_history_tsv(rows: list[dict[str, Any]]) -> str:
         "previous_decision_fingerprint",
         "decision_changed",
         "event",
+        "automation_trigger",
+        "automation_event",
+        "should_notify_operator",
+        "should_launch_validation",
+        "should_prepare_review",
+        "should_revert_external_candidate",
         "state",
         "allowed_next_action",
         "primary_action",
