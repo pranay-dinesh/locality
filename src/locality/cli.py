@@ -134,7 +134,7 @@ from locality.policy_validation import (
 from locality.telemetry.base import TelemetryProvider
 from locality.telemetry.providers import ProviderSelectionError, select_provider
 from locality.telemetry.storage import connect, create_run, finalize_run, initialize_schema
-from locality.trace_check import TraceValidationReport, validate_agent_trace
+from locality.trace_check import TraceCheck, TraceValidationReport, validate_agent_trace
 from locality.workloads.synthetic_torch import SyntheticWorkloadConfig, run_synthetic_workload
 from locality.workloads.external import ExternalJobSpec
 from locality.workloads.external_serving import (
@@ -1137,6 +1137,7 @@ def _write_trace_policy_pack(
         _render_trace_policy_pack_report(
             pack_dir=out,
             trace_path=trace_path,
+            trace_validation=trace_validation,
             replay=replay,
             autotune=autotune,
             recommended_policy=recommended_policy,
@@ -1153,6 +1154,7 @@ def _render_trace_policy_pack_report(
     *,
     pack_dir: Path,
     trace_path: Path,
+    trace_validation: TraceValidationReport,
     replay: Any,
     autotune: Any,
     recommended_policy: str,
@@ -1187,6 +1189,10 @@ def _render_trace_policy_pack_report(
             if weak_routing_reason is not None
             else str(autotune.recommendation["reason"])
         ),
+        "",
+        "## Source Trace Evidence",
+        "",
+        *_trace_evidence_table_lines(trace_validation),
         "",
         "## Offline Replay",
         "",
@@ -1237,6 +1243,46 @@ def _render_trace_policy_pack_report(
         ]
     )
     return "\n".join(lines)
+
+
+def _trace_evidence_table_lines(trace_validation: TraceValidationReport) -> list[str]:
+    rows = [
+        ("Routing context", _trace_validation_check(trace_validation, "routing_context_present")),
+        ("Locality signal", _trace_validation_check(trace_validation, "locality_signal_present")),
+        ("Context phase evidence", _trace_validation_check(trace_validation, "context_phase_evidence")),
+    ]
+    lines = [
+        "| Signal | Status | Evidence |",
+        "|---|---:|---|",
+    ]
+    for label, check in rows:
+        status = check.status if check is not None else "missing"
+        evidence = check.evidence if check is not None else "trace check did not emit this signal"
+        lines.append(
+            f"| {label} | `{status}` | {_markdown_table_cell(evidence)} |"
+        )
+    lines.extend(
+        [
+            "",
+            "These are sanitized proxy signals for policy discovery. They are not exact "
+            "engine KV-cache events or proof that a live scheduler will improve.",
+        ]
+    )
+    return lines
+
+
+def _trace_validation_check(
+    trace_validation: TraceValidationReport,
+    name: str,
+) -> TraceCheck | None:
+    for check in trace_validation.checks:
+        if check.name == name:
+            return check
+    return None
+
+
+def _markdown_table_cell(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")
 
 
 def _render_demo_report(

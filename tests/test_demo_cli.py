@@ -295,6 +295,9 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     assert "prefix-aware-load-fallback" in replay_csv
     assert "agent-locality-lease" in replay_csv
     assert "# Locality Policy Pack Report" in report
+    assert "## Source Trace Evidence" in report
+    assert "Context phase evidence" in report
+    assert "cache_hot_prefix_tokens=9000" in report
     assert "## Verify And Share" in report
     assert "python -m locality.cli policy-pack-check" in report
     assert "policy-pack-archive" in report
