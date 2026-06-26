@@ -104,6 +104,13 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.validation_handoff["schema"] == LIVE_VALIDATION_HANDOFF_SCHEMA
     assert artifacts.validation_handoff["status"] == "ready"
     assert artifacts.validation_handoff["claim_readiness"] == "validation-ready"
+    assert artifacts.validation_handoff["optimization_hypothesis"]["primary_signals"][
+        "cache_hot_followup_prefix_tokens"
+    ] == 9000
+    assert artifacts.validation_handoff["connector_control"]["runtime_mutation_allowed"] is False
+    assert artifacts.validation_handoff["connector_control"]["allowed_next_action"] == (
+        "collect_controlled_validation"
+    )
     assert artifacts.validation_handoff["prediction"]["candidate_replay_policy"] == (
         "agent-locality-lease"
     )
@@ -145,6 +152,9 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "Context Phase Signals" in artifacts.report_markdown.read_text(
         encoding="utf-8"
     )
+    handoff_markdown = artifacts.validation_handoff_markdown.read_text(encoding="utf-8")
+    assert "Optimization Hypothesis" in handoff_markdown
+    assert "Runtime mutation allowed" in handoff_markdown
     history_rows = read_jsonl(artifacts.out_dir / "window_history.jsonl")
     assert len(history_rows) == 1
     assert history_rows[0]["schema"] == "locality-live-window-history-row-v1"

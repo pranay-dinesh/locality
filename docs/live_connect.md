@@ -82,7 +82,10 @@ entries are concrete per-policy probe commands for `round-robin`,
 `<model>`, and `<connect-run>` before running them. When the window is still
 thin, the handoff lists blockers instead of pretending a policy claim is ready.
 It also includes `history_stability`, which requires repeated validation-ready
-windows before labeling the evidence stable enough for stronger claims.
+windows before labeling the evidence stable enough for stronger claims. The
+handoff repeats `optimization_hypothesis` and `connector_control` from the
+current recommendation so external connector shells can render the rationale and
+the non-mutating boundary from one artifact.
 
 `window_history.jsonl` and `window_history.tsv` record one compact row per
 analysis refresh. Use them to see whether the recommendation is stable across

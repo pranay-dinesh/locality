@@ -682,6 +682,10 @@ def _build_live_validation_handoff(
             "best_baseline": best_baseline or None,
             "baseline_deltas": baseline_deltas or None,
         },
+        "optimization_hypothesis": _dict_value(
+            recommendation.get("optimization_hypothesis")
+        ),
+        "connector_control": _dict_value(recommendation.get("connector_control")),
         "live_probe": {
             "supported_probe_policies": list(_LIVE_VALIDATION_PROBE_POLICIES),
             "recommended_policy_set": list(_LIVE_VALIDATION_PROBE_POLICIES),
@@ -733,6 +737,9 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
     live_probe = _dict_value(handoff.get("live_probe"))
     history_stability = _dict_value(handoff.get("history_stability"))
     commands = _dict_value(handoff.get("commands"))
+    hypothesis = _dict_value(handoff.get("optimization_hypothesis"))
+    primary_signals = _dict_value(hypothesis.get("primary_signals"))
+    connector_control = _dict_value(handoff.get("connector_control"))
     collect_commands = [
         item for item in _list_value(commands.get("collect")) if isinstance(item, dict)
     ]
@@ -751,6 +758,32 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
         f"Offline best baseline: `{_format_optional_text(best_baseline.get('label'))}`",
         f"History stability: `{_format_optional_text(history_stability.get('status'))}`",
         f"Stable enough for claims: `{_format_optional_text(history_stability.get('stable_enough_for_claim'))}`",
+        f"Allowed next action: `{_format_optional_text(connector_control.get('allowed_next_action'))}`",
+        f"Runtime mutation allowed: `{_format_optional_text(connector_control.get('runtime_mutation_allowed'))}`",
+        "",
+        "## Optimization Hypothesis",
+        "",
+        f"Status: `{_format_optional_text(hypothesis.get('status'))}`",
+        f"Headline: {_format_optional_text(hypothesis.get('headline'))}",
+        "",
+        "| Signal | Value |",
+        "|---|---:|",
+        (
+            "| Cache-hot follow-up prefix tokens | "
+            f"{_format_optional_text(primary_signals.get('cache_hot_followup_prefix_tokens'))} |"
+        ),
+        (
+            "| Prefill-bound proxy rows | "
+            f"{_format_optional_text(primary_signals.get('prefill_bound_proxy_row_count'))} |"
+        ),
+        (
+            "| Decode-bound proxy rows | "
+            f"{_format_optional_text(primary_signals.get('decode_bound_proxy_row_count'))} |"
+        ),
+        (
+            "| Compaction opportunity tokens | "
+            f"{_format_optional_text(primary_signals.get('compaction_opportunity_tokens'))} |"
+        ),
         "",
         "## Evidence To Collect",
         "",
