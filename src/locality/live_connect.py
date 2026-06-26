@@ -41,6 +41,10 @@ LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA = "locality-live-validation-history-summa
 LIVE_RUNTIME_CONTROL_STATE_SCHEMA = "locality-live-runtime-control-state-v1"
 LIVE_CONNECTOR_CONTRACT_SCHEMA = "locality-live-connector-contract-v1"
 LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA = "locality-live-connector-poll-snapshot-v1"
+LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA = "locality-live-connector-poll-history-row-v1"
+LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA = (
+    "locality-live-connector-poll-history-summary-v1"
+)
 LIVE_VALIDATION_HANDOFF_SCHEMA = "locality-live-validation-handoff-v1"
 LIVE_EXPERIMENT_PLAN_SCHEMA = "locality-live-experiment-plan-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
@@ -665,6 +669,7 @@ def write_live_connector_poll_snapshot(
     connector_url: str,
     out_dir: Path,
     timeout_sec: float = DEFAULT_CONNECT_METRICS_TIMEOUT_SEC,
+    record_history: bool = True,
 ) -> dict[str, Any]:
     """Poll a running connector and write a compact provider-sandbox snapshot."""
 
@@ -678,6 +683,8 @@ def write_live_connector_poll_snapshot(
         out_dir / "connector_poll_snapshot.md",
         render_live_connector_poll_snapshot_markdown(snapshot),
     )
+    if record_history:
+        _record_connector_poll_history(out_dir=out_dir, snapshot=snapshot)
     return snapshot
 
 
@@ -803,6 +810,180 @@ def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> st
         lines.append("")
     lines.extend(["## Boundary", "", str(snapshot["control_boundary"]), ""])
     return "\n".join(lines)
+
+
+def _record_connector_poll_history(
+    *,
+    out_dir: Path,
+    snapshot: dict[str, Any],
+) -> dict[str, Any]:
+    history_jsonl = out_dir / "connector_poll_history.jsonl"
+    rows = _read_jsonl(history_jsonl)
+    rows.append(_connector_poll_history_row(snapshot))
+    _write_text_atomic(
+        history_jsonl,
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+    )
+    _write_text_atomic(
+        out_dir / "connector_poll_history.tsv",
+        _render_connector_poll_history_tsv(rows),
+    )
+    summary = _summarize_connector_poll_history_rows(rows)
+    _write_json_atomic(out_dir / "connector_poll_summary.json", summary)
+    _write_text_atomic(
+        out_dir / "connector_poll_summary.md",
+        render_connector_poll_history_summary_markdown(summary),
+    )
+    return summary
+
+
+def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> str:
+    latest = _dict_value(summary.get("latest_poll"))
+    lines = [
+        "# Locality Connector Poll History",
+        "",
+        f"Status: `{summary['status']}`",
+        f"Polls: {summary['poll_count']}",
+        "",
+        "## Latest Poll",
+        "",
+        "| Field | Value |",
+        "|---|---:|",
+        f"| State | {_format_optional_text(latest.get('state'))} |",
+        f"| Allowed next action | {_format_optional_text(latest.get('allowed_next_action'))} |",
+        f"| Wrapper action | {_format_optional_text(latest.get('primary_action'))} |",
+        f"| Provider | {_format_optional_text(latest.get('provider_label'))} |",
+        f"| Validation history | {_format_optional_text(latest.get('validation_history_status'))} |",
+        "",
+        "## Counts",
+        "",
+        "| Signal | Counts |",
+        "|---|---|",
+        f"| States | `{json.dumps(summary.get('state_counts', {}), sort_keys=True)}` |",
+        f"| Actions | `{json.dumps(summary.get('allowed_next_action_counts', {}), sort_keys=True)}` |",
+        "",
+        "## Boundary",
+        "",
+        str(summary["evidence_boundary"]),
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _connector_poll_history_row(snapshot: dict[str, Any]) -> dict[str, Any]:
+    state = _dict_value(snapshot.get("current_state"))
+    behavior = _dict_value(snapshot.get("wrapper_behavior"))
+    provider_context = _dict_value(snapshot.get("provider_context"))
+    candidate = _dict_value(state.get("candidate"))
+    validation = _dict_value(state.get("validation_history"))
+    return {
+        "schema": LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA,
+        "generated_at_utc": snapshot.get("generated_at_utc"),
+        "connector_url": snapshot.get("connector_url"),
+        "state": state.get("state") or snapshot.get("status"),
+        "allowed_next_action": state.get("allowed_next_action"),
+        "primary_action": behavior.get("primary_action"),
+        "wrapper_mode": behavior.get("mode"),
+        "traffic_posture": behavior.get("traffic_posture"),
+        "promotion_allowed": behavior.get("promotion_allowed"),
+        "rollback_recommended": behavior.get("rollback_recommended"),
+        "provider_label": provider_context.get("provider_label"),
+        "accelerator_label": provider_context.get("accelerator_label"),
+        "deployment_label": provider_context.get("deployment_label"),
+        "candidate_label": candidate.get("label"),
+        "candidate_replay_policy": candidate.get("replay_policy"),
+        "candidate_lease_ms": candidate.get("lease_ms"),
+        "candidate_min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        "validation_history_status": validation.get("status"),
+        "latest_plan_evaluation": validation.get("latest_plan_evaluation"),
+        "risk_flags": ",".join(
+            flag for flag in _list_value(state.get("risk_flags")) if isinstance(flag, str)
+        ),
+    }
+
+
+def _summarize_connector_poll_history_rows(
+    rows: list[dict[str, Any]],
+) -> dict[str, Any]:
+    latest = rows[-1] if rows else {}
+    known_states = [
+        value for value in (_string_value(row.get("state")) for row in rows) if value
+    ]
+    known_actions = [
+        value
+        for value in (_string_value(row.get("allowed_next_action")) for row in rows)
+        if value
+    ]
+    return {
+        "schema": LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
+        "generated_at_utc": datetime.now(tz=UTC).isoformat(),
+        "status": _string_value(latest.get("state")) or "missing",
+        "poll_count": len(rows),
+        "latest_poll": {
+            key: latest.get(key)
+            for key in (
+                "generated_at_utc",
+                "connector_url",
+                "state",
+                "allowed_next_action",
+                "primary_action",
+                "wrapper_mode",
+                "traffic_posture",
+                "provider_label",
+                "accelerator_label",
+                "deployment_label",
+                "candidate_label",
+                "candidate_replay_policy",
+                "validation_history_status",
+                "latest_plan_evaluation",
+                "risk_flags",
+            )
+        },
+        "state_counts": _count_strings(known_states),
+        "allowed_next_action_counts": _count_strings(known_actions),
+        "latest_state_streak": _latest_value_streak(known_states),
+        "latest_action_streak": _latest_value_streak(known_actions),
+        "artifacts": {
+            "connector_poll_snapshot_json": "connector_poll_snapshot.json",
+            "connector_poll_snapshot_markdown": "connector_poll_snapshot.md",
+            "connector_poll_history_jsonl": "connector_poll_history.jsonl",
+            "connector_poll_history_tsv": "connector_poll_history.tsv",
+            "connector_poll_summary_json": "connector_poll_summary.json",
+            "connector_poll_summary_markdown": "connector_poll_summary.md",
+        },
+        "evidence_boundary": (
+            "Poll history records sanitized connector state and wrapper-action "
+            "metadata only. It does not store raw prompts, completions, metrics "
+            "bodies, KV tensors, or provider secrets."
+        ),
+    }
+
+
+def _render_connector_poll_history_tsv(rows: list[dict[str, Any]]) -> str:
+    fields = (
+        "generated_at_utc",
+        "state",
+        "allowed_next_action",
+        "primary_action",
+        "wrapper_mode",
+        "traffic_posture",
+        "promotion_allowed",
+        "rollback_recommended",
+        "provider_label",
+        "accelerator_label",
+        "deployment_label",
+        "candidate_replay_policy",
+        "candidate_lease_ms",
+        "candidate_min_prefix_tokens",
+        "validation_history_status",
+        "latest_plan_evaluation",
+        "risk_flags",
+    )
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore", delimiter="\t")
+    writer.writeheader()
+    writer.writerows(rows)
+    return buffer.getvalue()
 
 
 def render_live_window_markdown(report: dict[str, Any]) -> str:

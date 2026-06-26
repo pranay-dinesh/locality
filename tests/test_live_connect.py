@@ -19,6 +19,7 @@ from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_CONTRACT_SCHEMA,
+    LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
     LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
     LIVE_CONNECTOR_STATUS_SCHEMA,
     LIVE_EXPERIMENT_PLAN_SCHEMA,
@@ -1224,10 +1225,16 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
                 f"http://127.0.0.1:{server.server_port}",
                 "--out",
                 str(poll_dir),
+                "--watch",
+                "--interval-sec",
+                "0.01",
+                "--max-samples",
+                "2",
             ],
         )
         assert polled.exit_code == 0, polled.output
         assert "Locality Connector Poll" in polled.output
+        assert "Samples" in polled.output
         poll_snapshot = json.loads(
             (poll_dir / "connector_poll_snapshot.json").read_text(encoding="utf-8")
         )
@@ -1243,6 +1250,18 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert poll_snapshot["runtime_mutation_allowed"] is False
         assert "Locality Connector Poll Snapshot" in (
             poll_dir / "connector_poll_snapshot.md"
+        ).read_text(encoding="utf-8")
+        poll_history = read_jsonl(poll_dir / "connector_poll_history.jsonl")
+        assert len(poll_history) == 2
+        assert {row["state"] for row in poll_history} == {"hold"}
+        poll_summary = json.loads(
+            (poll_dir / "connector_poll_summary.json").read_text(encoding="utf-8")
+        )
+        assert poll_summary["schema"] == LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA
+        assert poll_summary["poll_count"] == 2
+        assert poll_summary["state_counts"] == {"hold": 2}
+        assert "Locality Connector Poll History" in (
+            poll_dir / "connector_poll_summary.md"
         ).read_text(encoding="utf-8")
     finally:
         server.shutdown()

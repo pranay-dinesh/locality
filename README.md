@@ -681,6 +681,9 @@ sandbox snapshot:
 .venv\Scripts\locality.exe connect-poll --connector http://127.0.0.1:8088 --out reports\locality_connector_poll
 ```
 
+Use `--watch` to keep appending `connector_poll_history.jsonl/.tsv` and
+refreshing `connector_poll_summary.json/.md` while the connector is running.
+
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.
 

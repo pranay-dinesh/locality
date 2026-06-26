@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import ExitStack
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -1842,27 +1843,65 @@ def connect_poll_cmd(
         "--timeout-sec",
         help="HTTP timeout for polling Locality connector endpoints.",
     ),
+    watch: bool = typer.Option(
+        False,
+        "--watch/--once",
+        help="Keep polling and appending connector_poll_history until stopped.",
+    ),
+    interval_sec: float = typer.Option(
+        5.0,
+        "--interval-sec",
+        help="Seconds between polls when --watch is enabled.",
+    ),
+    max_samples: Optional[int] = typer.Option(
+        None,
+        "--max-samples",
+        help="Optional maximum poll count for watch mode, useful for smoke tests.",
+    ),
 ) -> None:
     """Poll a running Locality connector and write a provider-sandbox snapshot."""
 
     if timeout_sec <= 0:
         console.print("[red]Invalid timeout:[/red] --timeout-sec must be > 0")
         raise typer.Exit(code=2)
+    if interval_sec <= 0:
+        console.print("[red]Invalid interval:[/red] --interval-sec must be > 0")
+        raise typer.Exit(code=2)
+    if max_samples is not None and max_samples < 1:
+        console.print("[red]Invalid sample count:[/red] --max-samples must be >= 1")
+        raise typer.Exit(code=2)
     output_dir = out or Path("reports") / (
         "locality_connector_poll_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     )
+    sample_count = 0
+    snapshot: dict[str, Any] | None = None
     try:
-        snapshot = write_live_connector_poll_snapshot(
-            connector_url=connector,
-            out_dir=output_dir,
-            timeout_sec=timeout_sec,
-        )
+        while True:
+            snapshot = write_live_connector_poll_snapshot(
+                connector_url=connector,
+                out_dir=output_dir,
+                timeout_sec=timeout_sec,
+            )
+            sample_count += 1
+            if not watch:
+                break
+            if max_samples is not None and sample_count >= max_samples:
+                break
+            time.sleep(interval_sec)
+    except KeyboardInterrupt:
+        if snapshot is None:
+            console.print("[yellow]Connector poll interrupted before first sample.[/yellow]")
+            raise typer.Exit(code=130) from None
     except ValueError as exc:
         console.print(f"[red]Connector poll failed:[/red] {exc}")
         raise typer.Exit(code=2) from exc
     except Exception as exc:
         console.print(f"[red]Connector poll failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
+
+    if snapshot is None:
+        console.print("[red]Connector poll failed:[/red] no sample was collected")
+        raise typer.Exit(code=1)
 
     state = _json_dict_value(snapshot.get("current_state"))
     behavior = _json_dict_value(snapshot.get("wrapper_behavior"))
@@ -1875,8 +1914,10 @@ def connect_poll_cmd(
     table.add_row("Wrapper action", str(behavior.get("primary_action")))
     table.add_row("Provider", str(provider_context.get("provider_label") or "n/a"))
     table.add_row("Runtime mutation", str(snapshot.get("runtime_mutation_allowed")))
+    table.add_row("Samples", str(sample_count))
     console.print(table)
     console.print(f"Snapshot: {output_dir / 'connector_poll_snapshot.md'}")
+    console.print(f"History: {output_dir / 'connector_poll_summary.md'}")
 
 
 @app.command("connect-check")

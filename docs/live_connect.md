@@ -302,6 +302,9 @@ the endpoints, poll the connector:
 The command writes `connector_poll_snapshot.json/.md` with the current state,
 allowed next action, wrapper behavior, provider context, risk flags, and the
 artifact/endpoint names it polled. It is still observe/report/validate only.
+With `--watch`, it also appends `connector_poll_history.jsonl/.tsv` and refreshes
+`connector_poll_summary.json/.md`, giving provider wrappers a compact continuous
+trail of state/action changes while the GPU is running.
 
 The status response also links the history artifacts:
 
