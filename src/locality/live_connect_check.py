@@ -10,15 +10,20 @@ from typing import Any, Literal
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_CONTRACT_SCHEMA,
+    LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA,
+    LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
+    LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
     LIVE_EXPERIMENT_PLAN_SCHEMA,
     LIVE_RUNTIME_CONTROL_STATE_SCHEMA,
     LIVE_VALIDATION_HANDOFF_SCHEMA,
     LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
+    _connector_poll_decision_fingerprint,
 )
 from locality.trace_check import RAW_TEXT_KEYS, SECRET_PATTERNS
 
 LIVE_CONNECT_CHECK_SCHEMA = "locality-live-connect-check-v1"
+LIVE_CONNECTOR_POLL_CHECK_SCHEMA = "locality-live-connector-poll-check-v1"
 Status = Literal["pass", "warn", "fail"]
 LOCAL_PATH_PRIVACY_PATTERNS = (
     r"\b[A-Za-z]:[\\/][^\s`'\")]+",
@@ -44,6 +49,14 @@ _REQUIRED_ARTIFACTS = (
     "window_history_summary.md",
     "current_window/agent_trace.jsonl",
 )
+_POLL_REQUIRED_ARTIFACTS = (
+    "connector_poll_snapshot.json",
+    "connector_poll_snapshot.md",
+    "connector_poll_history.jsonl",
+    "connector_poll_history.tsv",
+    "connector_poll_summary.json",
+    "connector_poll_summary.md",
+)
 
 
 @dataclass(frozen=True)
@@ -59,6 +72,15 @@ class LiveConnectValidationReport:
     generated_at_utc: str
     status: Status
     run_dir: Path
+    checks: tuple[LiveConnectCheck, ...]
+    outputs: dict[str, Path]
+
+
+@dataclass(frozen=True)
+class LiveConnectorPollValidationReport:
+    generated_at_utc: str
+    status: Status
+    poll_dir: Path
     checks: tuple[LiveConnectCheck, ...]
     outputs: dict[str, Path]
 
@@ -169,6 +191,52 @@ def validate_live_connect_run(
     return report
 
 
+def validate_live_connector_poll(
+    *,
+    poll_dir: Path,
+    out_dir: Path | None = None,
+) -> LiveConnectorPollValidationReport:
+    """Validate connector-poll artifacts before using wrapper automation hints."""
+
+    if not poll_dir.exists() or not poll_dir.is_dir():
+        raise ValueError(f"connector poll directory not found: {poll_dir}")
+    output_dir = out_dir or poll_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    snapshot, snapshot_error = _load_json(poll_dir / "connector_poll_snapshot.json")
+    summary, summary_error = _load_json(poll_dir / "connector_poll_summary.json")
+    history_rows, history_rows_error = _read_jsonl(
+        poll_dir / "connector_poll_history.jsonl"
+    )
+    checks = (
+        _check_poll_required_artifacts(poll_dir),
+        _check_poll_artifact_schemas(
+            snapshot=snapshot,
+            snapshot_error=snapshot_error,
+            summary=summary,
+            summary_error=summary_error,
+            history_rows=history_rows,
+            history_rows_error=history_rows_error,
+        ),
+        _check_poll_dry_run_boundary(snapshot),
+        _check_poll_fingerprint_consistency(snapshot, history_rows, history_rows_error),
+        _check_poll_history_consistency(summary, history_rows, history_rows_error),
+        _check_poll_privacy(snapshot, summary, history_rows),
+    )
+    report = LiveConnectorPollValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=_rollup_status(checks),
+        poll_dir=poll_dir,
+        checks=checks,
+        outputs={
+            "json": output_dir / "connector_poll_check.json",
+            "markdown": output_dir / "connector_poll_check.md",
+        },
+    )
+    _write_connector_poll_validation_report(report)
+    return report
+
+
 def live_connect_validation_report_to_dict(
     report: LiveConnectValidationReport,
 ) -> dict[str, Any]:
@@ -179,6 +247,33 @@ def live_connect_validation_report_to_dict(
         "run_dir": _shareable_path_label(
             report.run_dir,
             placeholder="<redacted-live-connect-run>",
+        ),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {
+            key: _shareable_path_label(path, placeholder=f"<redacted-{key}-output>")
+            for key, path in report.outputs.items()
+        },
+    }
+
+
+def live_connector_poll_validation_report_to_dict(
+    report: LiveConnectorPollValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": LIVE_CONNECTOR_POLL_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "poll_dir": _shareable_path_label(
+            report.poll_dir,
+            placeholder="<redacted-connector-poll-dir>",
         ),
         "checks": [
             {
@@ -225,6 +320,35 @@ def render_live_connect_validation_markdown(
     return "\n".join(lines) + "\n"
 
 
+def render_live_connector_poll_validation_markdown(
+    report: LiveConnectorPollValidationReport,
+) -> str:
+    lines = [
+        "# Locality Connector Poll Check",
+        "",
+        f"Status: `{report.status}`",
+        "Poll directory: `"
+        + _shareable_path_label(
+            report.poll_dir,
+            placeholder="<redacted-connector-poll-dir>",
+        )
+        + "`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
 def _check_required_artifacts(run_dir: Path) -> LiveConnectCheck:
     missing = [name for name in _REQUIRED_ARTIFACTS if not (run_dir / name).exists()]
     if missing:
@@ -239,6 +363,23 @@ def _check_required_artifacts(run_dir: Path) -> LiveConnectCheck:
         "pass",
         f"{len(_REQUIRED_ARTIFACTS)} artifacts present",
         "All required live connector artifacts are present.",
+    )
+
+
+def _check_poll_required_artifacts(poll_dir: Path) -> LiveConnectCheck:
+    missing = [name for name in _POLL_REQUIRED_ARTIFACTS if not (poll_dir / name).exists()]
+    if missing:
+        return _check(
+            "poll_artifacts_present",
+            "fail",
+            "missing: " + ", ".join(missing),
+            "Run `locality connect-poll --watch` or regenerate the poll directory.",
+        )
+    return _check(
+        "poll_artifacts_present",
+        "pass",
+        f"{len(_POLL_REQUIRED_ARTIFACTS)} poll artifacts present",
+        "All connector poll artifacts are present.",
     )
 
 
@@ -321,6 +462,53 @@ def _check_artifact_schemas(
     )
 
 
+def _check_poll_artifact_schemas(
+    *,
+    snapshot: Any,
+    snapshot_error: str | None,
+    summary: Any,
+    summary_error: str | None,
+    history_rows: list[dict[str, Any]],
+    history_rows_error: str | None,
+) -> LiveConnectCheck:
+    failures = []
+    for label, payload, error, schema in (
+        ("connector_poll_snapshot", snapshot, snapshot_error, LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA),
+        (
+            "connector_poll_summary",
+            summary,
+            summary_error,
+            LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
+        ),
+    ):
+        if error is not None:
+            failures.append(f"{label}: {error}")
+            continue
+        if _dict_value(payload).get("schema") != schema:
+            failures.append(f"{label}.schema={_dict_value(payload).get('schema')!r}")
+    if history_rows_error is not None:
+        failures.append(f"connector_poll_history: {history_rows_error}")
+    if not history_rows:
+        failures.append("connector_poll_history.rows=0")
+    for index, row in enumerate(history_rows, 1):
+        if row.get("schema") != LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA:
+            failures.append(f"connector_poll_history[{index}].schema={row.get('schema')!r}")
+            break
+    if failures:
+        return _check(
+            "poll_artifact_schemas",
+            "fail",
+            "; ".join(failures),
+            "Regenerate connector poll artifacts with the current Locality version.",
+        )
+    return _check(
+        "poll_artifact_schemas",
+        "pass",
+        f"snapshot, summary, and {len(history_rows)} history row schemas match",
+        "Connector poll artifact schemas are valid.",
+    )
+
+
 def _check_dry_run_boundary(
     live_report: Any,
     recommendation: Any,
@@ -352,6 +540,196 @@ def _check_dry_run_boundary(
         "pass",
         "all live connector artifacts are dry-run advisory",
         "Dry-run boundary is explicit.",
+    )
+
+
+def _check_poll_dry_run_boundary(snapshot: Any) -> LiveConnectCheck:
+    payload = _dict_value(snapshot)
+    privacy = _dict_value(payload.get("privacy"))
+    failures = []
+    if payload.get("dry_run_only") is not True:
+        failures.append(f"dry_run_only={payload.get('dry_run_only')!r}")
+    if payload.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            f"runtime_mutation_allowed={payload.get('runtime_mutation_allowed')!r}"
+        )
+    for key in (
+        "stored_prompt_text",
+        "stored_completion_text",
+        "stored_tool_output",
+        "stored_kv_tensors",
+    ):
+        if privacy.get(key) is not False:
+            failures.append(f"privacy.{key}={privacy.get(key)!r}")
+    if failures:
+        return _check(
+            "poll_control_boundary",
+            "fail",
+            ", ".join(failures),
+            "Regenerate poll artifacts; poll snapshots must remain non-mutating.",
+        )
+    return _check(
+        "poll_control_boundary",
+        "pass",
+        "dry-run snapshot with no runtime mutation or raw artifact storage flags",
+        "Poll control boundary is explicit.",
+    )
+
+
+def _check_poll_fingerprint_consistency(
+    snapshot: Any,
+    history_rows: list[dict[str, Any]],
+    history_rows_error: str | None,
+) -> LiveConnectCheck:
+    if history_rows_error is not None:
+        return _check(
+            "poll_decision_fingerprints",
+            "fail",
+            history_rows_error,
+            "Fix connector_poll_history.jsonl before trusting automation hints.",
+        )
+    payload = _dict_value(snapshot)
+    expected = _connector_poll_decision_fingerprint(
+        provider_context=_dict_value(payload.get("provider_context")),
+        current_state=_dict_value(payload.get("current_state")),
+        wrapper_behavior=_dict_value(payload.get("wrapper_behavior")),
+    )
+    failures = []
+    actual = payload.get("decision_fingerprint")
+    if actual != expected:
+        failures.append("snapshot.decision_fingerprint_mismatch")
+    previous_fingerprint: str | None = None
+    for index, row in enumerate(history_rows, 1):
+        fingerprint = row.get("decision_fingerprint")
+        if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+            failures.append(f"history[{index}].decision_fingerprint")
+            break
+        expected_changed = previous_fingerprint is not None and fingerprint != previous_fingerprint
+        if row.get("previous_decision_fingerprint") != previous_fingerprint:
+            failures.append(f"history[{index}].previous_decision_fingerprint")
+            break
+        if row.get("decision_changed") is not expected_changed:
+            failures.append(f"history[{index}].decision_changed")
+            break
+        expected_event = "decision_changed" if expected_changed else "sample"
+        if row.get("event") != expected_event:
+            failures.append(f"history[{index}].event={row.get('event')!r}")
+            break
+        trigger = row.get("automation_trigger")
+        expected_automation_event = trigger != "none" and (
+            previous_fingerprint is None or expected_changed
+        )
+        if row.get("automation_event") is not expected_automation_event:
+            failures.append(f"history[{index}].automation_event")
+            break
+        previous_fingerprint = fingerprint
+    if history_rows and history_rows[-1].get("decision_fingerprint") != actual:
+        failures.append("latest_history_snapshot_fingerprint_mismatch")
+    if failures:
+        return _check(
+            "poll_decision_fingerprints",
+            "fail",
+            ", ".join(failures),
+            "Regenerate poll artifacts; decision fingerprints or change events are inconsistent.",
+        )
+    return _check(
+        "poll_decision_fingerprints",
+        "pass",
+        f"{len(history_rows)} fingerprint rows verified",
+        "Decision fingerprints and change events are consistent.",
+    )
+
+
+def _check_poll_history_consistency(
+    summary: Any,
+    history_rows: list[dict[str, Any]],
+    history_rows_error: str | None,
+) -> LiveConnectCheck:
+    if history_rows_error is not None:
+        return _check(
+            "poll_history_consistency",
+            "fail",
+            history_rows_error,
+            "Fix connector_poll_history.jsonl.",
+        )
+    payload = _dict_value(summary)
+    failures = []
+    if _optional_int(payload.get("poll_count")) != len(history_rows):
+        failures.append(
+            f"poll_count={payload.get('poll_count')!r}, rows={len(history_rows)}"
+        )
+    state_counts = _count_values(row.get("state") for row in history_rows)
+    action_counts = _count_values(row.get("allowed_next_action") for row in history_rows)
+    if _dict_value(payload.get("state_counts")) != state_counts:
+        failures.append("state_counts")
+    if _dict_value(payload.get("allowed_next_action_counts")) != action_counts:
+        failures.append("allowed_next_action_counts")
+    decision_change_count = sum(
+        1 for row in history_rows if row.get("decision_changed") is True
+    )
+    automation_event_count = sum(
+        1 for row in history_rows if row.get("automation_event") is True
+    )
+    if _optional_int(payload.get("decision_change_count")) != decision_change_count:
+        failures.append("decision_change_count")
+    if _optional_int(payload.get("automation_event_count")) != automation_event_count:
+        failures.append("automation_event_count")
+    latest = history_rows[-1] if history_rows else {}
+    latest_payload = _dict_value(payload.get("latest_poll"))
+    for key in (
+        "decision_fingerprint",
+        "event",
+        "state",
+        "allowed_next_action",
+        "primary_action",
+        "automation_trigger",
+        "automation_event",
+    ):
+        if latest_payload.get(key) != latest.get(key):
+            failures.append(f"latest_poll.{key}")
+            break
+    latest_automation = _dict_value(payload.get("latest_automation"))
+    if latest_automation.get("trigger") != latest.get("automation_trigger"):
+        failures.append("latest_automation.trigger")
+    if failures:
+        return _check(
+            "poll_history_consistency",
+            "fail",
+            ", ".join(failures),
+            "Regenerate connector poll summary from the JSONL history.",
+        )
+    return _check(
+        "poll_history_consistency",
+        "pass",
+        f"{len(history_rows)} rows, {decision_change_count} decision changes",
+        "Poll summary matches connector_poll_history.jsonl.",
+    )
+
+
+def _check_poll_privacy(
+    snapshot: Any,
+    summary: Any,
+    history_rows: list[dict[str, Any]],
+) -> LiveConnectCheck:
+    findings: list[str] = []
+    for label, payload in (
+        ("connector_poll_snapshot.json", snapshot),
+        ("connector_poll_summary.json", summary),
+        ("connector_poll_history.jsonl", history_rows),
+    ):
+        findings.extend(_raw_text_and_secret_findings(payload, path=label))
+    if findings:
+        return _check(
+            "poll_raw_text_and_secret_absent",
+            "fail",
+            "; ".join(findings[:5]),
+            "Remove raw text, local paths, or secrets and regenerate poll artifacts.",
+        )
+    return _check(
+        "poll_raw_text_and_secret_absent",
+        "pass",
+        "checked poll snapshot, summary, and history rows",
+        "No raw text fields, local paths, or common secret patterns were found.",
     )
 
 
@@ -845,6 +1223,23 @@ def _write_live_connect_validation_report(
     )
 
 
+def _write_connector_poll_validation_report(
+    report: LiveConnectorPollValidationReport,
+) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(
+            live_connector_poll_validation_report_to_dict(report),
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_live_connector_poll_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
 def _load_json(path: Path) -> tuple[Any, str | None]:
     if not path.exists():
         return None, f"missing {path.name}"
@@ -894,6 +1289,14 @@ def _rollup_status(checks: tuple[LiveConnectCheck, ...]) -> Status:
     if any(check.status == "warn" for check in checks):
         return "warn"
     return "pass"
+
+
+def _count_values(values: Any) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for value in values:
+        if isinstance(value, str) and value:
+            counts[value] = counts.get(value, 0) + 1
+    return counts
 
 
 def _dict_value(value: Any) -> dict[str, Any]:

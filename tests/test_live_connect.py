@@ -16,6 +16,7 @@ from locality.live_connect_archive import (
     LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA,
 )
 from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
+from locality.live_connect_check import LIVE_CONNECTOR_POLL_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_CONTRACT_SCHEMA,
@@ -1286,6 +1287,56 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert "Locality Connector Poll History" in (
             poll_dir / "connector_poll_summary.md"
         ).read_text(encoding="utf-8")
+        poll_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-poll-check",
+                "--poll-dir",
+                str(poll_dir),
+                "--strict",
+            ],
+        )
+        assert poll_checked.exit_code == 0, poll_checked.output
+        poll_check = json.loads(
+            (poll_dir / "connector_poll_check.json").read_text(encoding="utf-8")
+        )
+        assert poll_check["schema"] == LIVE_CONNECTOR_POLL_CHECK_SCHEMA
+        assert poll_check["status"] == "pass"
+        assert {
+            check["name"] for check in poll_check["checks"] if check["status"] == "pass"
+        } >= {
+            "poll_artifacts_present",
+            "poll_decision_fingerprints",
+            "poll_history_consistency",
+            "poll_raw_text_and_secret_absent",
+        }
+        poll_summary["decision_change_count"] = 9
+        (poll_dir / "connector_poll_summary.json").write_text(
+            json.dumps(poll_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        tampered_poll_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-poll-check",
+                "--poll-dir",
+                str(poll_dir),
+                "--out",
+                str(tmp_path / "tampered-poll-check"),
+            ],
+        )
+        assert tampered_poll_checked.exit_code == 2, tampered_poll_checked.output
+        tampered_poll_check = json.loads(
+            (tmp_path / "tampered-poll-check" / "connector_poll_check.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        failed_poll_checks = {
+            check["name"]
+            for check in tampered_poll_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "poll_history_consistency" in failed_poll_checks
     finally:
         server.shutdown()
         server.server_close()

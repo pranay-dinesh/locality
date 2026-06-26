@@ -105,6 +105,8 @@ from locality.live_connect_archive import (
 )
 from locality.live_connect_check import (
     LiveConnectValidationReport,
+    LiveConnectorPollValidationReport,
+    validate_live_connector_poll,
     validate_live_connect_run,
 )
 from locality.policy_autotune import (
@@ -1921,6 +1923,56 @@ def connect_poll_cmd(
     console.print(table)
     console.print(f"Snapshot: {output_dir / 'connector_poll_snapshot.md'}")
     console.print(f"History: {output_dir / 'connector_poll_summary.md'}")
+
+
+@app.command("connect-poll-check")
+def connect_poll_check_cmd(
+    poll_dir: Path = typer.Option(
+        ...,
+        "--poll-dir",
+        help="Directory produced by `locality connect-poll`.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for connector_poll_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate connector-poll artifacts before trusting sidecar automation hints."""
+
+    try:
+        validation = validate_live_connector_poll(poll_dir=poll_dir, out_dir=out)
+    except Exception as exc:
+        console.print(f"[red]Connector poll check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_live_connector_poll_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_live_connector_poll_validation(
+    validation: LiveConnectorPollValidationReport,
+) -> None:
+    table = Table(title="Locality Connector Poll Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
 
 
 @app.command("connect-check")

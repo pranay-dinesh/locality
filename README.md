@@ -689,6 +689,12 @@ changes. The snapshot also includes an `automation_hint` so sidecars can dedupe
 operator notifications, validation jobs, and sandbox rollback actions by the
 fingerprint.
 
+Before trusting sidecar automation hints:
+
+```powershell
+.venv\Scripts\locality.exe connect-poll-check --poll-dir reports\locality_connector_poll --strict
+```
+
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.
 
@@ -888,6 +894,7 @@ packs, and live validation packets.
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
 | `locality connect-poll` | Poll a running connector and write a provider-sandbox control snapshot. |
+| `locality connect-poll-check` | Validate connector-poll history, fingerprints, and automation hints before trusting them. |
 | `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
 | `locality connect-validate` | Join a checked Locality Connect prediction to live comparison evidence. |
 | `locality connect-archive` | Zip a checked Locality Connect validation packet for review. |

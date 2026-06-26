@@ -312,6 +312,16 @@ an `automation_hint`/`automation_trigger` for deduped sidecar actions such as
 notifying an operator, launching controlled validation, preparing review, or
 reverting an externally applied sandbox candidate.
 
+Validate a poll directory before trusting those sidecar automation hints:
+
+```powershell
+.venv\Scripts\locality.exe connect-poll-check --poll-dir reports\locality_connector_poll --strict
+```
+
+The check verifies required poll artifacts, schemas, dry-run control boundaries,
+decision fingerprints, history rollups, automation-event dedupe state, and
+raw-text/secret absence.
+
 The status response also links the history artifacts:
 
 ```json

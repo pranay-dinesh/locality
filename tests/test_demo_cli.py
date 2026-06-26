@@ -25,6 +25,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "agent-gateway",
         "connect",
         "connect-poll",
+        "connect-poll-check",
         "connect-check",
         "connect-validate",
         "connect-archive",
