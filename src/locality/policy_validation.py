@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, cast
 
 from locality.policy_replay import ReplayPolicy, _shareable_path_label
+from locality.trace_check import RAW_TEXT_KEYS, SECRET_PATTERNS
 
 ValidationVerdict = Literal["confirmed", "partially_confirmed", "failed", "inconclusive"]
 
@@ -46,6 +48,10 @@ def run_policy_validation_ledger(
 ) -> PolicyValidationLedger:
     prediction = _load_json(prediction_path)
     validation = _load_json(validation_path)
+    _raise_for_unsafe_validation_inputs(
+        prediction=prediction,
+        validation=validation,
+    )
     predicted_policy, predicted_lease_ms = _predicted_policy_from_report(
         prediction,
         scenario_name=prediction_scenario,
@@ -199,6 +205,22 @@ def _load_json(path: Path) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError(f"{path} must contain a JSON object")
     return payload
+
+
+def _raise_for_unsafe_validation_inputs(
+    *,
+    prediction: dict[str, Any],
+    validation: dict[str, Any],
+) -> None:
+    findings = [
+        *_raw_text_and_secret_findings(prediction, path="prediction"),
+        *_raw_text_and_secret_findings(validation, path="validation"),
+    ]
+    if findings:
+        raise ValueError(
+            "validation ledger input contains raw text or secret-like fields: "
+            + "; ".join(findings[:5])
+        )
 
 
 def _predicted_policy_from_report(
@@ -458,6 +480,29 @@ def _observation_to_dict(observation: PolicyValidationObservation) -> dict[str, 
 
 def _observation_label(observation: PolicyValidationObservation) -> str:
     return _policy_label(observation.policy, observation.lease_ms)
+
+
+def _raw_text_and_secret_findings(value: Any, *, path: str) -> list[str]:
+    findings: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            key_path = f"{path}.{key}"
+            if key in RAW_TEXT_KEYS and not _allowed_structural_text_key(key, item):
+                findings.append(f"{key_path}: raw-text field")
+            findings.extend(_raw_text_and_secret_findings(item, path=key_path))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            findings.extend(_raw_text_and_secret_findings(item, path=f"{path}[{index}]"))
+    elif isinstance(value, str):
+        for pattern in SECRET_PATTERNS:
+            if re.search(pattern, value):
+                findings.append(f"{path}: secret-like string")
+                break
+    return findings
+
+
+def _allowed_structural_text_key(key: str, value: Any) -> bool:
+    return key == "outputs" and isinstance(value, dict)
 
 
 def _policy_label(policy: ReplayPolicy, lease_ms: int | None) -> str:

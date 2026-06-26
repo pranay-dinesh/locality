@@ -75,7 +75,9 @@ The ledger only records policy labels, routing counters, latency summaries,
 prefix-hit ratios, and token-rate summaries. It does not write prompts,
 completions, tool outputs, code, logs, secrets, or customer text. Absolute local
 prediction and validation evidence paths are redacted in the JSON and Markdown
-outputs so ledgers can be shared with the evidence packet.
+outputs so ledgers can be shared with the evidence packet. Ledger creation also
+scans prediction and validation JSON for raw-text field names and common
+secret-like strings before writing report artifacts.
 
 ## Why This Matters
 

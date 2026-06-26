@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from locality.autolocality_suite import run_autolocality_suite
@@ -161,6 +162,37 @@ def test_policy_validation_ledger_accepts_autolocality_best_policy(
         ).read_text(encoding="utf-8")
     )
     assert summary["prediction"]["label"] == "agent-locality-lease@250ms"
+
+
+def test_policy_validation_ledger_rejects_raw_text_validation_evidence(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    validation_fixture = (
+        repo_root
+        / "data"
+        / "agent_trace_examples"
+        / "policy_validation_ledger"
+        / "agent_locality_lease_comparison_summary.json"
+    )
+    prediction = run_policy_autotune(
+        trace_path=trace_dir,
+        out_dir=tmp_path / "unsafe-prediction",
+        lease_ms_candidates=(250, 500),
+        min_prefix_tokens_candidates=(1200, 1600, 2000),
+    )
+    unsafe_validation = json.loads(validation_fixture.read_text(encoding="utf-8"))
+    unsafe_validation["messages"] = [{"role": "user", "content": "raw private text"}]
+    unsafe_path = tmp_path / "unsafe_validation.json"
+    unsafe_path.write_text(json.dumps(unsafe_validation, indent=2), encoding="utf-8")
+
+    with pytest.raises(ValueError, match="raw text"):
+        run_policy_validation_ledger(
+            prediction_path=prediction.out_dir / "best_policy.json",
+            validation_path=unsafe_path,
+            out_dir=tmp_path / "unsafe-ledger",
+        )
 
 
 def test_policy_validation_ledger_accepts_autolocality_suite_scenario(
