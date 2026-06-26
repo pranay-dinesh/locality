@@ -163,6 +163,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     )
     assert connect_check["schema"] == LIVE_CONNECT_CHECK_SCHEMA
     assert connect_check["status"] == "pass"
+    assert connect_check["run_dir"] == "<redacted-live-connect-run>"
+    assert connect_check["outputs"]["json"] == "<redacted-json-output>"
     passed_names = {
         check["name"] for check in connect_check["checks"] if check["status"] == "pass"
     }

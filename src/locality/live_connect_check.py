@@ -109,7 +109,10 @@ def live_connect_validation_report_to_dict(
         "schema": LIVE_CONNECT_CHECK_SCHEMA,
         "generated_at_utc": report.generated_at_utc,
         "status": report.status,
-        "run_dir": str(report.run_dir),
+        "run_dir": _shareable_path_label(
+            report.run_dir,
+            placeholder="<redacted-live-connect-run>",
+        ),
         "checks": [
             {
                 "name": check.name,
@@ -119,7 +122,10 @@ def live_connect_validation_report_to_dict(
             }
             for check in report.checks
         ],
-        "outputs": {key: str(path) for key, path in report.outputs.items()},
+        "outputs": {
+            key: _shareable_path_label(path, placeholder=f"<redacted-{key}-output>")
+            for key, path in report.outputs.items()
+        },
     }
 
 
@@ -130,7 +136,12 @@ def render_live_connect_validation_markdown(
         "# Locality Connect Check",
         "",
         f"Status: `{report.status}`",
-        f"Run directory: `{report.run_dir}`",
+        "Run directory: `"
+        + _shareable_path_label(
+            report.run_dir,
+            placeholder="<redacted-live-connect-run>",
+        )
+        + "`",
         "",
         "| Check | Status | Evidence | Remediation |",
         "|---|---:|---|---|",
@@ -488,3 +499,9 @@ def _optional_int(value: Any) -> int | None:
 
 def _escape_table(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ")
+
+
+def _shareable_path_label(path: Path, *, placeholder: str) -> str:
+    if path.is_absolute() or ".." in path.parts:
+        return placeholder
+    return path.as_posix()
