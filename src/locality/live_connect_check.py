@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
+    LIVE_EXPERIMENT_PLAN_SCHEMA,
     LIVE_VALIDATION_HANDOFF_SCHEMA,
     LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
@@ -27,6 +28,8 @@ _REQUIRED_ARTIFACTS = (
     "live_window_report.json",
     "live_window_report.md",
     "current_recommendation.json",
+    "experiment_plan.json",
+    "experiment_plan.md",
     "validation_handoff.json",
     "validation_handoff.md",
     "window_history.jsonl",
@@ -70,6 +73,7 @@ def validate_live_connect_run(
     recommendation, recommendation_error = _load_json(
         run_dir / "current_recommendation.json"
     )
+    experiment_plan, experiment_plan_error = _load_json(run_dir / "experiment_plan.json")
     handoff, handoff_error = _load_json(run_dir / "validation_handoff.json")
     history, history_error = _load_json(run_dir / "window_history_summary.json")
     history_rows, history_rows_error = _read_jsonl(run_dir / "window_history.jsonl")
@@ -81,26 +85,30 @@ def validate_live_connect_run(
             live_report_error,
             recommendation,
             recommendation_error,
+            experiment_plan,
+            experiment_plan_error,
             handoff,
             handoff_error,
             history,
             history_error,
         ),
-        _check_dry_run_boundary(live_report, recommendation, handoff),
+        _check_dry_run_boundary(live_report, recommendation, experiment_plan, handoff),
         _check_connector_control_boundary(recommendation),
         _check_optimization_hypothesis(recommendation),
-        _check_privacy_boundary(live_report, handoff),
+        _check_experiment_plan(recommendation, experiment_plan, handoff),
+        _check_privacy_boundary(live_report, experiment_plan, handoff),
         _check_raw_text_and_secret_absence(
             {
                 "live_window_report.json": live_report,
                 "current_recommendation.json": recommendation,
+                "experiment_plan.json": experiment_plan,
                 "validation_handoff.json": handoff,
                 "window_history_summary.json": history,
             }
         ),
         _check_recommendation_consistency(live_report, recommendation),
         _check_readiness_consistency(live_report, recommendation, handoff),
-        _check_provider_context_consistency(live_report, handoff),
+        _check_provider_context_consistency(live_report, experiment_plan, handoff),
         _check_history_consistency(history, history_rows, history_rows_error),
         _check_handoff_commands(handoff),
         _check_claim_stability(handoff),
@@ -198,6 +206,8 @@ def _check_artifact_schemas(
     live_report_error: str | None,
     recommendation: Any,
     recommendation_error: str | None,
+    experiment_plan: Any,
+    experiment_plan_error: str | None,
     handoff: Any,
     handoff_error: str | None,
     history: Any,
@@ -211,6 +221,12 @@ def _check_artifact_schemas(
             recommendation,
             recommendation_error,
             CURRENT_RECOMMENDATION_SCHEMA,
+        ),
+        (
+            "experiment_plan",
+            experiment_plan,
+            experiment_plan_error,
+            LIVE_EXPERIMENT_PLAN_SCHEMA,
         ),
         (
             "validation_handoff",
@@ -240,7 +256,7 @@ def _check_artifact_schemas(
     return _check(
         "artifact_schemas",
         "pass",
-        "live report, recommendation, handoff, and history schemas match",
+        "live report, recommendation, experiment plan, handoff, and history schemas match",
         "Artifact schemas are valid.",
     )
 
@@ -248,12 +264,14 @@ def _check_artifact_schemas(
 def _check_dry_run_boundary(
     live_report: Any,
     recommendation: Any,
+    experiment_plan: Any,
     handoff: Any,
 ) -> LiveConnectCheck:
     failures = []
     for label, payload in (
         ("live_window_report", live_report),
         ("current_recommendation", recommendation),
+        ("experiment_plan", experiment_plan),
         ("validation_handoff", handoff),
     ):
         if _dict_value(payload).get("dry_run_only") is not True:
@@ -356,10 +374,78 @@ def _check_optimization_hypothesis(recommendation: Any) -> LiveConnectCheck:
     )
 
 
-def _check_privacy_boundary(live_report: Any, handoff: Any) -> LiveConnectCheck:
+def _check_experiment_plan(
+    recommendation: Any,
+    experiment_plan: Any,
+    handoff: Any,
+) -> LiveConnectCheck:
+    recommendation_payload = _dict_value(recommendation)
+    recommendation_status = recommendation_payload.get("status")
+    plan = _dict_value(experiment_plan)
+    recommendation_plan = _dict_value(recommendation_payload.get("experiment_plan"))
+    handoff_plan = _dict_value(_dict_value(handoff).get("experiment_plan"))
+    failures = []
+    if not plan:
+        failures.append("experiment_plan=missing")
+    if recommendation_plan != plan:
+        failures.append("current_recommendation.experiment_plan_mismatch")
+    if handoff_plan != plan:
+        failures.append("validation_handoff.experiment_plan_mismatch")
+    if plan.get("dry_run_only") is not True:
+        failures.append(f"dry_run_only={plan.get('dry_run_only')!r}")
+    if plan.get("plan_type") != "controlled_live_policy_comparison":
+        failures.append(f"plan_type={plan.get('plan_type')!r}")
+    if recommendation_status == "ready":
+        baseline_labels = {
+            item.get("label")
+            for item in _list_value(plan.get("trial_arms"))
+            if isinstance(item, dict) and item.get("role") == "baseline"
+        }
+        success_metrics = [
+            item for item in _list_value(plan.get("success_metrics")) if isinstance(item, dict)
+        ]
+        guardrails = [
+            item for item in _list_value(plan.get("guardrails")) if isinstance(item, dict)
+        ]
+        if plan.get("status") != "ready":
+            failures.append(f"status={plan.get('status')!r}")
+        if not _dict_value(plan.get("candidate")):
+            failures.append("candidate=missing")
+        if not {"round-robin", "session-affinity"}.issubset(baseline_labels):
+            failures.append("baseline_arms=missing")
+        if not any(item.get("primary") is True for item in success_metrics):
+            failures.append("primary_success_metrics=missing")
+        if not guardrails:
+            failures.append("guardrails=missing")
+        promotion_gate = _dict_value(plan.get("promotion_gate"))
+        if promotion_gate.get("human_review_required") is not True:
+            failures.append("human_review_required=missing")
+    elif plan.get("status") not in {"collecting", "blocked"}:
+        failures.append(f"status={plan.get('status')!r}")
+    if failures:
+        return _check(
+            "experiment_plan_boundary",
+            "fail",
+            ", ".join(failures),
+            "Regenerate experiment_plan.json with the current connector refresh.",
+        )
+    return _check(
+        "experiment_plan_boundary",
+        "pass",
+        f"status={plan.get('status')}, arms={len(_list_value(plan.get('trial_arms')))}",
+        "Experiment plan is dry-run, controlled, and consistent across artifacts.",
+    )
+
+
+def _check_privacy_boundary(
+    live_report: Any,
+    experiment_plan: Any,
+    handoff: Any,
+) -> LiveConnectCheck:
     failures = []
     for label, payload in (
         ("live_window_report", live_report),
+        ("experiment_plan", experiment_plan),
         ("validation_handoff", handoff),
     ):
         privacy = _dict_value(_dict_value(payload).get("privacy"))
@@ -402,7 +488,7 @@ def _check_raw_text_and_secret_absence(
     return _check(
         "raw_text_and_secret_absent",
         "pass",
-        "checked live report, recommendation, handoff, and history summary",
+        "checked live report, recommendation, experiment plan, handoff, and history summary",
         "No raw text fields, local paths, or common secret patterns were found.",
     )
 
@@ -463,17 +549,19 @@ def _check_readiness_consistency(
 
 def _check_provider_context_consistency(
     live_report: Any,
+    experiment_plan: Any,
     handoff: Any,
 ) -> LiveConnectCheck:
     report_context = _dict_value(_dict_value(live_report).get("provider_context"))
+    plan_context = _dict_value(_dict_value(experiment_plan).get("provider_context"))
     handoff_context = _dict_value(_dict_value(handoff).get("provider_context"))
-    if report_context != handoff_context:
+    if report_context != plan_context or report_context != handoff_context:
         return _check(
             "provider_context_consistency",
             "fail",
             (
-                "live_report.provider_context does not match "
-                "validation_handoff.provider_context"
+                "live_report.provider_context does not match experiment_plan "
+                "and validation_handoff provider_context"
             ),
             "Regenerate live connector artifacts from one refresh.",
         )

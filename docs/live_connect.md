@@ -41,6 +41,8 @@ runs/locality_connect_<timestamp>/
   live_window_report.json
   live_window_report.md
   current_recommendation.json
+  experiment_plan.json
+  experiment_plan.md
   validation_handoff.json
   validation_handoff.md
   window_history.jsonl
@@ -57,6 +59,7 @@ runs/locality_connect_<timestamp>/
     <timestamp>/
       live_window_report.json
       current_recommendation.json
+      experiment_plan.json
       validation_handoff.json
 ```
 
@@ -66,6 +69,14 @@ also includes `optimization_hypothesis`: the compact phase/prefix/decode waste
 signals, policy opportunities, and predicted deltas against the best baseline.
 `connector_control` is explicit about the boundary: runtime mutation is not
 allowed from this artifact; the strongest next action is controlled validation.
+
+`experiment_plan.json` and `experiment_plan.md` are the connector-facing action
+plan. They name the candidate policy, the required round-robin and
+session-affinity baselines, success metrics such as prefix-hit, warm TTFT, p95
+TTFT, token rate, switches, and worker imbalance, plus guardrails for dry-run
+control, privacy, provider-context consistency, and history stability. A plan is
+`ready` only when the live window can support a controlled validation run; thin
+or unsupported windows carry blockers instead.
 
 `live_window_report.json` also includes a `validation_readiness` block. It
 separates smoke-test windows from windows that have enough sanitized,
@@ -84,8 +95,9 @@ thin, the handoff lists blockers instead of pretending a policy claim is ready.
 It also includes `history_stability`, which requires repeated validation-ready
 windows before labeling the evidence stable enough for stronger claims. The
 handoff repeats `optimization_hypothesis` and `connector_control` from the
-current recommendation so external connector shells can render the rationale and
-the non-mutating boundary from one artifact.
+current recommendation, plus the exact `experiment_plan`, so external connector
+shells can render the rationale, trial arms, success metrics, and non-mutating
+boundary from one artifact.
 
 `window_history.jsonl` and `window_history.tsv` record one compact row per
 analysis refresh. Use them to see whether the recommendation is stable across
@@ -113,6 +125,8 @@ names, local paths, and common secret patterns instead of trusting privacy flags
 alone. It also verifies that `current_recommendation.json` keeps
 `connector_control.runtime_mutation_allowed=false` and carries the compact
 optimization hypothesis expected for its recommendation status. The validator
+checks that `experiment_plan.json` is dry-run, controlled-validation scoped, and
+matches the copies embedded in the recommendation and handoff. The validator
 also checks that `provider_context` labels match between the live-window report
 and validation handoff, so a packet cannot silently mix provider/GPU context.
 
@@ -162,7 +176,9 @@ winner with another phase/waste rationale. The packet check also verifies that
 `connect/current_recommendation.json` still matches the copy embedded in
 `live_window_report.json` and has not been edited into a mutating control
 artifact. It also checks that the archive manifest and validation handoff keep
-the same `provider_context` as the live-window report.
+the same `provider_context` as the live-window report, and that
+`connect/experiment_plan.json` still matches the copies embedded in the
+recommendation and handoff.
 
 ## Runtime Inspection
 
@@ -173,6 +189,7 @@ the same local server:
 GET /health
 GET /locality/status
 GET /locality/recommendation
+GET /locality/experiment-plan
 GET /locality/live-window
 GET /locality/history-summary
 GET /locality/validation-handoff
@@ -190,6 +207,11 @@ GET /locality/validation-handoff
   "live_window_status": "ready",
   "validation_readiness_status": "pass",
   "claim_readiness": "validation-ready",
+  "experiment_plan_status": "ready",
+  "experiment_plan": {
+    "plan_type": "controlled_live_policy_comparison",
+    "trial_arm_count": 3
+  },
   "connector_control": {
     "runtime_mutation_allowed": false,
     "allowed_next_action": "collect_controlled_validation"
@@ -198,6 +220,7 @@ GET /locality/validation-handoff
 ```
 
 `/locality/recommendation` serves `current_recommendation.json`.
+`/locality/experiment-plan` serves `experiment_plan.json`.
 `/locality/live-window` serves `live_window_report.json`.
 `/locality/history-summary` serves `window_history_summary.json`.
 `/locality/validation-handoff` serves `validation_handoff.json`.
@@ -252,9 +275,10 @@ across local and cloud sandboxes:
 ```
 
 These labels are copied into `provider_context` on the status, live-window,
-validation handoff, validation summary, and archive manifest artifacts. They
-are for evidence grouping only; they are not provider API evidence, tenancy
-metadata, billing data, or permission to mutate a provider deployment.
+experiment plan, validation handoff, validation summary, and archive manifest
+artifacts. They are for evidence grouping only; they are not provider API
+evidence, tenancy metadata, billing data, or permission to mutate a provider
+deployment.
 
 ## What It Cannot Know Alone
 

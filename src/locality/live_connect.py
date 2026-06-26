@@ -37,6 +37,7 @@ LIVE_CONNECTOR_STATUS_SCHEMA = "locality-live-connector-status-v1"
 LIVE_WINDOW_HISTORY_ROW_SCHEMA = "locality-live-window-history-row-v1"
 LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA = "locality-live-window-history-summary-v1"
 LIVE_VALIDATION_HANDOFF_SCHEMA = "locality-live-validation-handoff-v1"
+LIVE_EXPERIMENT_PLAN_SCHEMA = "locality-live-experiment-plan-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
 DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC = 300.0
 DEFAULT_CONNECT_MIN_REQUESTS = 4
@@ -78,11 +79,14 @@ class LiveWindowArtifacts:
     report_json: Path
     report_markdown: Path
     recommendation_json: Path
+    experiment_plan_json: Path
+    experiment_plan_markdown: Path
     validation_handoff_json: Path
     validation_handoff_markdown: Path
     snapshot_dir: Path
     report: dict[str, Any]
     recommendation: dict[str, Any]
+    experiment_plan: dict[str, Any]
     validation_handoff: dict[str, Any]
 
 
@@ -185,6 +189,9 @@ def build_live_connector_handler(
             if path == "/locality/recommendation":
                 self._send_json_file(out_dir / "current_recommendation.json")
                 return
+            if path == "/locality/experiment-plan":
+                self._send_json_file(out_dir / "experiment_plan.json")
+                return
             if path == "/locality/live-window":
                 self._send_json_file(out_dir / "live_window_report.json")
                 return
@@ -214,6 +221,7 @@ def build_live_connector_handler(
 
 def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     recommendation = _read_json_file(out_dir / "current_recommendation.json")
+    experiment_plan = _read_json_file(out_dir / "experiment_plan.json")
     report = _read_json_file(out_dir / "live_window_report.json")
     validation_handoff = _read_json_file(out_dir / "validation_handoff.json")
     recommendation_status = (
@@ -279,6 +287,13 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
         "optimization_hypothesis": _status_optimization_hypothesis(
             optimization_hypothesis
         ),
+        "experiment_plan_status": (
+            str(experiment_plan.get("status"))
+            if isinstance(experiment_plan, dict)
+            and experiment_plan.get("status") is not None
+            else "missing"
+        ),
+        "experiment_plan": _status_experiment_plan(experiment_plan),
         "connector_control": (
             connector_control if isinstance(connector_control, dict) else {}
         ),
@@ -286,6 +301,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "health": "/health",
             "status": "/locality/status",
             "recommendation": "/locality/recommendation",
+            "experiment_plan": "/locality/experiment-plan",
             "live_window": "/locality/live-window",
             "history_summary": "/locality/history-summary",
             "validation_handoff": "/locality/validation-handoff",
@@ -294,6 +310,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "live_window_report_json": "live_window_report.json",
             "live_window_report_markdown": "live_window_report.md",
             "current_recommendation_json": "current_recommendation.json",
+            "experiment_plan_json": "experiment_plan.json",
+            "experiment_plan_markdown": "experiment_plan.md",
             "validation_handoff_json": "validation_handoff.json",
             "validation_handoff_markdown": "validation_handoff.md",
             "window_history_jsonl": "window_history.jsonl",
@@ -409,6 +427,12 @@ def write_live_window_artifacts(
         validation_readiness
     )
     recommendation["connector_control"] = _recommendation_connector_control(recommendation)
+    experiment_plan = _build_live_experiment_plan(
+        generated_at=generated_at,
+        recommendation=recommendation,
+        provider_context=provider_context,
+    )
+    recommendation["experiment_plan"] = experiment_plan
     report = _build_live_window_report(
         generated_at=generated_at,
         trace_dir=trace_dir,
@@ -434,16 +458,24 @@ def write_live_window_artifacts(
     report_json = out_dir / "live_window_report.json"
     report_markdown = out_dir / "live_window_report.md"
     recommendation_json = out_dir / "current_recommendation.json"
+    experiment_plan_json = out_dir / "experiment_plan.json"
+    experiment_plan_markdown = out_dir / "experiment_plan.md"
     validation_handoff_json = out_dir / "validation_handoff.json"
     validation_handoff_markdown = out_dir / "validation_handoff.md"
     _write_json_atomic(report_json, report)
     _write_text_atomic(report_markdown, render_live_window_markdown(report))
     _write_json_atomic(recommendation_json, recommendation)
+    _write_json_atomic(experiment_plan_json, experiment_plan)
+    _write_text_atomic(
+        experiment_plan_markdown,
+        render_live_experiment_plan_markdown(experiment_plan),
+    )
 
     snapshot_dir = _unique_snapshot_dir(out_dir / "windows", generated_at)
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     _write_json_atomic(snapshot_dir / "live_window_report.json", report)
     _write_json_atomic(snapshot_dir / "current_recommendation.json", recommendation)
+    _write_json_atomic(snapshot_dir / "experiment_plan.json", experiment_plan)
     history_summary = _record_window_history(
         out_dir=out_dir,
         report=report,
@@ -467,11 +499,14 @@ def write_live_window_artifacts(
         report_json=report_json,
         report_markdown=report_markdown,
         recommendation_json=recommendation_json,
+        experiment_plan_json=experiment_plan_json,
+        experiment_plan_markdown=experiment_plan_markdown,
         validation_handoff_json=validation_handoff_json,
         validation_handoff_markdown=validation_handoff_markdown,
         snapshot_dir=snapshot_dir,
         report=report,
         recommendation=recommendation,
+        experiment_plan=experiment_plan,
         validation_handoff=validation_handoff,
     )
 
@@ -699,6 +734,7 @@ def _build_live_validation_handoff(
         "optimization_hypothesis": _dict_value(
             recommendation.get("optimization_hypothesis")
         ),
+        "experiment_plan": _dict_value(recommendation.get("experiment_plan")),
         "connector_control": _dict_value(recommendation.get("connector_control")),
         "live_probe": {
             "supported_probe_policies": list(_LIVE_VALIDATION_PROBE_POLICIES),
@@ -753,6 +789,7 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
     commands = _dict_value(handoff.get("commands"))
     hypothesis = _dict_value(handoff.get("optimization_hypothesis"))
     primary_signals = _dict_value(hypothesis.get("primary_signals"))
+    experiment_plan = _dict_value(handoff.get("experiment_plan"))
     connector_control = _dict_value(handoff.get("connector_control"))
     provider_context = _dict_value(handoff.get("provider_context"))
     collect_commands = [
@@ -776,6 +813,7 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
         f"Provider: `{_format_optional_text(provider_context.get('provider_label'))}`",
         f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
         f"Deployment: `{_format_optional_text(provider_context.get('deployment_label'))}`",
+        f"Experiment plan: `{_format_optional_text(experiment_plan.get('status'))}`",
         f"Allowed next action: `{_format_optional_text(connector_control.get('allowed_next_action'))}`",
         f"Runtime mutation allowed: `{_format_optional_text(connector_control.get('runtime_mutation_allowed'))}`",
         "",
@@ -802,6 +840,35 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
             "| Compaction opportunity tokens | "
             f"{_format_optional_text(primary_signals.get('compaction_opportunity_tokens'))} |"
         ),
+        "",
+        "## Experiment Plan",
+        "",
+        f"Plan ID: `{_format_optional_text(experiment_plan.get('plan_id'))}`",
+        f"Plan type: `{_format_optional_text(experiment_plan.get('plan_type'))}`",
+        "",
+        "| Arm | Role | Policy |",
+        "|---|---|---|",
+        *[
+            "| {label} | {role} | {policy} |".format(
+                label=_format_optional_text(item.get("label")),
+                role=_format_optional_text(item.get("role")),
+                policy=_format_optional_text(item.get("replay_policy")),
+            )
+            for item in _list_value(experiment_plan.get("trial_arms"))
+            if isinstance(item, dict)
+        ],
+        "",
+        "| Success Metric | Direction | Primary |",
+        "|---|---|---:|",
+        *[
+            "| {name} | {direction} | {primary} |".format(
+                name=_format_optional_text(item.get("name")),
+                direction=_format_optional_text(item.get("direction")),
+                primary=_format_optional_text(item.get("primary")),
+            )
+            for item in _list_value(experiment_plan.get("success_metrics"))
+            if isinstance(item, dict)
+        ],
         "",
         "## Evidence To Collect",
         "",
@@ -1655,6 +1722,12 @@ def _string_value(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _slug_text(value: str) -> str:
+    cleaned = "".join(char.lower() if char.isalnum() else "-" for char in value)
+    parts = [part for part in cleaned.split("-") if part]
+    return "-".join(parts) or "pending"
+
+
 def _trend_markdown_row(label: str, trend: dict[str, Any]) -> str:
     return (
         f"| {label} | "
@@ -1732,6 +1805,8 @@ def _build_live_window_report(
         "live_window_report_json": "live_window_report.json",
         "live_window_report_markdown": "live_window_report.md",
         "current_recommendation_json": "current_recommendation.json",
+        "experiment_plan_json": "experiment_plan.json",
+        "experiment_plan_markdown": "experiment_plan.md",
         "validation_handoff_json": "validation_handoff.json",
         "validation_handoff_markdown": "validation_handoff.md",
         "window_history_jsonl": "window_history.jsonl",
@@ -1885,6 +1960,357 @@ def _build_current_recommendation(
     }
 
 
+def _build_live_experiment_plan(
+    *,
+    generated_at: datetime,
+    recommendation: dict[str, Any],
+    provider_context: dict[str, str] | None,
+) -> dict[str, Any]:
+    readiness = _dict_value(recommendation.get("validation_readiness"))
+    control = _dict_value(recommendation.get("connector_control"))
+    policy = _dict_value(recommendation.get("policy"))
+    hypothesis = _dict_value(recommendation.get("optimization_hypothesis"))
+    candidate_replay_policy = _candidate_replay_policy(policy)
+    candidate_supported = _is_supported_validation_probe_policy(candidate_replay_policy)
+    blockers = _experiment_plan_blockers(
+        recommendation=recommendation,
+        readiness=readiness,
+        control=control,
+        candidate_replay_policy=candidate_replay_policy,
+        candidate_supported=candidate_supported,
+    )
+    candidate = _experiment_candidate(policy)
+    trial_arms = _experiment_trial_arms(candidate)
+    policy_label = str(
+        _dict_value(candidate).get("label")
+        or policy.get("label")
+        or policy.get("policy_name")
+        or "pending"
+    )
+    return {
+        "schema": LIVE_EXPERIMENT_PLAN_SCHEMA,
+        "generated_at_utc": generated_at.isoformat(),
+        "status": _experiment_plan_status(
+            recommendation=recommendation,
+            readiness=readiness,
+            blockers=blockers,
+        ),
+        "plan_id": f"locality-live-policy-comparison:{_slug_text(policy_label)}",
+        "plan_type": "controlled_live_policy_comparison",
+        "mode": "live-advisory",
+        "dry_run_only": True,
+        "provider_context": _normalized_provider_context(provider_context),
+        "candidate": candidate,
+        "trial_arms": trial_arms,
+        "success_metrics": _experiment_success_metrics(),
+        "promotion_gate": {
+            "connect_check_status": "pass",
+            "trace_check_status": "pass",
+            "policy_validation_verdict": "confirmed",
+            "requires_history_stability": True,
+            "minimum_stable_windows": _VALIDATION_STABLE_WINDOW_TARGET,
+            "must_compare_against": ["round-robin", "session-affinity"],
+            "human_review_required": True,
+        },
+        "guardrails": _experiment_guardrails(control),
+        "optimization_focus": _shareable_policy_opportunities(
+            hypothesis.get("policy_opportunities")
+        ),
+        "predicted_deltas_vs_best_baseline": _dict_value(
+            hypothesis.get("predicted_deltas_vs_best_baseline")
+        ),
+        "evidence_to_collect": [
+            "live_connect_check.json",
+            "trace_check/agent_trace_check.json",
+            "autolocality/best_policy.json",
+            "reports/agent_locality_compare/agent_locality_lease_comparison_summary.json",
+            "reports/locality_live_validation_ledger/policy_validation_ledger.json",
+            "reports/locality_live_validation_packet.zip",
+        ],
+        "blockers": blockers,
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": (
+                "policy labels, plan status, metric names, guardrails, and artifact "
+                "paths only"
+            ),
+        },
+        "evidence_boundary": (
+            "This plan is a dry-run controlled-validation recipe generated from "
+            "sanitized live-window evidence. It is not a runtime mutation, provider "
+            "billing claim, or proof that the candidate wins."
+        ),
+    }
+
+
+def _experiment_plan_blockers(
+    *,
+    recommendation: dict[str, Any],
+    readiness: dict[str, Any],
+    control: dict[str, Any],
+    candidate_replay_policy: str | None,
+    candidate_supported: bool,
+) -> list[dict[str, str]]:
+    blockers: list[dict[str, str]] = []
+    recommendation_status = str(recommendation.get("status", "missing"))
+    if recommendation_status != "ready":
+        blockers.append(
+            {
+                "name": "recommendation_ready",
+                "reason": f"current recommendation status={recommendation_status}",
+            }
+        )
+    if readiness.get("claim_readiness") != "validation-ready":
+        blockers.append(
+            {
+                "name": "claim_readiness",
+                "reason": f"claim_readiness={readiness.get('claim_readiness', 'missing')}",
+            }
+        )
+    if control.get("allowed_next_action") != "collect_controlled_validation":
+        blockers.append(
+            {
+                "name": "connector_next_action",
+                "reason": (
+                    "allowed_next_action="
+                    f"{control.get('allowed_next_action', 'missing')}"
+                ),
+            }
+        )
+    if candidate_replay_policy is None and recommendation_status == "ready":
+        blockers.append(
+            {
+                "name": "candidate_policy",
+                "reason": "ready recommendation did not include a replay policy",
+            }
+        )
+    if candidate_replay_policy is not None and not candidate_supported:
+        blockers.append(
+            {
+                "name": "live_probe_support",
+                "reason": (
+                    f"{candidate_replay_policy} is not supported by the bundled "
+                    "single-policy live probe"
+                ),
+            }
+        )
+    return blockers
+
+
+def _experiment_plan_status(
+    *,
+    recommendation: dict[str, Any],
+    readiness: dict[str, Any],
+    blockers: list[dict[str, str]],
+) -> str:
+    if not blockers:
+        return "ready"
+    if recommendation.get("status") == "error" or readiness.get("claim_readiness") == "not-ready":
+        return "blocked"
+    if any(blocker["name"] == "live_probe_support" for blocker in blockers):
+        return "blocked"
+    return "collecting"
+
+
+def _experiment_candidate(policy: dict[str, Any]) -> dict[str, Any] | None:
+    if not policy:
+        return None
+    return {
+        "label": policy.get("label") or policy.get("policy_name"),
+        "role": "candidate",
+        "policy_name": policy.get("policy_name"),
+        "replay_policy": _candidate_replay_policy(policy),
+        "lease_ms": policy.get("lease_ms"),
+        "min_prefix_tokens": policy.get("min_prefix_tokens"),
+        "reason": "Current AutoLocality dry-run winner for this live window.",
+    }
+
+
+def _experiment_trial_arms(candidate: dict[str, Any] | None) -> list[dict[str, Any]]:
+    arms: list[dict[str, Any]] = [
+        {
+            "label": "round-robin",
+            "role": "baseline",
+            "replay_policy": "round-robin",
+            "reason": "Load-balance baseline for worker spread and cold-prefix waste.",
+        },
+        {
+            "label": "session-affinity",
+            "role": "baseline",
+            "replay_policy": "session-affinity",
+            "reason": "Sticky-session baseline for simple cache locality.",
+        },
+    ]
+    if candidate:
+        candidate_key = (
+            str(candidate.get("label")),
+            str(candidate.get("replay_policy")),
+        )
+        baseline_keys = {
+            (str(arm.get("label")), str(arm.get("replay_policy"))) for arm in arms
+        }
+        if candidate_key not in baseline_keys:
+            arms.append(candidate)
+    return arms
+
+
+def _experiment_success_metrics() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": "locality_hit_ratio_delta",
+            "direction": "increase",
+            "primary": True,
+            "source": "agent-locality-compare",
+            "acceptance": "candidate should beat each baseline on repeated-prefix reuse",
+        },
+        {
+            "name": "warm_ttft_p50_ms_delta",
+            "direction": "decrease",
+            "primary": True,
+            "source": "policy-validation-ledger",
+            "acceptance": "candidate should reduce warm-prefix TTFT without hiding regressions",
+        },
+        {
+            "name": "ttft_p95_ms_delta",
+            "direction": "decrease",
+            "primary": False,
+            "source": "policy-validation-ledger",
+            "acceptance": "review p95 TTFT before claiming latency improvement",
+        },
+        {
+            "name": "token_rate_delta",
+            "direction": "increase",
+            "primary": False,
+            "source": "policy-validation-ledger",
+            "acceptance": "throughput should not regress enough to erase locality gains",
+        },
+        {
+            "name": "worker_distribution_imbalance_delta",
+            "direction": "decrease",
+            "primary": False,
+            "source": "policy-validation-ledger",
+            "acceptance": "worker imbalance should stay explainable and bounded",
+        },
+        {
+            "name": "session_worker_switch_count_delta",
+            "direction": "decrease",
+            "primary": False,
+            "source": "policy-validation-ledger",
+            "acceptance": "candidate should avoid unnecessary cache-destroying switches",
+        },
+    ]
+
+
+def _experiment_guardrails(control: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "name": "no_runtime_mutation",
+            "status": "enforced",
+            "requirement": "runtime_mutation_allowed=false",
+            "observed": control.get("runtime_mutation_allowed"),
+        },
+        {
+            "name": "provider_context_consistency",
+            "status": "required",
+            "requirement": "live report, handoff, archive manifest, and plan labels match",
+        },
+        {
+            "name": "privacy_boundary",
+            "status": "required",
+            "requirement": "no raw prompts, completions, tool output, local paths, or secrets",
+        },
+        {
+            "name": "history_stability",
+            "status": "required_before_claim",
+            "requirement": (
+                f"{_VALIDATION_STABLE_WINDOW_TARGET} matching validation-ready windows"
+            ),
+        },
+    ]
+
+
+def render_live_experiment_plan_markdown(plan: dict[str, Any]) -> str:
+    candidate = _dict_value(plan.get("candidate"))
+    provider_context = _dict_value(plan.get("provider_context"))
+    lines = [
+        "# Locality Live Experiment Plan",
+        "",
+        f"Status: `{plan['status']}`",
+        f"Plan ID: `{_format_optional_text(plan.get('plan_id'))}`",
+        f"Plan type: `{_format_optional_text(plan.get('plan_type'))}`",
+        f"Provider: `{_format_optional_text(provider_context.get('provider_label'))}`",
+        f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
+        f"Candidate: `{_format_optional_text(candidate.get('label'))}`",
+        "",
+        "## Trial Arms",
+        "",
+        "| Arm | Role | Policy | Lease ms | Min prefix tokens |",
+        "|---|---|---|---:|---:|",
+        *[
+            "| {label} | {role} | {policy} | {lease} | {min_prefix} |".format(
+                label=_format_optional_text(item.get("label")),
+                role=_format_optional_text(item.get("role")),
+                policy=_format_optional_text(item.get("replay_policy")),
+                lease=_format_optional_text(item.get("lease_ms")),
+                min_prefix=_format_optional_text(item.get("min_prefix_tokens")),
+            )
+            for item in _list_value(plan.get("trial_arms"))
+            if isinstance(item, dict)
+        ],
+        "",
+        "## Success Metrics",
+        "",
+        "| Metric | Direction | Primary | Source |",
+        "|---|---|---:|---|",
+        *[
+            "| {name} | {direction} | {primary} | {source} |".format(
+                name=_format_optional_text(item.get("name")),
+                direction=_format_optional_text(item.get("direction")),
+                primary=_format_optional_text(item.get("primary")),
+                source=_format_optional_text(item.get("source")),
+            )
+            for item in _list_value(plan.get("success_metrics"))
+            if isinstance(item, dict)
+        ],
+        "",
+        "## Guardrails",
+        "",
+        "| Guardrail | Status | Requirement |",
+        "|---|---|---|",
+        *[
+            "| {name} | {status} | {requirement} |".format(
+                name=_format_optional_text(item.get("name")),
+                status=_format_optional_text(item.get("status")),
+                requirement=_format_optional_text(item.get("requirement")).replace(
+                    "|",
+                    "\\|",
+                ),
+            )
+            for item in _list_value(plan.get("guardrails"))
+            if isinstance(item, dict)
+        ],
+        "",
+    ]
+    blockers = [item for item in _list_value(plan.get("blockers")) if isinstance(item, dict)]
+    if blockers:
+        lines.extend(["## Blockers", "", "| Check | Reason |", "|---|---|"])
+        for blocker in blockers:
+            lines.append(
+                "| {name} | {reason} |".format(
+                    name=_format_optional_text(blocker.get("name")),
+                    reason=_format_optional_text(blocker.get("reason")).replace(
+                        "|",
+                        "\\|",
+                    ),
+                )
+            )
+        lines.append("")
+    lines.extend(["## Boundary", "", str(plan["evidence_boundary"]), ""])
+    return "\n".join(lines)
+
+
 def _unavailable_optimization_hypothesis(reason: str) -> dict[str, Any]:
     return {
         "status": "unavailable",
@@ -2019,6 +2445,31 @@ def _status_optimization_hypothesis(value: Any) -> dict[str, Any]:
                 "compaction_opportunity_tokens"
             ),
         },
+    }
+
+
+def _status_experiment_plan(value: Any) -> dict[str, Any]:
+    plan = _dict_value(value)
+    if not plan:
+        return {}
+    candidate = _dict_value(plan.get("candidate"))
+    return {
+        "status": plan.get("status"),
+        "plan_id": plan.get("plan_id"),
+        "plan_type": plan.get("plan_type"),
+        "candidate": {
+            "label": candidate.get("label"),
+            "replay_policy": candidate.get("replay_policy"),
+            "lease_ms": candidate.get("lease_ms"),
+            "min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        },
+        "trial_arm_count": len(_list_value(plan.get("trial_arms"))),
+        "success_metrics": [
+            item.get("name")
+            for item in _list_value(plan.get("success_metrics"))
+            if isinstance(item, dict)
+        ],
+        "blocker_count": len(_list_value(plan.get("blockers"))),
     }
 
 

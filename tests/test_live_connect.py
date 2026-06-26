@@ -19,6 +19,7 @@ from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_STATUS_SCHEMA,
+    LIVE_EXPERIMENT_PLAN_SCHEMA,
     LIVE_VALIDATION_HANDOFF_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
     build_live_connector_handler,
@@ -54,6 +55,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.report_json.exists()
     assert artifacts.report_markdown.exists()
     assert artifacts.recommendation_json.exists()
+    assert artifacts.experiment_plan_json.exists()
+    assert artifacts.experiment_plan_markdown.exists()
     assert artifacts.validation_handoff_json.exists()
     assert artifacts.validation_handoff_markdown.exists()
     assert artifacts.snapshot_dir.exists()
@@ -106,6 +109,23 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.recommendation["connector_control"]["allowed_next_action"] == (
         "collect_controlled_validation"
     )
+    plan = artifacts.experiment_plan
+    assert plan["schema"] == LIVE_EXPERIMENT_PLAN_SCHEMA
+    assert plan["status"] == "ready"
+    assert plan["dry_run_only"] is True
+    assert plan["provider_context"]["provider_label"] == "modal"
+    assert plan["candidate"]["replay_policy"] == "agent-locality-lease"
+    assert plan["candidate"]["lease_ms"] == 250
+    assert plan["candidate"]["min_prefix_tokens"] == 1600
+    assert {
+        item["label"] for item in plan["trial_arms"] if item["role"] == "baseline"
+    } == {"round-robin", "session-affinity"}
+    assert {
+        item["name"] for item in plan["success_metrics"] if item["primary"] is True
+    } == {"locality_hit_ratio_delta", "warm_ttft_p50_ms_delta"}
+    assert plan["promotion_gate"]["human_review_required"] is True
+    assert plan["guardrails"][0]["name"] == "no_runtime_mutation"
+    assert artifacts.recommendation["experiment_plan"] == plan
     assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
         "validation-ready"
     )
@@ -115,6 +135,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.validation_handoff["optimization_hypothesis"]["primary_signals"][
         "cache_hot_followup_prefix_tokens"
     ] == 9000
+    assert artifacts.validation_handoff["experiment_plan"] == plan
     assert artifacts.validation_handoff["provider_context"]["provider_label"] == "modal"
     assert artifacts.validation_handoff["provider_context"]["accelerator_label"] == "h100"
     assert artifacts.validation_handoff["connector_control"]["runtime_mutation_allowed"] is False
@@ -147,6 +168,10 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "policy-validation-ledger" in artifacts.validation_handoff["commands"]["ledger"]
     assert (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
     assert (artifacts.out_dir / "current_window" / "agent_trace.jsonl").exists()
+    assert (artifacts.out_dir / "experiment_plan.json").exists()
+    assert "Locality Live Experiment Plan" in artifacts.experiment_plan_markdown.read_text(
+        encoding="utf-8"
+    )
     assert (artifacts.out_dir / "window_history.jsonl").exists()
     assert (artifacts.out_dir / "window_history.tsv").exists()
     assert (artifacts.out_dir / "window_history_summary.json").exists()
@@ -155,6 +180,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
 
     report = json.loads(artifacts.report_json.read_text(encoding="utf-8"))
     assert report["artifacts"]["autolocality_best_policy"] == "autolocality/best_policy.json"
+    assert report["artifacts"]["experiment_plan_json"] == "experiment_plan.json"
     assert report["artifacts"]["validation_handoff_json"] == "validation_handoff.json"
     assert report["artifacts"]["window_history_jsonl"] == "window_history.jsonl"
     assert report["artifacts"]["window_history_summary_json"] == "window_history_summary.json"
@@ -164,6 +190,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     )
     handoff_markdown = artifacts.validation_handoff_markdown.read_text(encoding="utf-8")
     assert "Optimization Hypothesis" in handoff_markdown
+    assert "Experiment Plan" in handoff_markdown
     assert "Runtime mutation allowed" in handoff_markdown
     assert "Provider: `modal`" in handoff_markdown
     history_rows = read_jsonl(artifacts.out_dir / "window_history.jsonl")
@@ -246,6 +273,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "claim_stability" in passed_names
     assert "connector_control_boundary" in passed_names
     assert "optimization_hypothesis_present" in passed_names
+    assert "experiment_plan_boundary" in passed_names
     assert "provider_context_consistency" in passed_names
     validation_fixture = (
         repo_root
@@ -342,6 +370,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
             "manifest.json",
             "connect/live_window_report.json",
             "connect/current_recommendation.json",
+            "connect/experiment_plan.json",
             "connect/validation_handoff.json",
             "connect/current_window/agent_trace.jsonl",
             "connect/autolocality/best_policy.json",
@@ -470,6 +499,44 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     }
     assert "payload_consistency" in failed_control_archive_checks
 
+    tampered_plan_archive = tmp_path / "tampered-plan-packet.zip"
+    with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
+        tampered_plan_archive,
+        "w",
+    ) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "connect/experiment_plan.json":
+                plan_payload = json.loads(payload.decode("utf-8"))
+                plan_payload["status"] = "blocked"
+                payload = json.dumps(plan_payload, indent=2).encode("utf-8")
+            target.writestr(info, payload)
+    tampered_plan_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(tampered_plan_archive),
+            "--out",
+            str(tmp_path / "tampered-plan-archive-check"),
+            "--strict",
+        ],
+    )
+    assert tampered_plan_checked.exit_code == 2, tampered_plan_checked.output
+    tampered_plan_check = json.loads(
+        (
+            tmp_path
+            / "tampered-plan-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    failed_plan_archive_checks = {
+        check["name"]
+        for check in tampered_plan_check["checks"]
+        if check["status"] == "fail"
+    }
+    assert "payload_consistency" in failed_plan_archive_checks
+
     tampered_provider_archive = tmp_path / "tampered-provider-packet.zip"
     with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
         tampered_provider_archive,
@@ -536,6 +603,10 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
         "continue_observing"
     )
     assert artifacts.recommendation["connector_control"]["runtime_mutation_allowed"] is False
+    assert artifacts.experiment_plan["status"] == "collecting"
+    assert artifacts.experiment_plan["candidate"] is None
+    assert artifacts.experiment_plan["blockers"][0]["name"] == "recommendation_ready"
+    assert artifacts.recommendation["experiment_plan"] == artifacts.experiment_plan
     assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
         "smoke-only"
     )
@@ -639,6 +710,42 @@ def test_live_connect_check_fails_mutating_recommendation_control(tmp_path: Path
         check["name"] for check in connect_check["checks"] if check["status"] == "fail"
     }
     assert "connector_control_boundary" in failed_names
+
+
+def test_live_connect_check_fails_experiment_plan_mismatch(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"
+    trace_dir = tmp_path / "packet"
+    trace_dir.mkdir()
+    (trace_dir / "agent_trace.jsonl").write_text(
+        fixture.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    artifacts = write_live_window_artifacts(
+        trace_dir=trace_dir,
+        out_dir=tmp_path / "connect",
+        analysis_window_sec=None,
+        min_requests=3,
+        provider_context={"provider_label": "modal"},
+    )
+    plan_path = artifacts.out_dir / "experiment_plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["status"] = "blocked"
+    plan_path.write_text(
+        json.dumps(plan, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    checked = CliRunner().invoke(app, ["connect-check", "--run", str(artifacts.out_dir)])
+
+    assert checked.exit_code == 2, checked.output
+    connect_check = json.loads(
+        (artifacts.out_dir / "live_connect_check.json").read_text(encoding="utf-8")
+    )
+    failed_names = {
+        check["name"] for check in connect_check["checks"] if check["status"] == "fail"
+    }
+    assert "experiment_plan_boundary" in failed_names
 
 
 def test_live_connect_check_fails_provider_context_mismatch(tmp_path: Path) -> None:
@@ -757,6 +864,7 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
     try:
         status = get_json(server.server_port, "/locality/status")
         recommendation = get_json(server.server_port, "/locality/recommendation")
+        experiment_plan = get_json(server.server_port, "/locality/experiment-plan")
         live_window = get_json(server.server_port, "/locality/live-window")
         history_summary = get_json(server.server_port, "/locality/history-summary")
         validation_handoff = get_json(server.server_port, "/locality/validation-handoff")
@@ -772,10 +880,12 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["validation_handoff_stability_status"] == "warming"
         assert status["stable_enough_for_claim"] is False
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
+        assert status["endpoints"]["experiment_plan"] == "/locality/experiment-plan"
         assert status["endpoints"]["history_summary"] == "/locality/history-summary"
         assert status["endpoints"]["validation_handoff"] == "/locality/validation-handoff"
         assert status["artifacts"]["window_history_tsv"] == "window_history.tsv"
         assert status["artifacts"]["validation_handoff_json"] == "validation_handoff.json"
+        assert status["artifacts"]["experiment_plan_json"] == "experiment_plan.json"
         assert status["artifacts"]["window_history_summary_json"] == (
             "window_history_summary.json"
         )
@@ -784,12 +894,20 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["optimization_hypothesis"]["primary_signals"][
             "cache_hot_followup_prefix_tokens"
         ] == 9000
+        assert status["experiment_plan_status"] == "ready"
+        assert status["experiment_plan"]["candidate"]["replay_policy"] == (
+            "agent-locality-lease"
+        )
+        assert status["experiment_plan"]["trial_arm_count"] == 3
+        assert "warm_ttft_p50_ms_delta" in status["experiment_plan"]["success_metrics"]
         assert status["connector_control"]["runtime_mutation_allowed"] is False
         assert status["connector_control"]["allowed_next_action"] == (
             "collect_controlled_validation"
         )
         assert recommendation["schema"] == CURRENT_RECOMMENDATION_SCHEMA
         assert recommendation["status"] == "ready"
+        assert experiment_plan["schema"] == LIVE_EXPERIMENT_PLAN_SCHEMA
+        assert experiment_plan["status"] == "ready"
         assert recommendation["validation_readiness"]["claim_readiness"] == (
             "validation-ready"
         )

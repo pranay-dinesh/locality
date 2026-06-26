@@ -371,6 +371,8 @@ It writes:
 - `live_window_report.json`
 - `live_window_report.md`
 - `current_recommendation.json`
+- `experiment_plan.json` and `.md` with the candidate, baselines, success
+  metrics, and dry-run validation guardrails
 - `validation_handoff.json` and `.md` with the controlled-comparison checklist
   and per-policy probe command templates
 - validation-readiness checks that label windows as `validation-ready`,
@@ -590,6 +592,7 @@ Main outputs:
 ```text
 runs/locality_connect_<timestamp>/live_window_report.md
 runs/locality_connect_<timestamp>/current_recommendation.json
+runs/locality_connect_<timestamp>/experiment_plan.md
 runs/locality_connect_<timestamp>/validation_handoff.md
 runs/locality_connect_<timestamp>/window_history.tsv
 runs/locality_connect_<timestamp>/window_history_summary.md
@@ -601,7 +604,10 @@ runs/locality_connect_<timestamp>/autolocality/best_policy.json
 point where a controlled live comparison is justified, not as proof that a
 policy should be adopted. `window_history.tsv` and
 `window_history_summary.json` keep the same readiness signal across refreshes;
-`validation_handoff.json` adds a stricter stability flag before stronger claims.
+`experiment_plan.json` names the candidate, round-robin/session-affinity
+baselines, success metrics, promotion gate, and guardrails for the next
+controlled run. `validation_handoff.json` adds a stricter stability flag before
+stronger claims.
 `live_window_report.json` also includes `context_phase_signals`: sanitized
 phase-shift, phase-entry prefix-token, cache-hot follow-up, prefill/decode proxy,
 response-cache, and compaction opportunity counters for reviewing where agent
@@ -643,6 +649,7 @@ While it is running, inspect the live loop at:
 ```text
 http://127.0.0.1:8088/locality/status
 http://127.0.0.1:8088/locality/recommendation
+http://127.0.0.1:8088/locality/experiment-plan
 http://127.0.0.1:8088/locality/live-window
 http://127.0.0.1:8088/locality/history-summary
 http://127.0.0.1:8088/locality/validation-handoff
