@@ -72,10 +72,13 @@ tools do not have to infer claim strength from the recommendation status alone.
 `validation_handoff.json` and `validation_handoff.md` are the next-step bridge.
 When a window is validation-ready, they name the predicted policy, the live
 probe policy set, the comparison summary to collect, and the
-`policy-validation-ledger` command template. When the window is still thin, they
-list blockers instead of pretending a policy claim is ready. The handoff also
-includes `history_stability`, which requires repeated validation-ready windows
-before labeling the evidence stable enough for stronger claims.
+`policy-validation-ledger` command template. The handoff's `commands.collect`
+entries are concrete per-policy probe commands for `round-robin`,
+`session-affinity`, and `agent-locality-lease`; replace only `<base-urls>`,
+`<model>`, and `<connect-run>` before running them. When the window is still
+thin, the handoff lists blockers instead of pretending a policy claim is ready.
+It also includes `history_stability`, which requires repeated validation-ready
+windows before labeling the evidence stable enough for stronger claims.
 
 `window_history.jsonl` and `window_history.tsv` record one compact row per
 analysis refresh. Use them to see whether the recommendation is stable across

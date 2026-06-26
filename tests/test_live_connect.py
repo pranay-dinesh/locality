@@ -67,6 +67,21 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.validation_handoff["prediction"]["candidate_replay_policy"] == (
         "agent-locality-lease"
     )
+    assert artifacts.validation_handoff["live_probe"]["template_parameters"][
+        "lease_ms"
+    ] == 250
+    assert artifacts.validation_handoff["live_probe"]["template_parameters"][
+        "min_prefix_tokens"
+    ] == 1600
+    collect_commands = artifacts.validation_handoff["commands"]["collect"]
+    assert len(collect_commands) == 3
+    assert collect_commands[0]["policy"] == "round-robin"
+    assert "--workload-shape skewed-agent" in collect_commands[0]["command"]
+    assert "--lease-ms 250" in collect_commands[0]["command"]
+    assert "--min-prefix-tokens 1600" in collect_commands[0]["command"]
+    assert collect_commands[0]["summary_path"].endswith(
+        "agent_locality_lease_summary.json"
+    )
     assert artifacts.validation_handoff["history_stability"]["status"] == "warming"
     assert artifacts.validation_handoff["history_stability"][
         "stable_enough_for_claim"

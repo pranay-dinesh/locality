@@ -46,6 +46,10 @@ _LIVE_VALIDATION_PROBE_POLICIES = (
     "session-affinity",
     "agent-locality-lease",
 )
+_LIVE_VALIDATION_PROBE_SUMMARY = "agent_locality_lease_summary.json"
+_LIVE_VALIDATION_DEFAULT_WORKLOAD_SHAPE = "skewed-agent"
+_LIVE_VALIDATION_DEFAULT_SESSIONS = 5
+_LIVE_VALIDATION_DEFAULT_TURNS = 9
 _VALIDATION_STABLE_WINDOW_TARGET = 2
 
 _RELEVANT_PROMETHEUS_NAME_PARTS = (
@@ -650,13 +654,17 @@ def _build_live_validation_handoff(
             "supported_probe_policies": list(_LIVE_VALIDATION_PROBE_POLICIES),
             "recommended_policy_set": list(_LIVE_VALIDATION_PROBE_POLICIES),
             "single_policy_summaries": _validation_handoff_probe_inputs(),
+            "template_parameters": _validation_handoff_probe_template_parameters(policy),
             "comparison_summary_path": (
                 "reports/agent_locality_compare/"
                 "agent_locality_lease_comparison_summary.json"
             ),
         },
         "history_stability": _validation_handoff_history_stability(history_summary),
-        "commands": _validation_handoff_commands(candidate_supported),
+        "commands": _validation_handoff_commands(
+            candidate_supported=candidate_supported,
+            policy=policy,
+        ),
         "blockers": blockers,
         "required_artifacts": {
             "prediction": "autolocality/best_policy.json",
@@ -690,8 +698,12 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
     prediction = _dict_value(handoff.get("prediction"))
     policy = _dict_value(prediction.get("policy"))
     best_baseline = _dict_value(prediction.get("best_baseline"))
+    live_probe = _dict_value(handoff.get("live_probe"))
     history_stability = _dict_value(handoff.get("history_stability"))
     commands = _dict_value(handoff.get("commands"))
+    collect_commands = [
+        item for item in _list_value(commands.get("collect")) if isinstance(item, dict)
+    ]
     blockers = [
         blocker
         for blocker in _list_value(handoff.get("blockers"))
@@ -713,8 +725,9 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
         "| Policy | Summary placeholder |",
         "|---|---|",
         *[
-            f"| `{item['policy']}` | `{item['summary_placeholder']}` |"
-            for item in _validation_handoff_probe_inputs()
+            f"| `{item['policy']}` | `{item['summary_path']}` |"
+            for item in _list_value(live_probe.get("single_policy_summaries"))
+            if isinstance(item, dict)
         ],
         "",
     ]
@@ -729,13 +742,27 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
             )
         lines.append("")
     if commands:
+        lines.extend(["## Commands", ""])
+        for command in collect_commands:
+            lines.extend(
+                [
+                    f"### Collect {command.get('policy')}",
+                    "",
+                    "```powershell",
+                    str(command.get("command")),
+                    "```",
+                    "",
+                ]
+            )
         lines.extend(
             [
-                "## Commands",
+                "### Compare",
                 "",
                 "```powershell",
                 str(commands["compare"]),
                 "```",
+                "",
+                "### Ledger",
                 "",
                 "```powershell",
                 str(commands["ledger"]),
@@ -750,11 +777,26 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
 def _validation_handoff_probe_inputs() -> list[dict[str, str]]:
     return [
         {
-            "policy": policy,
-            "summary_placeholder": f"<{policy}-summary>",
+            "policy": probe_policy,
+            "out_dir": _validation_probe_out_dir(probe_policy),
+            "summary_path": _validation_probe_summary_path(probe_policy),
         }
-        for policy in _LIVE_VALIDATION_PROBE_POLICIES
+        for probe_policy in _LIVE_VALIDATION_PROBE_POLICIES
     ]
+
+
+def _validation_handoff_probe_template_parameters(
+    policy: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        "base_urls": "<base-urls>",
+        "model": "<model>",
+        "workload_shape": _LIVE_VALIDATION_DEFAULT_WORKLOAD_SHAPE,
+        "sessions": _LIVE_VALIDATION_DEFAULT_SESSIONS,
+        "turns": _LIVE_VALIDATION_DEFAULT_TURNS,
+        "lease_ms": _policy_lease_ms(policy),
+        "min_prefix_tokens": _policy_min_prefix_tokens(policy),
+    }
 
 
 def _validation_handoff_history_stability(
@@ -797,14 +839,26 @@ def _validation_handoff_history_stability_status(
     return "watch"
 
 
-def _validation_handoff_commands(candidate_supported: bool) -> dict[str, str]:
+def _validation_handoff_commands(
+    *,
+    candidate_supported: bool,
+    policy: dict[str, Any],
+) -> dict[str, Any]:
     if not candidate_supported:
         return {}
+    collect = [
+        {
+            "policy": probe_policy,
+            "summary_path": _validation_probe_summary_path(probe_policy),
+            "command": _validation_probe_command(probe_policy, policy),
+        }
+        for probe_policy in _LIVE_VALIDATION_PROBE_POLICIES
+    ]
     compare_args = " ".join(
-        f"--summary {policy}=<{policy}-summary>"
-        for policy in _LIVE_VALIDATION_PROBE_POLICIES
+        f"--summary {item['policy']}={item['summary_path']}" for item in collect
     )
     return {
+        "collect": collect,
         "compare": (
             "locality agent-locality-compare "
             f"{compare_args} --out reports\\agent_locality_compare"
@@ -817,6 +871,38 @@ def _validation_handoff_commands(candidate_supported: bool) -> dict[str, str]:
             "--out reports\\locality_live_validation_ledger"
         ),
     }
+
+
+def _validation_probe_command(probe_policy: str, policy: dict[str, Any]) -> str:
+    return (
+        ".venv\\Scripts\\python.exe "
+        "scripts\\run_agent_locality_lease_vllm_probe.py "
+        f"--policy {probe_policy} "
+        "--base-urls <base-urls> "
+        "--model <model> "
+        f"--workload-shape {_LIVE_VALIDATION_DEFAULT_WORKLOAD_SHAPE} "
+        f"--sessions {_LIVE_VALIDATION_DEFAULT_SESSIONS} "
+        f"--turns {_LIVE_VALIDATION_DEFAULT_TURNS} "
+        f"--lease-ms {_policy_lease_ms(policy)} "
+        f"--min-prefix-tokens {_policy_min_prefix_tokens(policy)} "
+        f"--out-dir {_validation_probe_out_dir(probe_policy)}"
+    )
+
+
+def _validation_probe_out_dir(policy: str) -> str:
+    return f"runs\\locality_validation_{policy.replace('-', '_')}"
+
+
+def _validation_probe_summary_path(policy: str) -> str:
+    return f"{_validation_probe_out_dir(policy)}\\{_LIVE_VALIDATION_PROBE_SUMMARY}"
+
+
+def _policy_lease_ms(policy: dict[str, Any]) -> int:
+    return _optional_int(policy.get("lease_ms")) or 300
+
+
+def _policy_min_prefix_tokens(policy: dict[str, Any]) -> int:
+    return _optional_int(policy.get("min_prefix_tokens")) or 0
 
 
 def _validation_handoff_blockers(

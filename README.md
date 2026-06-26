@@ -362,6 +362,7 @@ It writes:
 - `live_window_report.md`
 - `current_recommendation.json`
 - `validation_handoff.json` and `.md` with the controlled-comparison checklist
+  and per-policy probe command templates
 - validation-readiness checks that label windows as `validation-ready`,
   `smoke-only`, or `not-ready`
 - timestamped `windows/<timestamp>/` snapshots
