@@ -19,6 +19,12 @@ The suite writes:
 - `failure_modes.md`
 - `scenarios/<name>/` with the full `policy-autotune` artifacts for each trace
 
+The suite-level JSON and TSV keep each scenario's `context_phase_signals`:
+phase shifts, phase-entry prefix tokens, cache-hot follow-up tokens,
+prefill/decode proxy counts, response-cache token proxies, and compaction
+opportunity tokens. This lets `policy-validation-ledger --scenario ...` preserve
+the phase/waste rationale when a suite winner is validated later.
+
 ## What It Answers
 
 The suite is intentionally small. It asks:
@@ -28,6 +34,7 @@ The suite is intentionally small. It asks:
 - Which scenarios are better explained by `session-affinity` or
   `prefix-aware-load-fallback`?
 - How much did the winner beat the best baseline by, and on which metric?
+- Which phase shifts and prefix-token patterns made a candidate worth validating?
 
 `failure_modes.md` is a first-class artifact. A good AutoLocality lab should
 record when the searched lease family loses, ties, or needs live validation

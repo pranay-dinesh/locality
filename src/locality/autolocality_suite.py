@@ -40,6 +40,13 @@ SUITE_RESULTS_FIELDS: tuple[str, ...] = (
     "request_count",
     "routed_request_count",
     "worker_count",
+    "context_phase_count",
+    "context_phase_shift_count",
+    "phase_entry_prefix_tokens",
+    "cache_hot_followup_prefix_tokens",
+    "prefill_bound_proxy_row_count",
+    "response_cache_saved_tokens_proxy",
+    "compaction_opportunity_tokens",
     "candidate_count",
     "scenario_report_dir",
 )
@@ -174,18 +181,21 @@ def render_autolocality_suite_markdown(report: AutoLocalitySuiteReport) -> str:
         "",
         "## Scenario Winners",
         "",
-        "| Scenario | Winner | Best Baseline | Locality Delta | Imbalance Delta | Switch Delta |",
-        "|---|---|---|---:|---:|---:|",
+        "| Scenario | Winner | Best Baseline | Locality Delta | Phase Shifts | Phase-Entry Prefix | Imbalance Delta | Switch Delta |",
+        "|---|---|---|---:|---:|---:|---:|---:|",
     ]
     for scenario in report.scenarios:
         best_policy = scenario.best_policy
         delta = best_policy["baseline_deltas"]["best_baseline"]
+        phase = _dict_value(best_policy.get("context_phase_signals"))
         lines.append(
             "| "
             f"{scenario.name} | "
             f"`{best_policy['policy']['label']}` | "
             f"`{best_policy['best_baseline']['label']}` | "
             f"{delta['estimated_locality_cache_value_tokens_delta']} | "
+            f"{phase.get('phase_shift_count', 0)} | "
+            f"{phase.get('phase_entry_prefix_tokens', 0)} | "
             f"{delta['worker_distribution_imbalance_delta']} | "
             f"{delta['session_worker_switch_count_delta']} |"
         )
@@ -335,6 +345,7 @@ def _suite_result_row(scenario: AutoLocalitySuiteScenario) -> dict[str, Any]:
     winner = scenario.autotune.winner
     result = winner.result
     delta = best_policy["baseline_deltas"]["best_baseline"]
+    phase = _dict_value(best_policy.get("context_phase_signals"))
     return {
         "scenario": scenario.name,
         "winner_label": best_policy["policy"]["label"],
@@ -359,6 +370,22 @@ def _suite_result_row(scenario: AutoLocalitySuiteScenario) -> dict[str, Any]:
         "request_count": scenario.autotune.request_count,
         "routed_request_count": scenario.autotune.routed_request_count,
         "worker_count": len(scenario.autotune.worker_ids),
+        "context_phase_count": phase.get("phase_count", 0),
+        "context_phase_shift_count": phase.get("phase_shift_count", 0),
+        "phase_entry_prefix_tokens": phase.get("phase_entry_prefix_tokens", 0),
+        "cache_hot_followup_prefix_tokens": phase.get(
+            "cache_hot_followup_prefix_tokens",
+            0,
+        ),
+        "prefill_bound_proxy_row_count": phase.get("prefill_bound_proxy_row_count", 0),
+        "response_cache_saved_tokens_proxy": phase.get(
+            "response_cache_saved_tokens_proxy",
+            0,
+        ),
+        "compaction_opportunity_tokens": phase.get(
+            "compaction_opportunity_tokens",
+            0,
+        ),
         "candidate_count": len(scenario.autotune.candidates),
         "scenario_report_dir": _relative_suite_path(
             suite_dir=scenario.out_dir.parent.parent,
@@ -381,6 +408,7 @@ def _suite_scenario_to_dict(scenario: AutoLocalitySuiteScenario) -> dict[str, An
         "winner": scenario.best_policy["winner"],
         "best_baseline": scenario.best_policy["best_baseline"],
         "baseline_deltas": scenario.best_policy["baseline_deltas"],
+        "context_phase_signals": scenario.best_policy.get("context_phase_signals"),
         "outcome": _scenario_outcome(scenario),
         "failure_mode": _scenario_failure_mode(scenario),
     }
@@ -476,3 +504,7 @@ def _relative_suite_path(*, suite_dir: Path, path: Path) -> str:
         return path.relative_to(suite_dir).as_posix()
     except ValueError:
         return _shareable_path_label(path, placeholder="<redacted-suite-artifact>")
+
+
+def _dict_value(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}

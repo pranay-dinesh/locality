@@ -46,6 +46,12 @@ def test_autolocality_suite_writes_results_and_failure_modes(tmp_path: Path) -> 
     assert summary["recommendation"]["scenario_winners"]["lease_phase_shift"].startswith(
         "phase-locality-lease@"
     )
+    lease_summary = next(
+        item for item in summary["scenarios"] if item["name"] == "lease_phase_shift"
+    )
+    assert lease_summary["context_phase_signals"]["phase_count"] == 2
+    assert lease_summary["context_phase_signals"]["phase_shift_count"] == 1
+    assert lease_summary["context_phase_signals"]["phase_entry_prefix_tokens"] == 3600
     assert summary["privacy"]["stored_prompt_text"] is False
 
     with (out_dir / "suite_results.tsv").open(encoding="utf-8", newline="") as handle:
@@ -53,12 +59,18 @@ def test_autolocality_suite_writes_results_and_failure_modes(tmp_path: Path) -> 
     assert {row["scenario"] for row in rows} == set(winners)
     lease_row = next(row for row in rows if row["scenario"] == "lease_phase_shift")
     assert lease_row["winner_policy_name"] == "phase-locality-lease"
+    assert lease_row["context_phase_shift_count"] == "1"
+    assert lease_row["phase_entry_prefix_tokens"] == "3600"
     assert lease_row["best_baseline_label"] in {
         "round-robin",
         "session-affinity",
         "prefix-aware-load-fallback",
     }
 
+    suite_markdown = (out_dir / "autolocality_suite_report.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Phase-Entry Prefix" in suite_markdown
     failure_modes = (out_dir / "failure_modes.md").read_text(encoding="utf-8")
     assert "AutoLocality Failure Modes" in failure_modes
     assert "No-Routing-Change Cases" in failure_modes

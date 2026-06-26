@@ -249,6 +249,8 @@ def test_policy_validation_ledger_accepts_autolocality_suite_scenario(
     assert ledger.prediction_scenario == "lease_phase_shift"
     assert ledger.predicted_policy == "agent-locality-lease"
     assert ledger.predicted_lease_ms == 250
+    assert ledger.prediction_context_phase_signals is not None
+    assert ledger.prediction_context_phase_signals["phase_shift_count"] == 1
     assert ledger.verdict == "confirmed"
     markdown = (
         tmp_path / "suite-ledger" / "policy_validation_ledger.md"
