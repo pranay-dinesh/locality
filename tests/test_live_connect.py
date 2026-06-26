@@ -27,6 +27,7 @@ from locality.live_connect import (
     LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA,
     LIVE_VALIDATION_HANDOFF_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
+    _record_connector_poll_history,
     build_live_connector_handler,
     read_live_connector_status,
     scrape_metrics_snapshot,
@@ -1240,6 +1241,7 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         )
         assert poll_snapshot["schema"] == LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA
         assert poll_snapshot["status"] == "hold"
+        assert len(poll_snapshot["decision_fingerprint"]) == 64
         assert poll_snapshot["current_state"]["allowed_next_action"] == (
             "collect_followup_validation"
         )
@@ -1254,12 +1256,21 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         poll_history = read_jsonl(poll_dir / "connector_poll_history.jsonl")
         assert len(poll_history) == 2
         assert {row["state"] for row in poll_history} == {"hold"}
+        assert poll_history[0]["event"] == "sample"
+        assert poll_history[0]["decision_changed"] is False
+        assert poll_history[1]["event"] == "sample"
+        assert poll_history[1]["decision_changed"] is False
+        assert poll_history[0]["decision_fingerprint"] == poll_history[1][
+            "decision_fingerprint"
+        ]
         poll_summary = json.loads(
             (poll_dir / "connector_poll_summary.json").read_text(encoding="utf-8")
         )
         assert poll_summary["schema"] == LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA
         assert poll_summary["poll_count"] == 2
         assert poll_summary["state_counts"] == {"hold": 2}
+        assert poll_summary["decision_change_count"] == 0
+        assert len(poll_summary["latest_poll"]["decision_fingerprint"]) == 64
         assert "Locality Connector Poll History" in (
             poll_dir / "connector_poll_summary.md"
         ).read_text(encoding="utf-8")
@@ -1267,6 +1278,64 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_connector_poll_history_records_decision_changes(tmp_path: Path) -> None:
+    base_snapshot = {
+        "schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
+        "generated_at_utc": "2026-01-01T00:00:00+00:00",
+        "connector_url": "http://127.0.0.1:8088",
+        "status": "stabilizing",
+        "decision_fingerprint": "a" * 64,
+        "current_state": {
+            "state": "stabilizing",
+            "allowed_next_action": "continue_observing_until_stable",
+            "risk_flags": ["history_not_stable"],
+            "candidate": {"replay_policy": "agent-locality-lease"},
+            "validation_history": {"status": "missing"},
+        },
+        "wrapper_behavior": {
+            "mode": "stabilize-evidence",
+            "primary_action": "continue_observing_until_stable",
+            "traffic_posture": "observe_only",
+            "promotion_allowed": False,
+            "rollback_recommended": False,
+        },
+        "provider_context": {"provider_label": "local"},
+        "control_boundary": "test boundary",
+    }
+    _record_connector_poll_history(out_dir=tmp_path, snapshot=base_snapshot)
+    changed_snapshot = {
+        **base_snapshot,
+        "generated_at_utc": "2026-01-01T00:00:05+00:00",
+        "status": "validation-ready",
+        "decision_fingerprint": "b" * 64,
+        "current_state": {
+            **base_snapshot["current_state"],
+            "state": "validation-ready",
+            "allowed_next_action": "collect_controlled_validation",
+            "risk_flags": ["validation_required"],
+        },
+        "wrapper_behavior": {
+            **base_snapshot["wrapper_behavior"],
+            "mode": "controlled-validation",
+            "primary_action": "run_policy_comparison",
+        },
+    }
+    _record_connector_poll_history(out_dir=tmp_path, snapshot=changed_snapshot)
+
+    rows = read_jsonl(tmp_path / "connector_poll_history.jsonl")
+    assert rows[0]["event"] == "sample"
+    assert rows[0]["decision_changed"] is False
+    assert rows[1]["event"] == "decision_changed"
+    assert rows[1]["decision_changed"] is True
+    assert rows[1]["previous_decision_fingerprint"] == "a" * 64
+    summary = json.loads(
+        (tmp_path / "connector_poll_summary.json").read_text(encoding="utf-8")
+    )
+    assert summary["decision_change_count"] == 1
+    assert summary["latest_poll"]["event"] == "decision_changed"
+    assert summary["state_counts"] == {"stabilizing": 1, "validation-ready": 1}
 
 
 def test_live_connect_metrics_snapshot_records_names_not_raw_body() -> None:

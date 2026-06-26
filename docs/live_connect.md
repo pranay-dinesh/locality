@@ -304,7 +304,10 @@ allowed next action, wrapper behavior, provider context, risk flags, and the
 artifact/endpoint names it polled. It is still observe/report/validate only.
 With `--watch`, it also appends `connector_poll_history.jsonl/.tsv` and refreshes
 `connector_poll_summary.json/.md`, giving provider wrappers a compact continuous
-trail of state/action changes while the GPU is running.
+trail of state/action changes while the GPU is running. Each poll includes a
+deterministic `decision_fingerprint`; repeated samples with the same action keep
+the same fingerprint, while changed wrapper guidance is marked as a
+`decision_changed` event in the history.
 
 The status response also links the history artifacts:
 

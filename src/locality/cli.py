@@ -1914,6 +1914,7 @@ def connect_poll_cmd(
     table.add_row("Wrapper action", str(behavior.get("primary_action")))
     table.add_row("Provider", str(provider_context.get("provider_label") or "n/a"))
     table.add_row("Runtime mutation", str(snapshot.get("runtime_mutation_allowed")))
+    table.add_row("Decision", str(snapshot.get("decision_fingerprint", ""))[:12])
     table.add_row("Samples", str(sample_count))
     console.print(table)
     console.print(f"Snapshot: {output_dir / 'connector_poll_snapshot.md'}")

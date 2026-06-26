@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import math
@@ -713,30 +714,39 @@ def poll_live_connector_snapshot(
     allowed_next_action = _string_value(control_state.get("allowed_next_action")) or (
         _string_value(contract_state.get("allowed_next_action")) or "missing"
     )
+    provider_context = _dict_value(status.get("provider_context")) or _dict_value(
+        connector_contract.get("provider_context")
+    )
+    current_state = {
+        "state": state_name,
+        "allowed_next_action": allowed_next_action,
+        "reason": control_state.get("reason") or contract_state.get("reason"),
+        "risk_flags": [
+            item
+            for item in _list_value(control_state.get("risk_flags"))
+            if isinstance(item, str)
+        ],
+        "candidate": _dict_value(control_state.get("candidate"))
+        or _dict_value(contract_state.get("candidate")),
+        "validation_history": _dict_value(control_state.get("validation_history"))
+        or _dict_value(contract_state.get("validation_history")),
+    }
+    decision_fingerprint = _connector_poll_decision_fingerprint(
+        provider_context=provider_context,
+        current_state=current_state,
+        wrapper_behavior=wrapper_behavior,
+    )
     return {
         "schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
         "generated_at_utc": datetime.now(tz=UTC).isoformat(),
         "connector_url": _redact_url(base_url),
         "status": state_name,
+        "decision_fingerprint": decision_fingerprint,
         "mode": "provider-sandbox-poll-snapshot",
         "dry_run_only": True,
         "runtime_mutation_allowed": False,
-        "provider_context": _dict_value(status.get("provider_context"))
-        or _dict_value(connector_contract.get("provider_context")),
-        "current_state": {
-            "state": state_name,
-            "allowed_next_action": allowed_next_action,
-            "reason": control_state.get("reason") or contract_state.get("reason"),
-            "risk_flags": [
-                item
-                for item in _list_value(control_state.get("risk_flags"))
-                if isinstance(item, str)
-            ],
-            "candidate": _dict_value(control_state.get("candidate"))
-            or _dict_value(contract_state.get("candidate")),
-            "validation_history": _dict_value(control_state.get("validation_history"))
-            or _dict_value(contract_state.get("validation_history")),
-        },
+        "provider_context": provider_context,
+        "current_state": current_state,
         "wrapper_behavior": wrapper_behavior,
         "evidence_sources": _dict_value(connector_contract.get("evidence_sources")),
         "endpoints": _dict_value(status.get("endpoints")),
@@ -773,6 +783,7 @@ def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> st
         "# Locality Connector Poll Snapshot",
         "",
         f"Status: `{snapshot['status']}`",
+        f"Decision fingerprint: `{_format_optional_text(snapshot.get('decision_fingerprint'))}`",
         f"Allowed next action: `{_format_optional_text(state.get('allowed_next_action'))}`",
         f"Runtime mutation allowed: `{snapshot['runtime_mutation_allowed']}`",
         "",
@@ -812,6 +823,38 @@ def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> st
     return "\n".join(lines)
 
 
+def _connector_poll_decision_fingerprint(
+    *,
+    provider_context: dict[str, Any],
+    current_state: dict[str, Any],
+    wrapper_behavior: dict[str, Any],
+) -> str:
+    candidate = _dict_value(current_state.get("candidate"))
+    validation = _dict_value(current_state.get("validation_history"))
+    payload = {
+        "provider_label": provider_context.get("provider_label"),
+        "accelerator_label": provider_context.get("accelerator_label"),
+        "deployment_label": provider_context.get("deployment_label"),
+        "state": current_state.get("state"),
+        "allowed_next_action": current_state.get("allowed_next_action"),
+        "risk_flags": sorted(
+            flag
+            for flag in _list_value(current_state.get("risk_flags"))
+            if isinstance(flag, str)
+        ),
+        "candidate_replay_policy": candidate.get("replay_policy"),
+        "candidate_lease_ms": candidate.get("lease_ms"),
+        "candidate_min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        "validation_status": validation.get("status"),
+        "latest_plan_evaluation": validation.get("latest_plan_evaluation"),
+        "primary_action": wrapper_behavior.get("primary_action"),
+        "traffic_posture": wrapper_behavior.get("traffic_posture"),
+    }
+    return hashlib.sha256(
+        json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+
+
 def _record_connector_poll_history(
     *,
     out_dir: Path,
@@ -819,7 +862,8 @@ def _record_connector_poll_history(
 ) -> dict[str, Any]:
     history_jsonl = out_dir / "connector_poll_history.jsonl"
     rows = _read_jsonl(history_jsonl)
-    rows.append(_connector_poll_history_row(snapshot))
+    previous = rows[-1] if rows else None
+    rows.append(_connector_poll_history_row(snapshot, previous=previous))
     _write_text_atomic(
         history_jsonl,
         "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
@@ -849,6 +893,8 @@ def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> s
         "",
         "| Field | Value |",
         "|---|---:|",
+        f"| Decision fingerprint | {_format_optional_text(latest.get('decision_fingerprint'))} |",
+        f"| Event | {_format_optional_text(latest.get('event'))} |",
         f"| State | {_format_optional_text(latest.get('state'))} |",
         f"| Allowed next action | {_format_optional_text(latest.get('allowed_next_action'))} |",
         f"| Wrapper action | {_format_optional_text(latest.get('primary_action'))} |",
@@ -861,6 +907,7 @@ def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> s
         "|---|---|",
         f"| States | `{json.dumps(summary.get('state_counts', {}), sort_keys=True)}` |",
         f"| Actions | `{json.dumps(summary.get('allowed_next_action_counts', {}), sort_keys=True)}` |",
+        f"| Decision changes | `{summary.get('decision_change_count', 0)}` |",
         "",
         "## Boundary",
         "",
@@ -870,16 +917,29 @@ def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> s
     return "\n".join(lines)
 
 
-def _connector_poll_history_row(snapshot: dict[str, Any]) -> dict[str, Any]:
+def _connector_poll_history_row(
+    snapshot: dict[str, Any],
+    *,
+    previous: dict[str, Any] | None,
+) -> dict[str, Any]:
     state = _dict_value(snapshot.get("current_state"))
     behavior = _dict_value(snapshot.get("wrapper_behavior"))
     provider_context = _dict_value(snapshot.get("provider_context"))
     candidate = _dict_value(state.get("candidate"))
     validation = _dict_value(state.get("validation_history"))
+    fingerprint = _string_value(snapshot.get("decision_fingerprint"))
+    previous_fingerprint = (
+        _string_value(previous.get("decision_fingerprint")) if previous else None
+    )
+    decision_changed = previous_fingerprint is not None and fingerprint != previous_fingerprint
     return {
         "schema": LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA,
         "generated_at_utc": snapshot.get("generated_at_utc"),
         "connector_url": snapshot.get("connector_url"),
+        "decision_fingerprint": fingerprint,
+        "previous_decision_fingerprint": previous_fingerprint,
+        "decision_changed": decision_changed,
+        "event": "decision_changed" if decision_changed else "sample",
         "state": state.get("state") or snapshot.get("status"),
         "allowed_next_action": state.get("allowed_next_action"),
         "primary_action": behavior.get("primary_action"),
@@ -914,6 +974,7 @@ def _summarize_connector_poll_history_rows(
         for value in (_string_value(row.get("allowed_next_action")) for row in rows)
         if value
     ]
+    decision_change_count = sum(1 for row in rows if row.get("decision_changed") is True)
     return {
         "schema": LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
         "generated_at_utc": datetime.now(tz=UTC).isoformat(),
@@ -924,6 +985,9 @@ def _summarize_connector_poll_history_rows(
             for key in (
                 "generated_at_utc",
                 "connector_url",
+                "decision_fingerprint",
+                "event",
+                "decision_changed",
                 "state",
                 "allowed_next_action",
                 "primary_action",
@@ -941,6 +1005,7 @@ def _summarize_connector_poll_history_rows(
         },
         "state_counts": _count_strings(known_states),
         "allowed_next_action_counts": _count_strings(known_actions),
+        "decision_change_count": decision_change_count,
         "latest_state_streak": _latest_value_streak(known_states),
         "latest_action_streak": _latest_value_streak(known_actions),
         "artifacts": {
@@ -962,6 +1027,10 @@ def _summarize_connector_poll_history_rows(
 def _render_connector_poll_history_tsv(rows: list[dict[str, Any]]) -> str:
     fields = (
         "generated_at_utc",
+        "decision_fingerprint",
+        "previous_decision_fingerprint",
+        "decision_changed",
+        "event",
         "state",
         "allowed_next_action",
         "primary_action",
