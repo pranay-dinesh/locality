@@ -49,6 +49,10 @@ runs/locality_connect_<timestamp>/
   window_history.tsv
   window_history_summary.json
   window_history_summary.md
+  validation_history.jsonl
+  validation_history.tsv
+  validation_history_summary.json
+  validation_history_summary.md
   autolocality/
     policy_autotune_report.json
     policy_autotune_report.md
@@ -110,6 +114,12 @@ crossed from smoke-only to validation-ready.
 trail with recommendation stability, policy flip count, latest policy streak,
 claim-readiness counts, readiness streaks, and first-to-latest latency/cache
 proxy trends.
+
+After `connect-validate` runs, `validation_history.jsonl` and
+`validation_history.tsv` append one compact row per validation verdict. The
+matching `validation_history_summary.json/.md` exposes the latest verdict,
+plan-evaluation status, candidate, observed winner, and primary metric
+pass/tie/fail counts without storing raw prompts or raw metrics bodies.
 
 Validate a completed run before sharing it or treating its handoff as evidence:
 
@@ -200,6 +210,7 @@ GET /locality/recommendation
 GET /locality/experiment-plan
 GET /locality/live-window
 GET /locality/history-summary
+GET /locality/validation-history
 GET /locality/validation-handoff
 ```
 
@@ -220,6 +231,12 @@ GET /locality/validation-handoff
     "plan_type": "controlled_live_policy_comparison",
     "trial_arm_count": 3
   },
+  "validation_history_status": "mixed",
+  "latest_validation": {
+    "verdict": "confirmed",
+    "plan_evaluation_status": "mixed",
+    "validation_count": 1
+  },
   "connector_control": {
     "runtime_mutation_allowed": false,
     "allowed_next_action": "collect_controlled_validation"
@@ -231,6 +248,8 @@ GET /locality/validation-handoff
 `/locality/experiment-plan` serves `experiment_plan.json`.
 `/locality/live-window` serves `live_window_report.json`.
 `/locality/history-summary` serves `window_history_summary.json`.
+`/locality/validation-history` serves `validation_history_summary.json` once
+`connect-validate` has recorded at least one validation.
 `/locality/validation-handoff` serves `validation_handoff.json`.
 
 These endpoints are local inspection surfaces. They do not expose raw prompts,
@@ -243,7 +262,9 @@ The status response also links the history artifacts:
   "artifacts": {
     "window_history_jsonl": "window_history.jsonl",
     "window_history_tsv": "window_history.tsv",
-    "window_history_summary_json": "window_history_summary.json"
+    "window_history_summary_json": "window_history_summary.json",
+    "validation_history_jsonl": "validation_history.jsonl",
+    "validation_history_summary_json": "validation_history_summary.json"
   }
 }
 ```

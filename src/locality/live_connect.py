@@ -36,6 +36,8 @@ CURRENT_RECOMMENDATION_SCHEMA = "locality-current-recommendation-v1"
 LIVE_CONNECTOR_STATUS_SCHEMA = "locality-live-connector-status-v1"
 LIVE_WINDOW_HISTORY_ROW_SCHEMA = "locality-live-window-history-row-v1"
 LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA = "locality-live-window-history-summary-v1"
+LIVE_VALIDATION_HISTORY_ROW_SCHEMA = "locality-live-validation-history-row-v1"
+LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA = "locality-live-validation-history-summary-v1"
 LIVE_VALIDATION_HANDOFF_SCHEMA = "locality-live-validation-handoff-v1"
 LIVE_EXPERIMENT_PLAN_SCHEMA = "locality-live-experiment-plan-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
@@ -198,6 +200,9 @@ def build_live_connector_handler(
             if path == "/locality/history-summary":
                 self._send_json_file(out_dir / "window_history_summary.json")
                 return
+            if path == "/locality/validation-history":
+                self._send_json_file(out_dir / "validation_history_summary.json")
+                return
             if path == "/locality/validation-handoff":
                 self._send_json_file(out_dir / "validation_handoff.json")
                 return
@@ -224,6 +229,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     experiment_plan = _read_json_file(out_dir / "experiment_plan.json")
     report = _read_json_file(out_dir / "live_window_report.json")
     validation_handoff = _read_json_file(out_dir / "validation_handoff.json")
+    validation_history = _read_json_file(out_dir / "validation_history_summary.json")
     recommendation_status = (
         str(recommendation.get("status"))
         if isinstance(recommendation, dict) and recommendation.get("status") is not None
@@ -294,6 +300,13 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             else "missing"
         ),
         "experiment_plan": _status_experiment_plan(experiment_plan),
+        "validation_history_status": (
+            str(validation_history.get("status"))
+            if isinstance(validation_history, dict)
+            and validation_history.get("status") is not None
+            else "missing"
+        ),
+        "latest_validation": _status_latest_validation(validation_history),
         "connector_control": (
             connector_control if isinstance(connector_control, dict) else {}
         ),
@@ -304,6 +317,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "experiment_plan": "/locality/experiment-plan",
             "live_window": "/locality/live-window",
             "history_summary": "/locality/history-summary",
+            "validation_history": "/locality/validation-history",
             "validation_handoff": "/locality/validation-handoff",
         },
         "artifacts": {
@@ -318,6 +332,10 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "window_history_tsv": "window_history.tsv",
             "window_history_summary_json": "window_history_summary.json",
             "window_history_summary_markdown": "window_history_summary.md",
+            "validation_history_jsonl": "validation_history.jsonl",
+            "validation_history_tsv": "validation_history.tsv",
+            "validation_history_summary_json": "validation_history_summary.json",
+            "validation_history_summary_markdown": "validation_history_summary.md",
             "current_window_trace": "current_window/agent_trace.jsonl",
             "autolocality_best_policy": "autolocality/best_policy.json",
         },
@@ -1319,6 +1337,73 @@ def _record_window_history(
     return history_summary
 
 
+def record_live_validation_history(
+    *,
+    run_dir: Path,
+    validation_summary: dict[str, Any],
+    validation_dir: Path,
+) -> dict[str, Any]:
+    history_jsonl = run_dir / "validation_history.jsonl"
+    rows = _read_jsonl(history_jsonl)
+    rows.append(
+        _validation_history_row(
+            validation_summary=validation_summary,
+            validation_dir=validation_dir,
+        )
+    )
+    _write_text_atomic(
+        history_jsonl,
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+    )
+    _write_text_atomic(
+        run_dir / "validation_history.tsv",
+        _render_validation_history_tsv(rows),
+    )
+    history_summary = _summarize_validation_history_rows(rows)
+    _write_json_atomic(run_dir / "validation_history_summary.json", history_summary)
+    _write_text_atomic(
+        run_dir / "validation_history_summary.md",
+        render_validation_history_summary_markdown(history_summary),
+    )
+    return history_summary
+
+
+def render_validation_history_summary_markdown(summary: dict[str, Any]) -> str:
+    latest = _dict_value(summary.get("latest_validation"))
+    lines = [
+        "# Locality Live Validation History",
+        "",
+        f"Status: `{summary['status']}`",
+        f"Validations: {summary['validation_count']}",
+        "",
+        "## Latest Validation",
+        "",
+        "| Field | Value |",
+        "|---|---:|",
+        f"| Verdict | {_format_optional_text(latest.get('verdict'))} |",
+        f"| Plan evaluation | {_format_optional_text(latest.get('plan_evaluation_status'))} |",
+        f"| Plan ID | {_format_optional_text(latest.get('plan_id'))} |",
+        f"| Candidate | {_format_optional_text(latest.get('candidate_label'))} |",
+        f"| Observed winner | {_format_optional_text(latest.get('observed_winner_label'))} |",
+        f"| Passed comparisons | {_format_optional_text(latest.get('passed_comparison_count'))} |",
+        f"| Tied comparisons | {_format_optional_text(latest.get('tied_comparison_count'))} |",
+        f"| Failed comparisons | {_format_optional_text(latest.get('failed_comparison_count'))} |",
+        "",
+        "## Counts",
+        "",
+        "| Signal | Counts |",
+        "|---|---|",
+        f"| Verdicts | `{json.dumps(summary.get('verdict_counts', {}), sort_keys=True)}` |",
+        f"| Plan evaluations | `{json.dumps(summary.get('plan_evaluation_counts', {}), sort_keys=True)}` |",
+        "",
+        "## Boundary",
+        "",
+        str(summary["evidence_boundary"]),
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
     latest = _dict_value(summary.get("latest_window"))
     stability = _dict_value(summary.get("policy_stability"))
@@ -1575,6 +1660,145 @@ def _window_history_row(
         "metrics_reachable": metrics.get("reachable"),
         "relevant_metric_name_count": metrics.get("relevant_metric_name_count"),
     }
+
+
+def _validation_history_row(
+    *,
+    validation_summary: dict[str, Any],
+    validation_dir: Path,
+) -> dict[str, Any]:
+    provider_context = _dict_value(validation_summary.get("provider_context"))
+    plan = _dict_value(validation_summary.get("experiment_plan"))
+    candidate = _dict_value(plan.get("candidate"))
+    evaluation = _dict_value(validation_summary.get("plan_evaluation"))
+    observed = _dict_value(validation_summary.get("observed_winner"))
+    prediction = _dict_value(validation_summary.get("prediction"))
+    return {
+        "schema": LIVE_VALIDATION_HISTORY_ROW_SCHEMA,
+        "generated_at_utc": validation_summary.get("generated_at_utc"),
+        "validation_dir": _shareable_path_label(
+            validation_dir,
+            placeholder="<redacted-live-validation-dir>",
+        ),
+        "verdict": validation_summary.get("verdict") or validation_summary.get("status"),
+        "reason": validation_summary.get("reason"),
+        "plan_id": plan.get("plan_id"),
+        "plan_status": plan.get("status"),
+        "plan_type": plan.get("plan_type"),
+        "plan_evaluation_status": evaluation.get("status"),
+        "ledger_verdict": evaluation.get("ledger_verdict"),
+        "primary_metric_count": evaluation.get("primary_metric_count"),
+        "comparison_count": evaluation.get("comparison_count"),
+        "passed_comparison_count": evaluation.get("passed_comparison_count"),
+        "tied_comparison_count": evaluation.get("tied_comparison_count"),
+        "failed_comparison_count": evaluation.get("failed_comparison_count"),
+        "unknown_comparison_count": evaluation.get("unknown_comparison_count"),
+        "candidate_label": candidate.get("label"),
+        "candidate_replay_policy": candidate.get("replay_policy"),
+        "candidate_lease_ms": candidate.get("lease_ms"),
+        "candidate_min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        "predicted_label": prediction.get("label"),
+        "observed_winner_label": observed.get("label"),
+        "provider_label": provider_context.get("provider_label"),
+        "accelerator_label": provider_context.get("accelerator_label"),
+        "deployment_label": provider_context.get("deployment_label"),
+        "summary_artifact": "live_connect_validation_summary.json",
+    }
+
+
+def _summarize_validation_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    latest = rows[-1] if rows else {}
+    verdict_values = [_string_value(row.get("verdict")) for row in rows]
+    evaluation_values = [
+        _string_value(row.get("plan_evaluation_status")) for row in rows
+    ]
+    known_evaluations = [value for value in evaluation_values if value is not None]
+    latest_evaluation_streak = _latest_value_streak(known_evaluations)
+    return {
+        "schema": LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA,
+        "generated_at_utc": datetime.now(tz=UTC).isoformat(),
+        "status": _validation_history_status(known_evaluations),
+        "validation_count": len(rows),
+        "latest_validation": {
+            key: latest.get(key)
+            for key in (
+                "generated_at_utc",
+                "validation_dir",
+                "verdict",
+                "plan_id",
+                "plan_status",
+                "plan_type",
+                "plan_evaluation_status",
+                "ledger_verdict",
+                "primary_metric_count",
+                "comparison_count",
+                "passed_comparison_count",
+                "tied_comparison_count",
+                "failed_comparison_count",
+                "unknown_comparison_count",
+                "candidate_label",
+                "candidate_replay_policy",
+                "candidate_lease_ms",
+                "candidate_min_prefix_tokens",
+                "predicted_label",
+                "observed_winner_label",
+                "provider_label",
+                "accelerator_label",
+                "deployment_label",
+                "summary_artifact",
+            )
+        },
+        "verdict_counts": _count_strings(verdict_values),
+        "plan_evaluation_counts": _count_strings(evaluation_values),
+        "latest_plan_evaluation_streak": latest_evaluation_streak,
+        "artifacts": {
+            "validation_history_jsonl": "validation_history.jsonl",
+            "validation_history_tsv": "validation_history.tsv",
+            "validation_history_summary_json": "validation_history_summary.json",
+            "validation_history_summary_markdown": "validation_history_summary.md",
+        },
+        "evidence_boundary": (
+            "This history records compact validation verdicts and plan-evaluation "
+            "outcomes. It stores policy labels, provider labels, aggregate counts, "
+            "and redacted artifact labels only."
+        ),
+    }
+
+
+def _validation_history_status(known_evaluations: list[str]) -> str:
+    if not known_evaluations:
+        return "collecting"
+    latest = known_evaluations[-1]
+    if latest == "pass":
+        return "validated"
+    if latest == "mixed":
+        return "mixed"
+    if latest == "fail":
+        return "failed"
+    return "unknown"
+
+
+def _render_validation_history_tsv(rows: list[dict[str, Any]]) -> str:
+    fields = (
+        "generated_at_utc",
+        "verdict",
+        "plan_evaluation_status",
+        "plan_id",
+        "candidate_label",
+        "candidate_replay_policy",
+        "observed_winner_label",
+        "passed_comparison_count",
+        "tied_comparison_count",
+        "failed_comparison_count",
+        "unknown_comparison_count",
+        "provider_label",
+        "accelerator_label",
+    )
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore", delimiter="\t")
+    writer.writeheader()
+    writer.writerows(rows)
+    return buffer.getvalue()
 
 
 def _render_window_history_tsv(rows: list[dict[str, Any]]) -> str:
@@ -2470,6 +2694,24 @@ def _status_experiment_plan(value: Any) -> dict[str, Any]:
             if isinstance(item, dict)
         ],
         "blocker_count": len(_list_value(plan.get("blockers"))),
+    }
+
+
+def _status_latest_validation(value: Any) -> dict[str, Any]:
+    history = _dict_value(value)
+    latest = _dict_value(history.get("latest_validation"))
+    if not latest:
+        return {}
+    return {
+        "verdict": latest.get("verdict"),
+        "plan_id": latest.get("plan_id"),
+        "plan_evaluation_status": latest.get("plan_evaluation_status"),
+        "candidate_replay_policy": latest.get("candidate_replay_policy"),
+        "observed_winner_label": latest.get("observed_winner_label"),
+        "passed_comparison_count": latest.get("passed_comparison_count"),
+        "tied_comparison_count": latest.get("tied_comparison_count"),
+        "failed_comparison_count": latest.get("failed_comparison_count"),
+        "validation_count": history.get("validation_count"),
     }
 
 

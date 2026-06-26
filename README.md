@@ -596,6 +596,8 @@ runs/locality_connect_<timestamp>/experiment_plan.md
 runs/locality_connect_<timestamp>/validation_handoff.md
 runs/locality_connect_<timestamp>/window_history.tsv
 runs/locality_connect_<timestamp>/window_history_summary.md
+runs/locality_connect_<timestamp>/validation_history.tsv
+runs/locality_connect_<timestamp>/validation_history_summary.md
 runs/locality_connect_<timestamp>/autolocality/best_policy.json
 ```
 
@@ -631,7 +633,9 @@ That output includes `connect_check/`, `policy_validation_ledger.json/.md`, and
 validated `experiment_plan` so reviewers can connect the verdict to a specific
 candidate, baseline set, success metric set, and promotion gate. It also adds a
 `plan_evaluation` that marks primary metric comparisons as pass, tie, fail, or
-unknown across baselines.
+unknown across baselines. Each successful `connect-validate` appends the compact
+outcome to `validation_history.jsonl/.tsv` and refreshes
+`validation_history_summary.json/.md` on the connector run.
 
 Package the checked run, sanitized current-window trace, connector checks, and
 validation ledger into a single review packet:
@@ -656,6 +660,7 @@ http://127.0.0.1:8088/locality/recommendation
 http://127.0.0.1:8088/locality/experiment-plan
 http://127.0.0.1:8088/locality/live-window
 http://127.0.0.1:8088/locality/history-summary
+http://127.0.0.1:8088/locality/validation-history
 http://127.0.0.1:8088/locality/validation-handoff
 ```
 

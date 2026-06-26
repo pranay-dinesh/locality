@@ -20,9 +20,11 @@ from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_STATUS_SCHEMA,
     LIVE_EXPERIMENT_PLAN_SCHEMA,
+    LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA,
     LIVE_VALIDATION_HANDOFF_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
     build_live_connector_handler,
+    read_live_connector_status,
     scrape_metrics_snapshot,
     write_live_window_artifacts,
 )
@@ -331,6 +333,28 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert live_summary["plan_evaluation"]["passed_comparison_count"] == 3
     assert live_summary["plan_evaluation"]["tied_comparison_count"] == 1
     assert live_summary["plan_evaluation"]["failed_comparison_count"] == 0
+    validation_history = json.loads(
+        (artifacts.out_dir / "validation_history_summary.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert validation_history["schema"] == LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA
+    assert validation_history["status"] == "mixed"
+    assert validation_history["validation_count"] == 1
+    assert validation_history["latest_validation"]["verdict"] == "confirmed"
+    assert validation_history["latest_validation"]["plan_evaluation_status"] == "mixed"
+    assert validation_history["latest_validation"]["candidate_replay_policy"] == (
+        "agent-locality-lease"
+    )
+    assert "plan_evaluation_status" in (
+        artifacts.out_dir / "validation_history.tsv"
+    ).read_text(encoding="utf-8")
+    status_after_validation = read_live_connector_status(artifacts.out_dir)
+    assert status_after_validation["validation_history_status"] == "mixed"
+    assert status_after_validation["latest_validation"]["plan_evaluation_status"] == (
+        "mixed"
+    )
+    assert status_after_validation["latest_validation"]["validation_count"] == 1
     assert live_summary["connect_run"] == "<redacted-live-connect-run>"
     assert live_summary["validation_evidence"] == "<redacted-validation-evidence>"
     assert live_summary["validation_metrics"]["predicted_observation"]["label"] == (
@@ -392,6 +416,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
             "connect/current_recommendation.json",
             "connect/experiment_plan.json",
             "connect/validation_handoff.json",
+            "connect/validation_history_summary.json",
             "connect/current_window/agent_trace.jsonl",
             "connect/autolocality/best_policy.json",
             "validation/connect_check/live_connect_check.json",
@@ -911,6 +936,27 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "accelerator_label": "test-gpu",
         },
     )
+    (out_dir / "validation_history_summary.json").write_text(
+        json.dumps(
+            {
+                "schema": LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA,
+                "status": "mixed",
+                "validation_count": 1,
+                "latest_validation": {
+                    "verdict": "confirmed",
+                    "plan_id": "locality-live-policy-comparison:unit",
+                    "plan_evaluation_status": "mixed",
+                    "candidate_replay_policy": "agent-locality-lease",
+                    "observed_winner_label": "agent-locality-lease@250ms",
+                    "passed_comparison_count": 3,
+                    "tied_comparison_count": 1,
+                    "failed_comparison_count": 0,
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
     config = GatewayConfig(
         upstream_base_url="http://127.0.0.1:1/v1",
         trace_dir=trace_dir,
@@ -930,6 +976,7 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         experiment_plan = get_json(server.server_port, "/locality/experiment-plan")
         live_window = get_json(server.server_port, "/locality/live-window")
         history_summary = get_json(server.server_port, "/locality/history-summary")
+        validation_history = get_json(server.server_port, "/locality/validation-history")
         validation_handoff = get_json(server.server_port, "/locality/validation-handoff")
         health = get_json(server.server_port, "/health")
 
@@ -945,12 +992,16 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
         assert status["endpoints"]["experiment_plan"] == "/locality/experiment-plan"
         assert status["endpoints"]["history_summary"] == "/locality/history-summary"
+        assert status["endpoints"]["validation_history"] == "/locality/validation-history"
         assert status["endpoints"]["validation_handoff"] == "/locality/validation-handoff"
         assert status["artifacts"]["window_history_tsv"] == "window_history.tsv"
         assert status["artifacts"]["validation_handoff_json"] == "validation_handoff.json"
         assert status["artifacts"]["experiment_plan_json"] == "experiment_plan.json"
         assert status["artifacts"]["window_history_summary_json"] == (
             "window_history_summary.json"
+        )
+        assert status["artifacts"]["validation_history_summary_json"] == (
+            "validation_history_summary.json"
         )
         assert status["dry_run_only"] is True
         assert status["optimization_hypothesis"]["status"] == "present"
@@ -963,6 +1014,9 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         )
         assert status["experiment_plan"]["trial_arm_count"] == 3
         assert "warm_ttft_p50_ms_delta" in status["experiment_plan"]["success_metrics"]
+        assert status["validation_history_status"] == "mixed"
+        assert status["latest_validation"]["plan_evaluation_status"] == "mixed"
+        assert status["latest_validation"]["validation_count"] == 1
         assert status["connector_control"]["runtime_mutation_allowed"] is False
         assert status["connector_control"]["allowed_next_action"] == (
             "collect_controlled_validation"
@@ -979,6 +1033,8 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert live_window["validation_readiness"]["required_status"] == "pass"
         assert history_summary["schema"] == "locality-live-window-history-summary-v1"
         assert history_summary["window_count"] == 1
+        assert validation_history["schema"] == LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA
+        assert validation_history["status"] == "mixed"
         assert validation_handoff["schema"] == LIVE_VALIDATION_HANDOFF_SCHEMA
         assert validation_handoff["status"] == "ready"
         assert health["status"] == "ok"

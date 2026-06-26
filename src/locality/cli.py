@@ -93,6 +93,7 @@ from locality.live_connect import (
     DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC,
     DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC,
     DEFAULT_CONNECT_MIN_REQUESTS,
+    record_live_validation_history,
     run_live_connector_server,
 )
 from locality.live_connect_archive import (
@@ -2070,6 +2071,11 @@ def _write_connect_validation_summary(
     (out_dir / "live_connect_validation_summary.md").write_text(
         _render_connect_validation_summary(payload),
         encoding="utf-8",
+    )
+    record_live_validation_history(
+        run_dir=run,
+        validation_summary=payload,
+        validation_dir=out_dir,
     )
 
 

@@ -53,6 +53,10 @@ _OPTIONAL_CONNECT_ARTIFACTS = (
     "autolocality/policy_autotune_report.md",
     "autolocality/results.tsv",
     "autolocality/progress.json",
+    "validation_history.jsonl",
+    "validation_history.tsv",
+    "validation_history_summary.json",
+    "validation_history_summary.md",
 )
 _REQUIRED_VALIDATION_ARTIFACTS = (
     "connect_check/live_connect_check.json",
