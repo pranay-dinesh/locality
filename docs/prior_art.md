@@ -22,11 +22,17 @@ The workflow is:
 sanitized agent trace
 -> offline replay / autotune
 -> report-only runtime policy pack
--> optional lightweight gateway validation
+-> optional live advisory connector / lightweight gateway validation
 ```
 
 That is different from building a model server, Kubernetes control plane,
 custom CUDA stack, or full distributed serving platform.
+
+`locality connect` extends this lane into live traffic, but only as a dry-run
+advisory loop in v1. It observes proxy-visible request shape, prefix hashes,
+timings, duplicate subcalls, worker labels, and optional aggregate metrics. It
+does not claim exact per-request KV-cache attribution or engine scheduler
+control unless a future engine integration supplies that evidence.
 
 ## Practical Systems
 
@@ -92,6 +98,7 @@ privacy-preserving traces
 -> workload profile
 -> routing/context policy replay
 -> autotuned policy pack
+-> rolling live advisory window
 -> small live validation packet
 -> human-readable tradeoff report
 ```

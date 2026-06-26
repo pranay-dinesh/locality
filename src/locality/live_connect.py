@@ -1,0 +1,946 @@
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Iterable
+
+from locality.agent_gateway import GatewayConfig, GatewayState, build_gateway_handler
+from locality.policy_autotune import (
+    DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
+    PolicyAutotuneReport,
+    autolocality_best_policy_to_dict,
+    run_policy_autotune,
+)
+from locality.policy_replay import (
+    DEFAULT_POLICY_SWEEP_LEASE_MS,
+    ReplayRequest,
+    _shareable_path_label,
+    infer_replay_workers,
+    load_replay_requests,
+)
+from locality.trace_check import trace_validation_report_to_dict, validate_agent_trace
+
+LIVE_WINDOW_REPORT_SCHEMA = "locality-live-window-report-v1"
+CURRENT_RECOMMENDATION_SCHEMA = "locality-current-recommendation-v1"
+DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
+DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC = 300.0
+DEFAULT_CONNECT_MIN_REQUESTS = 4
+DEFAULT_CONNECT_METRICS_TIMEOUT_SEC = 1.0
+
+_RELEVANT_PROMETHEUS_NAME_PARTS = (
+    "cache",
+    "decode",
+    "generation",
+    "gpu",
+    "hit",
+    "latency",
+    "miss",
+    "prefix",
+    "prefill",
+    "request",
+    "tpot",
+    "ttft",
+    "token",
+    "vllm",
+    "sglang",
+)
+
+
+@dataclass(frozen=True)
+class LiveWindowArtifacts:
+    out_dir: Path
+    report_json: Path
+    report_markdown: Path
+    recommendation_json: Path
+    snapshot_dir: Path
+    report: dict[str, Any]
+    recommendation: dict[str, Any]
+
+
+def run_live_connector_server(
+    *,
+    gateway_config: GatewayConfig,
+    host: str,
+    port: int,
+    out_dir: Path,
+    metrics_url: str | None = None,
+    analysis_interval_sec: float = DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC,
+    analysis_window_sec: float | None = DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC,
+    min_requests: int = DEFAULT_CONNECT_MIN_REQUESTS,
+    workers: Iterable[str] = (),
+    lease_ms_candidates: Iterable[int] = DEFAULT_POLICY_SWEEP_LEASE_MS,
+    min_prefix_tokens_candidates: Iterable[int] = DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
+    default_lease_ms: int = 30_000,
+) -> None:
+    """Run the live connector proxy and refresh advisory artifacts in the background."""
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stop_event = threading.Event()
+    write_live_window_artifacts(
+        trace_dir=gateway_config.trace_dir,
+        out_dir=out_dir,
+        metrics_url=metrics_url,
+        analysis_window_sec=analysis_window_sec,
+        min_requests=min_requests,
+        workers=workers,
+        lease_ms_candidates=lease_ms_candidates,
+        min_prefix_tokens_candidates=min_prefix_tokens_candidates,
+        default_lease_ms=default_lease_ms,
+    )
+    analyzer_thread = threading.Thread(
+        target=_analysis_loop,
+        kwargs={
+            "stop_event": stop_event,
+            "trace_dir": gateway_config.trace_dir,
+            "out_dir": out_dir,
+            "metrics_url": metrics_url,
+            "analysis_interval_sec": analysis_interval_sec,
+            "analysis_window_sec": analysis_window_sec,
+            "min_requests": min_requests,
+            "workers": tuple(workers),
+            "lease_ms_candidates": tuple(lease_ms_candidates),
+            "min_prefix_tokens_candidates": tuple(min_prefix_tokens_candidates),
+            "default_lease_ms": default_lease_ms,
+        },
+        daemon=True,
+    )
+    analyzer_thread.start()
+
+    state = GatewayState(config=gateway_config)
+    server = ThreadingHTTPServer((host, port), build_gateway_handler(state))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        return
+    finally:
+        stop_event.set()
+        server.server_close()
+        analyzer_thread.join(timeout=5)
+        write_live_window_artifacts(
+            trace_dir=gateway_config.trace_dir,
+            out_dir=out_dir,
+            metrics_url=metrics_url,
+            analysis_window_sec=analysis_window_sec,
+            min_requests=min_requests,
+            workers=workers,
+            lease_ms_candidates=lease_ms_candidates,
+            min_prefix_tokens_candidates=min_prefix_tokens_candidates,
+            default_lease_ms=default_lease_ms,
+        )
+
+
+def write_live_window_artifacts(
+    *,
+    trace_dir: Path,
+    out_dir: Path,
+    metrics_url: str | None = None,
+    analysis_window_sec: float | None = DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC,
+    min_requests: int = DEFAULT_CONNECT_MIN_REQUESTS,
+    workers: Iterable[str] = (),
+    lease_ms_candidates: Iterable[int] = DEFAULT_POLICY_SWEEP_LEASE_MS,
+    min_prefix_tokens_candidates: Iterable[int] = DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
+    default_lease_ms: int = 30_000,
+    metrics_timeout_sec: float = DEFAULT_CONNECT_METRICS_TIMEOUT_SEC,
+) -> LiveWindowArtifacts:
+    """Write the current live-window report and dry-run recommendation artifacts."""
+
+    generated_at = datetime.now(tz=UTC)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    trace_path = trace_dir / "agent_trace.jsonl"
+    raw_rows = _read_jsonl(trace_path)
+    window_rows = _filter_window_rows(
+        raw_rows,
+        generated_at=generated_at,
+        analysis_window_sec=analysis_window_sec,
+    )
+    current_window_dir = out_dir / "current_window"
+    current_window_dir.mkdir(parents=True, exist_ok=True)
+    current_trace_path = current_window_dir / "agent_trace.jsonl"
+    current_trace_path.write_text(
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in window_rows),
+        encoding="utf-8",
+    )
+
+    trace_check: dict[str, Any] | None = None
+    requests: list[ReplayRequest] = []
+    skipped_non_llm_count = 0
+    worker_ids: tuple[str, ...] = ()
+    worker_warnings: list[str] = []
+    inferred_worker_count: int | None = None
+    load_error: str | None = None
+    if window_rows:
+        try:
+            validation = validate_agent_trace(
+                trace_path=current_window_dir,
+                out_dir=out_dir / "trace_check",
+            )
+            trace_check = trace_validation_report_to_dict(validation)
+            requests, skipped_non_llm_count = load_replay_requests(
+                current_trace_path,
+                default_lease_ms=default_lease_ms,
+            )
+            worker_ids, worker_warnings, inferred_worker_count = infer_replay_workers(
+                requests,
+                workers,
+            )
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            load_error = str(exc)
+
+    metrics_snapshot = scrape_metrics_snapshot(
+        metrics_url,
+        timeout_sec=metrics_timeout_sec,
+    )
+    autotune_report: PolicyAutotuneReport | None = None
+    autotune_error: str | None = None
+    if load_error is None and len(requests) >= min_requests:
+        try:
+            autotune_report = run_policy_autotune(
+                trace_path=current_window_dir,
+                out_dir=out_dir / "autolocality",
+                workers=workers,
+                lease_ms_candidates=lease_ms_candidates,
+                min_prefix_tokens_candidates=min_prefix_tokens_candidates,
+                default_lease_ms=default_lease_ms,
+            )
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            autotune_error = str(exc)
+
+    recommendation = _build_current_recommendation(
+        request_count=len(requests),
+        min_requests=min_requests,
+        load_error=load_error,
+        autotune_error=autotune_error,
+        autotune_report=autotune_report,
+        trace_check=trace_check,
+    )
+    report = _build_live_window_report(
+        generated_at=generated_at,
+        trace_dir=trace_dir,
+        current_window_dir=current_window_dir,
+        raw_rows=raw_rows,
+        window_rows=window_rows,
+        analysis_window_sec=analysis_window_sec,
+        request_count=len(requests),
+        skipped_non_llm_count=skipped_non_llm_count,
+        worker_ids=worker_ids,
+        worker_warnings=worker_warnings,
+        inferred_worker_count=inferred_worker_count,
+        load_error=load_error,
+        trace_check=trace_check,
+        metrics_snapshot=metrics_snapshot,
+        recommendation=recommendation,
+        autotune_report=autotune_report,
+        autotune_error=autotune_error,
+    )
+
+    report_json = out_dir / "live_window_report.json"
+    report_markdown = out_dir / "live_window_report.md"
+    recommendation_json = out_dir / "current_recommendation.json"
+    report_json.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
+    report_markdown.write_text(render_live_window_markdown(report), encoding="utf-8")
+    recommendation_json.write_text(
+        json.dumps(recommendation, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    snapshot_dir = _unique_snapshot_dir(out_dir / "windows", generated_at)
+    snapshot_dir.mkdir(parents=True, exist_ok=True)
+    (snapshot_dir / "live_window_report.json").write_text(
+        json.dumps(report, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (snapshot_dir / "current_recommendation.json").write_text(
+        json.dumps(recommendation, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    return LiveWindowArtifacts(
+        out_dir=out_dir,
+        report_json=report_json,
+        report_markdown=report_markdown,
+        recommendation_json=recommendation_json,
+        snapshot_dir=snapshot_dir,
+        report=report,
+        recommendation=recommendation,
+    )
+
+
+def scrape_metrics_snapshot(
+    metrics_url: str | None,
+    *,
+    timeout_sec: float = DEFAULT_CONNECT_METRICS_TIMEOUT_SEC,
+) -> dict[str, Any]:
+    if not metrics_url:
+        return {
+            "configured": False,
+            "reachable": False,
+            "source_boundary": "No metrics URL was configured.",
+        }
+    try:
+        with urllib.request.urlopen(metrics_url, timeout=timeout_sec) as response:
+            status_code = int(response.status)
+            payload = response.read(1024 * 1024)
+    except (OSError, urllib.error.URLError) as exc:
+        return {
+            "configured": True,
+            "reachable": False,
+            "url": _redact_url(metrics_url),
+            "error": str(exc),
+            "source_boundary": (
+                "Metrics are optional aggregate evidence. Locality still writes "
+                "proxy-observed live-window artifacts without them."
+            ),
+        }
+    text = payload.decode("utf-8", errors="replace")
+    sample_count = 0
+    metric_names: set[str] = set()
+    relevant_names: set[str] = set()
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        sample_count += 1
+        name = stripped.split(None, 1)[0].split("{", 1)[0]
+        if not name:
+            continue
+        metric_names.add(name)
+        lowered = name.lower()
+        if any(part in lowered for part in _RELEVANT_PROMETHEUS_NAME_PARTS):
+            relevant_names.add(name)
+    return {
+        "configured": True,
+        "reachable": 200 <= status_code < 400,
+        "url": _redact_url(metrics_url),
+        "status_code": status_code,
+        "sample_count": sample_count,
+        "metric_name_count": len(metric_names),
+        "relevant_metric_name_count": len(relevant_names),
+        "relevant_metric_names": sorted(relevant_names)[:40],
+        "source_boundary": (
+            "Prometheus scraping gives aggregate engine/provider signals only. "
+            "It is not request-level KV-cache attribution unless the engine exposes that."
+        ),
+    }
+
+
+def render_live_window_markdown(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    prefix = report["prefix_and_cache_signals"]
+    latency = report["latency"]
+    recommendation = report["current_recommendation"]
+    lines = [
+        "# Locality Live Window",
+        "",
+        f"Status: `{report['status']}`",
+        f"Generated: `{report['generated_at_utc']}`",
+        f"Trace: `{report['trace']['trace_dir']}`",
+        "",
+        "## Recommendation",
+        "",
+        f"Mode: `{recommendation['mode']}`",
+        f"Status: `{recommendation['status']}`",
+        "",
+        recommendation["reason"],
+        "",
+        "## Window Summary",
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        f"| Replayable LLM requests | {summary['request_count']} |",
+        f"| Routed GPU calls | {summary['routed_gpu_call_count']} |",
+        f"| Sessions | {summary['session_count']} |",
+        f"| Workers | {summary['worker_count']} |",
+        f"| Success rate | {_format_optional_ratio(summary['success_rate'])} |",
+        "",
+        "## Latency",
+        "",
+        "| Metric | p50 | p95 | p99 |",
+        "|---|---:|---:|---:|",
+        (
+            "| Latency ms | "
+            f"{_format_optional_float(latency['latency_ms']['p50'])} | "
+            f"{_format_optional_float(latency['latency_ms']['p95'])} | "
+            f"{_format_optional_float(latency['latency_ms']['p99'])} |"
+        ),
+        (
+            "| Prefill/TTFT ms | "
+            f"{_format_optional_float(latency['prefill_ms']['p50'])} | "
+            f"{_format_optional_float(latency['prefill_ms']['p95'])} | "
+            f"{_format_optional_float(latency['prefill_ms']['p99'])} |"
+        ),
+        (
+            "| Decode ms | "
+            f"{_format_optional_float(latency['decode_ms']['p50'])} | "
+            f"{_format_optional_float(latency['decode_ms']['p95'])} | "
+            f"{_format_optional_float(latency['decode_ms']['p99'])} |"
+        ),
+        "",
+        "## Prefix And Cache Signals",
+        "",
+        "| Signal | Value |",
+        "|---|---:|",
+        f"| Unique prefix hashes | {prefix['unique_prefix_count']} |",
+        f"| Repeated-prefix rows | {prefix['repeated_prefix_row_count']} |",
+        f"| Repeated-prefix rate | {_format_optional_ratio(prefix['repeated_prefix_rate'])} |",
+        f"| Response-cache hits | {prefix['response_cache_hit_count']} |",
+        f"| Duplicate subcalls observed | {prefix['duplicate_request_count']} |",
+        (
+            "| Observed cold-prefix recompute proxy tokens | "
+            f"{prefix['observed_cold_prefix_recompute_proxy_tokens']} |"
+        ),
+        "",
+        "## Boundary",
+        "",
+        report["evidence_boundary"],
+        "",
+    ]
+    artifacts = report.get("artifacts", {})
+    if artifacts:
+        lines.extend(["## Artifacts", ""])
+        for label, path in artifacts.items():
+            lines.append(f"- `{label}`: `{path}`")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def _analysis_loop(
+    *,
+    stop_event: threading.Event,
+    trace_dir: Path,
+    out_dir: Path,
+    metrics_url: str | None,
+    analysis_interval_sec: float,
+    analysis_window_sec: float | None,
+    min_requests: int,
+    workers: Iterable[str],
+    lease_ms_candidates: Iterable[int],
+    min_prefix_tokens_candidates: Iterable[int],
+    default_lease_ms: int,
+) -> None:
+    while not stop_event.wait(max(1.0, analysis_interval_sec)):
+        try:
+            write_live_window_artifacts(
+                trace_dir=trace_dir,
+                out_dir=out_dir,
+                metrics_url=metrics_url,
+                analysis_window_sec=analysis_window_sec,
+                min_requests=min_requests,
+                workers=workers,
+                lease_ms_candidates=lease_ms_candidates,
+                min_prefix_tokens_candidates=min_prefix_tokens_candidates,
+                default_lease_ms=default_lease_ms,
+            )
+        except Exception:
+            # The proxy path must keep serving even if advisory artifact refresh fails.
+            continue
+
+
+def _build_live_window_report(
+    *,
+    generated_at: datetime,
+    trace_dir: Path,
+    current_window_dir: Path,
+    raw_rows: list[dict[str, Any]],
+    window_rows: list[dict[str, Any]],
+    analysis_window_sec: float | None,
+    request_count: int,
+    skipped_non_llm_count: int,
+    worker_ids: tuple[str, ...],
+    worker_warnings: list[str],
+    inferred_worker_count: int | None,
+    load_error: str | None,
+    trace_check: dict[str, Any] | None,
+    metrics_snapshot: dict[str, Any],
+    recommendation: dict[str, Any],
+    autotune_report: PolicyAutotuneReport | None,
+    autotune_error: str | None,
+) -> dict[str, Any]:
+    summary = _summarize_window_rows(window_rows, request_count=request_count)
+    status = _report_status(
+        request_count=request_count,
+        min_requests=int(recommendation["min_requests"]),
+        load_error=load_error,
+        autotune_error=autotune_error,
+    )
+    artifacts = {
+        "live_window_report_json": "live_window_report.json",
+        "live_window_report_markdown": "live_window_report.md",
+        "current_recommendation_json": "current_recommendation.json",
+        "current_window_trace": "current_window/agent_trace.jsonl",
+    }
+    if autotune_report is not None:
+        artifacts.update(
+            {
+                "autolocality_report": "autolocality/policy_autotune_report.json",
+                "autolocality_results": "autolocality/results.tsv",
+                "autolocality_progress": "autolocality/progress.json",
+                "autolocality_best_policy": "autolocality/best_policy.json",
+            }
+        )
+    return {
+        "schema": LIVE_WINDOW_REPORT_SCHEMA,
+        "generated_at_utc": generated_at.isoformat(),
+        "status": status,
+        "mode": "live-advisory",
+        "dry_run_only": True,
+        "trace": {
+            "trace_dir": _shareable_path_label(trace_dir),
+            "current_window_dir": _shareable_path_label(current_window_dir),
+            "raw_row_count_since_start": len(raw_rows),
+            "window_row_count": len(window_rows),
+            "analysis_window_sec": analysis_window_sec,
+        },
+        "summary": summary,
+        "latency": _latency_summary(window_rows),
+        "tokens": _token_summary(window_rows),
+        "prefix_and_cache_signals": _prefix_and_cache_summary(window_rows),
+        "worker_context": {
+            "worker_ids": list(worker_ids),
+            "worker_count": len(worker_ids),
+            "inferred_worker_count": inferred_worker_count,
+            "warnings": worker_warnings,
+            "skipped_non_llm_count": skipped_non_llm_count,
+        },
+        "trace_check": trace_check,
+        "metrics": metrics_snapshot,
+        "current_recommendation": recommendation,
+        "autolocality": _autotune_summary(autotune_report, autotune_error),
+        "artifacts": artifacts,
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": (
+                "sanitized hashes, counters, timings, worker labels, and policy "
+                "parameters only"
+            ),
+        },
+        "evidence_boundary": (
+            "This live connector observes OpenAI-compatible proxy traffic and optional "
+            "aggregate metrics. Exact per-request KV-cache hits, eviction causes, and "
+            "GPU scheduler decisions require engine instrumentation."
+        ),
+    }
+
+
+def _build_current_recommendation(
+    *,
+    request_count: int,
+    min_requests: int,
+    load_error: str | None,
+    autotune_error: str | None,
+    autotune_report: PolicyAutotuneReport | None,
+    trace_check: dict[str, Any] | None,
+) -> dict[str, Any]:
+    base = {
+        "schema": CURRENT_RECOMMENDATION_SCHEMA,
+        "mode": "dry-run-live-advisory",
+        "dry_run_only": True,
+        "validation_required": True,
+        "request_count": request_count,
+        "min_requests": min_requests,
+        "evidence_boundary": (
+            "Recommendation is based on proxy-visible sanitized counters plus optional "
+            "aggregate metrics. Treat it as a hypothesis until validated on a live "
+            "policy comparison."
+        ),
+    }
+    if load_error is not None:
+        return {
+            **base,
+            "status": "error",
+            "reason": f"Could not parse the current live window: {load_error}",
+            "policy": None,
+        }
+    if request_count < min_requests:
+        return {
+            **base,
+            "status": "collecting",
+            "reason": (
+                f"Only {request_count} replayable LLM rows are available. "
+                f"Collect at least {min_requests} before running AutoLocality."
+            ),
+            "policy": None,
+        }
+    if autotune_error is not None:
+        return {
+            **base,
+            "status": "error",
+            "reason": f"AutoLocality could not evaluate the live window: {autotune_error}",
+            "policy": None,
+        }
+    if autotune_report is None:
+        return {
+            **base,
+            "status": "collecting",
+            "reason": "No AutoLocality result is available for this window yet.",
+            "policy": None,
+        }
+    best_policy = autolocality_best_policy_to_dict(autotune_report)
+    trace_status = str(trace_check.get("status")) if trace_check is not None else "unknown"
+    return {
+        **base,
+        "status": "ready",
+        "trace_check_status": trace_status,
+        "reason": str(autotune_report.recommendation["reason"]),
+        "policy": best_policy["policy"],
+        "best_baseline": best_policy["best_baseline"],
+        "baseline_deltas": best_policy["baseline_deltas"],
+        "next_step": (
+            "Use this as a live-window hypothesis. Validate with a controlled "
+            "round-robin/session-affinity/prefix-aware/lease comparison before "
+            "changing production routing."
+        ),
+    }
+
+
+def _autotune_summary(
+    report: PolicyAutotuneReport | None,
+    error: str | None,
+) -> dict[str, Any]:
+    if error is not None:
+        return {"status": "error", "error": error}
+    if report is None:
+        return {"status": "not_run"}
+    return {
+        "status": "complete",
+        "winner": autolocality_best_policy_to_dict(report)["policy"],
+        "best_baseline": autolocality_best_policy_to_dict(report)["best_baseline"],
+        "candidate_count": len(report.candidates),
+        "worker_ids": list(report.worker_ids),
+        "artifacts": {
+            "results_tsv": "autolocality/results.tsv",
+            "progress_json": "autolocality/progress.json",
+            "best_policy_json": "autolocality/best_policy.json",
+        },
+    }
+
+
+def _summarize_window_rows(
+    rows: list[dict[str, Any]],
+    *,
+    request_count: int,
+) -> dict[str, Any]:
+    sessions = {
+        value
+        for row in rows
+        for value in (_first_str(row, ("session_affinity_key", "session_id")),)
+        if value is not None
+    }
+    workers = {
+        value
+        for row in rows
+        for value in (_row_worker_id(row),)
+        if value is not None
+    }
+    successes = [_optional_bool(row.get("success")) for row in rows]
+    known_successes = [value for value in successes if value is not None]
+    routed = sum(1 for row in rows if _optional_bool(row.get("gpu_call_required")) is not False)
+    return {
+        "request_count": request_count,
+        "row_count": len(rows),
+        "routed_gpu_call_count": routed,
+        "session_count": len(sessions),
+        "worker_count": len(workers),
+        "success_count": sum(1 for value in known_successes if value),
+        "success_rate": _ratio(
+            sum(1 for value in known_successes if value),
+            len(known_successes),
+        ),
+        "window_start_time": _min_time(rows),
+        "window_end_time": _max_time(rows),
+    }
+
+
+def _latency_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "latency_ms": _percentile_summary(_numeric_values(rows, "latency_ms")),
+        "prefill_ms": _percentile_summary(
+            _numeric_values(rows, "prefill_ms") + _numeric_values(rows, "ttft_ms")
+        ),
+        "decode_ms": _percentile_summary(_numeric_values(rows, "decode_ms")),
+    }
+
+
+def _token_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    prompt_tokens = _int_values(rows, "prompt_tokens")
+    output_tokens = _int_values(rows, "output_tokens")
+    return {
+        "prompt_tokens_total": sum(prompt_tokens),
+        "output_tokens_total": sum(output_tokens),
+        "prompt_tokens_estimated_count": sum(
+            1 for row in rows if _optional_bool(row.get("prompt_tokens_estimated"))
+        ),
+        "output_tokens_estimated_count": sum(
+            1 for row in rows if _optional_bool(row.get("output_tokens_estimated"))
+        ),
+        "prompt_tokens_p95": _percentile(prompt_tokens, 95),
+        "output_tokens_p95": _percentile(output_tokens, 95),
+    }
+
+
+def _prefix_and_cache_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    prefix_hashes = [value for row in rows if (value := _first_str(row, ("prefix_hash",)))]
+    repeated_count = sum(1 for row in rows if _row_repeated_prefix(row))
+    cache_hits = sum(1 for row in rows if _optional_bool(row.get("response_cache_hit")))
+    duplicates = sum(1 for row in rows if _optional_bool(row.get("duplicate_request_observed")))
+    cacheable_prefix_tokens = _int_values(rows, "cacheable_prefix_tokens_estimated")
+    compaction_saved_tokens = _int_values(rows, "context_compaction_saved_tokens_estimated")
+    compaction_opportunity_tokens = _int_values(rows, "context_compaction_opportunity_tokens")
+    return {
+        "unique_prefix_count": len(set(prefix_hashes)),
+        "repeated_prefix_row_count": repeated_count,
+        "repeated_prefix_rate": _ratio(repeated_count, len(prefix_hashes)),
+        "response_cache_hit_count": cache_hits,
+        "response_cache_hit_rate": _ratio(cache_hits, len(rows)),
+        "duplicate_request_count": duplicates,
+        "cacheable_prefix_tokens_total": sum(cacheable_prefix_tokens),
+        "compaction_saved_tokens_total": sum(compaction_saved_tokens),
+        "compaction_opportunity_tokens_total": sum(compaction_opportunity_tokens),
+        "observed_cold_prefix_recompute_proxy_tokens": (
+            _observed_cold_prefix_recompute_proxy_tokens(rows)
+        ),
+        "signal_boundary": (
+            "Prefix-cache hits and misses are proxy-visible repeated-prefix signals "
+            "unless engine metrics or KV events are joined."
+        ),
+    }
+
+
+def _observed_cold_prefix_recompute_proxy_tokens(rows: list[dict[str, Any]]) -> int:
+    seen_globally: set[str] = set()
+    seen_by_worker: dict[str, set[str]] = {}
+    missed_tokens = 0
+    for row in rows:
+        prefix_hash = _first_str(row, ("prefix_hash",))
+        worker_id = _row_worker_id(row)
+        if prefix_hash is None or worker_id is None:
+            continue
+        worker_seen = seen_by_worker.setdefault(worker_id, set())
+        if prefix_hash in seen_globally and prefix_hash not in worker_seen:
+            missed_tokens += _first_int(row, ("cacheable_prefix_tokens_estimated",)) or 0
+        seen_globally.add(prefix_hash)
+        worker_seen.add(prefix_hash)
+    return missed_tokens
+
+
+def _report_status(
+    *,
+    request_count: int,
+    min_requests: int,
+    load_error: str | None,
+    autotune_error: str | None,
+) -> str:
+    if load_error is not None or autotune_error is not None:
+        return "error"
+    if request_count < min_requests:
+        return "collecting"
+    return "ready"
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows: list[dict[str, Any]] = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip():
+            continue
+        value = json.loads(line)
+        if isinstance(value, dict):
+            rows.append(value)
+    return rows
+
+
+def _filter_window_rows(
+    rows: list[dict[str, Any]],
+    *,
+    generated_at: datetime,
+    analysis_window_sec: float | None,
+) -> list[dict[str, Any]]:
+    if analysis_window_sec is None or analysis_window_sec <= 0:
+        return list(rows)
+    cutoff = generated_at - timedelta(seconds=analysis_window_sec)
+    filtered: list[dict[str, Any]] = []
+    for row in rows:
+        row_time = _row_datetime(row)
+        if row_time is None or row_time >= cutoff:
+            filtered.append(row)
+    return filtered
+
+
+def _row_datetime(row: dict[str, Any]) -> datetime | None:
+    for key in ("start_time", "end_time", "timestamp", "created_at"):
+        value = row.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
+    return None
+
+
+def _numeric_values(rows: list[dict[str, Any]], key: str) -> list[float]:
+    values: list[float] = []
+    for row in rows:
+        value = _optional_float(row.get(key))
+        if value is not None:
+            values.append(value)
+    return values
+
+
+def _int_values(rows: list[dict[str, Any]], key: str) -> list[int]:
+    values: list[int] = []
+    for row in rows:
+        value = _optional_int(row.get(key))
+        if value is not None:
+            values.append(value)
+    return values
+
+
+def _percentile_summary(values: list[float]) -> dict[str, float | None]:
+    return {
+        "p50": _percentile(values, 50),
+        "p95": _percentile(values, 95),
+        "p99": _percentile(values, 99),
+        "count": float(len(values)),
+    }
+
+
+def _percentile(values: list[float] | list[int], percentile: int) -> float | None:
+    if not values:
+        return None
+    ordered = sorted(float(value) for value in values)
+    rank = max(0, min(len(ordered) - 1, math.ceil((percentile / 100.0) * len(ordered)) - 1))
+    return round(ordered[rank], 3)
+
+
+def _ratio(numerator: int, denominator: int) -> float | None:
+    if denominator <= 0:
+        return None
+    return round(numerator / denominator, 6)
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _optional_int(value: Any) -> int | None:
+    number = _optional_float(value)
+    if number is None:
+        return None
+    return int(number)
+
+
+def _optional_bool(value: Any) -> bool | None:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"true", "yes", "1"}:
+            return True
+        if lowered in {"false", "no", "0"}:
+            return False
+    return None
+
+
+def _first_str(row: dict[str, Any], keys: tuple[str, ...]) -> str | None:
+    for key in keys:
+        value = row.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return None
+
+
+def _first_int(row: dict[str, Any], keys: tuple[str, ...]) -> int | None:
+    for key in keys:
+        value = _optional_int(row.get(key))
+        if value is not None:
+            return value
+    return None
+
+
+def _row_worker_id(row: dict[str, Any]) -> str | None:
+    return _first_str(
+        row,
+        ("upstream_id", "observed_worker_id", "preferred_worker_id", "worker_id", "instance_id"),
+    )
+
+
+def _row_repeated_prefix(row: dict[str, Any]) -> bool:
+    prefix_hits = _optional_int(row.get("prefix_cache_hits"))
+    if prefix_hits is not None:
+        return prefix_hits > 0
+    for key in ("prefix_cache_hit", "repeated_prefix_observed"):
+        value = _optional_bool(row.get(key))
+        if value is not None:
+            return value
+    return False
+
+
+def _min_time(rows: list[dict[str, Any]]) -> str | None:
+    values = [value for row in rows if (value := _row_datetime(row)) is not None]
+    if not values:
+        return None
+    return min(values).isoformat()
+
+
+def _max_time(rows: list[dict[str, Any]]) -> str | None:
+    values = [value for row in rows if (value := _row_datetime(row)) is not None]
+    if not values:
+        return None
+    return max(values).isoformat()
+
+
+def _unique_snapshot_dir(parent: Path, generated_at: datetime) -> Path:
+    parent.mkdir(parents=True, exist_ok=True)
+    base = generated_at.strftime("%Y%m%dT%H%M%SZ")
+    candidate = parent / base
+    if not candidate.exists():
+        return candidate
+    for index in range(1, 1000):
+        candidate = parent / f"{base}_{index:03d}"
+        if not candidate.exists():
+            return candidate
+    return parent / f"{base}_{time.monotonic_ns()}"
+
+
+def _redact_url(url: str) -> str:
+    if "@" not in url:
+        return url
+    scheme, remainder = url.split("://", 1) if "://" in url else ("", url)
+    host_part = remainder.split("@", 1)[1]
+    return f"{scheme}://<redacted>@{host_part}" if scheme else f"<redacted>@{host_part}"
+
+
+def _format_optional_float(value: Any) -> str:
+    number = _optional_float(value)
+    if number is None:
+        return "n/a"
+    return f"{number:.3f}"
+
+
+def _format_optional_ratio(value: Any) -> str:
+    number = _optional_float(value)
+    if number is None:
+        return "n/a"
+    return f"{number:.3f}"

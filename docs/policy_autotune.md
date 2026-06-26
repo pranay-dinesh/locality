@@ -83,6 +83,10 @@ parameters only when the trace earns it.
 The output is still an offline hypothesis generator. A winning candidate means
 "try this first in validation," not "ship this routing policy."
 
+For a live advisory window, run `locality connect`. It keeps the same
+AutoLocality boundary but refreshes `current_recommendation.json` from proxy
+traffic while the endpoint is running.
+
 The claim is still incomplete until validation. Use the Policy Validation Ledger
 to check the autotuned prediction against live or recorded serving evidence:
 

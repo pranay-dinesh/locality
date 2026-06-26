@@ -69,6 +69,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "policy-pack-archive",
     "doctor",
     "agent-gateway",
+    "connect",
     "policy-replay-lab",
     "policy-sweep",
     "policy-discovery-suite",

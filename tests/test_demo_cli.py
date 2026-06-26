@@ -23,6 +23,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "policy-pack-check",
         "policy-pack-archive",
         "agent-gateway",
+        "connect",
         "policy-replay-lab",
         "policy-autotune",
         "autolocality-suite",

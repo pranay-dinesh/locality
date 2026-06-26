@@ -1,8 +1,8 @@
 # Locality Architecture
 
-Locality is a local-first, OpenAI-compatible gateway plus an offline advisor and
-policy replay lab for agent-aware LLM serving evidence. It is not an inference
-engine, Kubernetes stack, GPU cloud, or production autopilot.
+Locality is a local-first, OpenAI-compatible gateway, live advisory connector,
+offline advisor, and policy replay lab for agent-aware LLM serving evidence. It
+is not an inference engine, Kubernetes stack, GPU cloud, or production autopilot.
 
 ```mermaid
 flowchart LR
@@ -10,6 +10,9 @@ flowchart LR
     Gateway --> BackendA["Local backend A<br/>vLLM / SGLang / Ollama / generic"]
     Gateway --> BackendB["Local backend B<br/>optional second worker"]
     Gateway --> Trace["Sanitized packet files<br/>agent_trace.jsonl<br/>request_dump.jsonl"]
+    Trace --> Connect["Live Connect<br/>rolling advisory loop"]
+    Metrics["Optional aggregate metrics<br/>/metrics"] --> Connect
+    Connect --> LiveReport["live_window_report<br/>current_recommendation<br/>AutoLocality artifacts"]
     Probe["Probe scripts<br/>local or Modal"] --> Gateway
     Trace --> ReplayLab["Policy Replay Lab<br/>round-robin vs affinity vs prefix-aware fallback vs leases"]
     ReplayLab --> ReplayReport["Replay report<br/>winner, deltas, privacy contract"]
@@ -33,6 +36,20 @@ Gateway packet metadata is intentionally sanitized. It records counters, hashes,
 policy labels, routing labels, and fixed reason strings. It should not record
 raw prompts, completions, tool outputs, secrets, logs, code, customer data, or
 raw KV tensors.
+
+## Live Connect Path
+
+`locality connect` runs the gateway path plus a background advisory loop. It
+periodically snapshots the current sanitized request window, runs trace checks
+and AutoLocality when enough replayable LLM rows exist, and writes
+`live_window_report.json`, `live_window_report.md`, and
+`current_recommendation.json`. If a metrics URL is supplied, it records a
+sanitized inventory of relevant aggregate Prometheus metric names, not the raw
+metrics body.
+
+This path is intentionally dry-run in v1. It can recommend a candidate policy
+and baseline deltas, but exact per-request KV-cache attribution, eviction
+causes, and scheduler decisions require engine instrumentation.
 
 ## Advisor Path
 
@@ -72,6 +89,7 @@ does not require a live model server or raw request text.
 Locality's active public policy path is intentionally narrow:
 
 - sanitized trace preflight,
+- live advisory windows through `locality connect`,
 - offline replay of `round-robin`, `session-affinity`,
   `prefix-aware-load-fallback`, and `agent-locality-lease`,
 - phase-locality lease autotuning,

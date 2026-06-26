@@ -1,0 +1,137 @@
+# Locality Connect
+
+`locality connect` is the live advisory loop for Locality. It sits in front of
+an OpenAI-compatible endpoint, writes the same sanitized packet traces as the
+gateway, and periodically turns the current request window into a dry-run
+AutoLocality recommendation.
+
+It is not a production autopilot, a GPU provider control plane, or a replacement
+for vLLM, SGLang, LMCache, Dynamo, Ray Serve, or a gateway such as LiteLLM. It
+is a local evidence loop for agent-serving policy discovery.
+
+## Quickstart
+
+Start a local vLLM server:
+
+```powershell
+vllm serve Qwen/Qwen2.5-1.5B-Instruct --host 0.0.0.0 --port 8000 --generation-config vllm --enable-prefix-caching
+```
+
+Start Locality Connect in front of it:
+
+```powershell
+.venv\Scripts\locality.exe connect --target http://127.0.0.1:8000/v1 --metrics http://127.0.0.1:8000/metrics --port 8088
+```
+
+Point the agent or SDK at:
+
+```text
+http://127.0.0.1:8088/v1
+```
+
+Locality writes:
+
+```text
+runs/locality_connect_<timestamp>/
+  packet/
+    agent_trace.jsonl
+    request_dump.jsonl
+  current_window/
+    agent_trace.jsonl
+  live_window_report.json
+  live_window_report.md
+  current_recommendation.json
+  autolocality/
+    policy_autotune_report.json
+    policy_autotune_report.md
+    results.tsv
+    progress.json
+    best_policy.json
+  windows/
+    <timestamp>/
+      live_window_report.json
+      current_recommendation.json
+```
+
+`current_recommendation.json` is the machine-readable handoff. It is always
+dry-run advisory in v1.
+
+## What It Observes
+
+From the proxy path, Locality can observe:
+
+- request timing and latency,
+- TTFT/prefill proxy timing when available,
+- prompt and output token counts when the upstream returns usage,
+- stable-prefix hashes,
+- repeated-prefix rows,
+- session and workflow labels supplied in `metadata.locality`,
+- worker labels for Locality-routed upstreams,
+- deterministic duplicate subcalls,
+- response-cache opportunities,
+- context-compaction counters when callers supply them.
+
+With `--metrics`, it can also record a sanitized inventory of relevant aggregate
+Prometheus metric names from a local vLLM/SGLang/NIM/provider sidecar endpoint.
+The connector intentionally does not store the raw metrics body.
+
+## What It Cannot Know Alone
+
+Without engine instrumentation, Locality cannot prove:
+
+- exact per-request KV-cache hit or miss attribution,
+- block-level eviction causes,
+- true per-request GPU busy or idle time,
+- internal scheduler decisions,
+- invoice-grade cloud cost.
+
+The live report labels cold-prefix recompute as a proxy signal unless a future
+engine integration joins request-level KV events.
+
+## Policy Surface
+
+The first advisory loop searches the same bounded policy space as
+`policy-autotune`:
+
+- `round-robin`
+- `session-affinity`
+- `prefix-aware-load-fallback`
+- `agent-locality-lease` with candidate `lease_ms`
+- `agent-locality-lease` with candidate `min_prefix_tokens`
+
+By default, `connect` uses `observe-only` routing and disables the connector
+response cache. That keeps v1 read-only unless the operator deliberately chooses
+a routing policy or enables the deterministic cache.
+
+For two local workers:
+
+```powershell
+.venv\Scripts\locality.exe connect `
+  --upstream worker-a=http://127.0.0.1:8000/v1 `
+  --upstream worker-b=http://127.0.0.1:8001/v1 `
+  --affinity-policy round-robin `
+  --metrics http://127.0.0.1:8000/metrics `
+  --port 8088
+```
+
+That is still an experiment harness. Validate any recommendation against a
+controlled live comparison before adopting it.
+
+## Recommendation Boundary
+
+A ready recommendation means:
+
+```text
+The current live window has enough sanitized evidence for AutoLocality to
+produce a policy hypothesis and baseline deltas.
+```
+
+It does not mean:
+
+```text
+The connector has proven production savings or should automatically mutate
+routing in a real fleet.
+```
+
+Use `policy-validation-ledger` to join a `best_policy.json` prediction to live
+or recorded validation evidence before making stronger claims.

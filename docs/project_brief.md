@@ -10,6 +10,7 @@ The current wedge is deliberately narrow:
 ```text
 sanitized traces
 -> offline replay / sweep / autotune
+-> optional live advisory connector
 -> live vLLM validation packet
 -> explain when to keep agent context local, when to release it, and what it costs
 ```
@@ -46,6 +47,9 @@ The current repo can:
   `progress.json`, and `best_policy.json` artifacts;
 - run an AutoLocality suite across scenario traces to capture winners,
   negative controls, and failure modes;
+- run `locality connect` as a live advisory proxy that writes rolling
+  `live_window_report.json`, `current_recommendation.json`, and AutoLocality
+  artifacts without applying production changes by default;
 - validate an offline recommendation against local or Modal vLLM worker
   evidence;
 - package skewed-agent validation evidence into a concise proof artifact;
@@ -148,6 +152,8 @@ Safe to claim:
   beat the best baseline and by how much.
 - It can aggregate multiple scenario traces into a suite-level failure-mode
   report before live validation.
+- It can run a dry-run live advisory connector for OpenAI-compatible endpoints
+  and produce current-window policy hypotheses from sanitized proxy evidence.
 - It can produce an evidence packet that explains locality, balance, latency,
   and tradeoffs before production routing changes.
 
@@ -158,6 +164,7 @@ Not safe to claim yet:
 - superiority over vLLM, SGLang, Dynamo, or any serving engine,
 - physical multi-GPU placement wins from the one-container Modal proof,
 - automatic routing, scheduling, or power-cap actuation,
+- exact per-request KV-cache attribution from an external proxy alone,
 - a new inference engine.
 
 ## Next Engineering Bar
@@ -168,7 +175,9 @@ Do not add horizontal platform sprawl. The next bar is external validation:
 2. design partners export sanitized agent traces or OpenInference-style spans;
 3. Locality verifies whether safe prefix/session/cache counters are enough to
    recommend a lease policy;
-4. live vLLM validation packets confirm, partially confirm, or reject that
+4. `locality connect` tests whether the same evidence loop remains useful while
+   traffic is flowing;
+5. live vLLM validation packets confirm, partially confirm, or reject that
    offline recommendation.
 
 Only after that loop works on partner traces should Locality consider broader

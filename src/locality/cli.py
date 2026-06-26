@@ -89,6 +89,12 @@ from locality.experiments.replay import replay_control
 from locality.experiments.synthetic_experiment import run_synthetic_experiment
 from locality.experiments.webgl_experiment import WebglExperimentConfig, run_webgl_experiment
 from locality.logging_utils import console
+from locality.live_connect import (
+    DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC,
+    DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC,
+    DEFAULT_CONNECT_MIN_REQUESTS,
+    run_live_connector_server,
+)
 from locality.policy_autotune import (
     DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     autolocality_best_policy_to_dict,
@@ -1535,6 +1541,201 @@ def agent_gateway_cmd(
     )
     console.print(f"Writing sanitized packet traces to {run_dir}", soft_wrap=True)
     run_gateway_server(config, host=host, port=port)
+
+
+@app.command("connect")
+def connect_cmd(
+    target: str = typer.Option(
+        "http://127.0.0.1:8000/v1",
+        "--target",
+        help="OpenAI-compatible upstream base URL, for example a local vLLM /v1 endpoint.",
+    ),
+    upstream: Optional[list[str]] = typer.Option(
+        None,
+        "--upstream",
+        help="Repeatable upstream target as id=url. Replaces --target when set.",
+    ),
+    metrics_url: Optional[str] = typer.Option(
+        None,
+        "--metrics",
+        help="Optional Prometheus metrics URL from vLLM, SGLang, NIM, or a provider sidecar.",
+    ),
+    host: str = typer.Option("127.0.0.1", "--host", help="Connector bind host."),
+    port: int = typer.Option(8088, "--port", help="Connector bind port."),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Output directory for packet traces and live-window artifacts.",
+    ),
+    trace_dir: Optional[Path] = typer.Option(
+        None,
+        "--trace-dir",
+        help="Directory for sanitized packet traces. Defaults to <out>/packet.",
+    ),
+    engine: str = typer.Option("openai-compatible", "--engine", help="Trace engine label."),
+    gpu_pool: str = typer.Option(
+        "locality-live-connector",
+        "--gpu-pool",
+        help="Trace GPU pool label.",
+    ),
+    worker_id: str = typer.Option(
+        "local-upstream-worker",
+        "--worker-id",
+        help="Trace upstream worker label.",
+    ),
+    developer_role_mode: Literal["system", "preserve"] = typer.Option(
+        "system",
+        "--developer-role-mode",
+        help="Map developer messages to system for broad vLLM/SGLang compatibility.",
+    ),
+    affinity_policy: str = typer.Option(
+        "observe-only",
+        "--affinity-policy",
+        help=(
+            "Proxy routing policy. Defaults to observe-only so connect starts as "
+            "an advisory loop, not a production mutator."
+        ),
+    ),
+    response_cache: bool = typer.Option(
+        False,
+        "--response-cache/--no-response-cache",
+        help=(
+            "Optionally serve deterministic duplicate requests from the connector cache. "
+            "Disabled by default in live advisory mode."
+        ),
+    ),
+    api_key_env: Optional[str] = typer.Option(
+        None,
+        "--api-key-env",
+        help="Optional environment variable containing a bearer token for upstream.",
+    ),
+    timeout_sec: float = typer.Option(300.0, "--timeout-sec", help="Upstream timeout."),
+    analysis_interval_sec: float = typer.Option(
+        DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC,
+        "--analysis-interval-sec",
+        help="Seconds between live-window artifact refreshes.",
+    ),
+    analysis_window_sec: Optional[float] = typer.Option(
+        DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC,
+        "--analysis-window-sec",
+        help="Recent seconds to analyze. Use 0 to analyze all rows since connector start.",
+    ),
+    min_requests: int = typer.Option(
+        DEFAULT_CONNECT_MIN_REQUESTS,
+        "--min-requests",
+        help="Minimum replayable LLM rows before AutoLocality runs on a live window.",
+    ),
+    worker: Optional[list[str]] = typer.Option(
+        None,
+        "--worker",
+        help="Repeatable worker id for AutoLocality replay. Usually inferred from traces.",
+    ),
+    lease_ms: Optional[list[int]] = typer.Option(
+        None,
+        "--lease-ms",
+        help="Agent locality lease duration candidate in milliseconds. Repeat to define the grid.",
+    ),
+    min_prefix_tokens: Optional[list[int]] = typer.Option(
+        None,
+        "--min-prefix-tokens",
+        help="Minimum cacheable prefix-token candidate for phase-locality leases.",
+    ),
+) -> None:
+    """Run the live recommendation connector for OpenAI-compatible inference endpoints."""
+
+    if affinity_policy not in SUPPORTED_AFFINITY_POLICIES:
+        console.print(f"[red]Unsupported affinity policy:[/red] {affinity_policy}")
+        raise typer.Exit(code=2)
+    if analysis_interval_sec <= 0:
+        console.print("[red]Invalid interval:[/red] --analysis-interval-sec must be > 0")
+        raise typer.Exit(code=2)
+    if analysis_window_sec is not None and analysis_window_sec < 0:
+        console.print("[red]Invalid window:[/red] --analysis-window-sec must be >= 0")
+        raise typer.Exit(code=2)
+    if min_requests < 1:
+        console.print("[red]Invalid request count:[/red] --min-requests must be >= 1")
+        raise typer.Exit(code=2)
+    lease_candidates = tuple(lease_ms or DEFAULT_POLICY_SWEEP_LEASE_MS)
+    prefix_candidates = tuple(min_prefix_tokens or DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS)
+    if any(candidate < 0 for candidate in lease_candidates):
+        console.print("[red]Invalid lease candidate:[/red] --lease-ms values must be >= 0")
+        raise typer.Exit(code=2)
+    if any(candidate < 0 for candidate in prefix_candidates):
+        console.print(
+            "[red]Invalid prefix candidate:[/red] --min-prefix-tokens values must be >= 0"
+        )
+        raise typer.Exit(code=2)
+
+    run_dir = out or Path("runs") / (
+        "locality_connect_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    )
+    packet_trace_dir = trace_dir or (run_dir / "packet")
+    try:
+        upstreams = tuple(parse_upstream_spec(value) for value in (upstream or []))
+    except ValueError as exc:
+        console.print(f"[red]Invalid upstream:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+
+    affinity_policy_value = cast(
+        Literal[
+            "observe-only",
+            "round-robin",
+            "session-affinity",
+            "agent-locality-lease",
+        ],
+        affinity_policy,
+    )
+    upstream_api_key = os.environ.get(api_key_env) if api_key_env else None
+    config = GatewayConfig(
+        upstream_base_url=target,
+        trace_dir=packet_trace_dir,
+        engine=engine,
+        gpu_pool=gpu_pool,
+        worker_id=worker_id,
+        developer_role_mode=developer_role_mode,
+        affinity_policy=affinity_policy_value,
+        upstreams=upstreams,
+        enable_response_cache=response_cache,
+        upstream_api_key=upstream_api_key,
+        request_timeout_sec=timeout_sec,
+    )
+    upstream_label = (
+        ", ".join(f"{item.upstream_id}={item.base_url}" for item in upstreams)
+        if upstreams
+        else target
+    )
+    effective_analysis_window_sec = (
+        None
+        if analysis_window_sec is not None and analysis_window_sec <= 0
+        else analysis_window_sec
+    )
+    console.print(
+        f"Locality Connect: http://{host}:{port}/v1 -> {upstream_label}",
+        soft_wrap=True,
+    )
+    console.print(
+        "Mode: dry-run advisory. It writes recommendations but does not apply "
+        "production routing changes by default.",
+        soft_wrap=True,
+    )
+    console.print(f"Packet traces: {packet_trace_dir}", soft_wrap=True)
+    console.print(f"Live-window artifacts: {run_dir}", soft_wrap=True)
+    if metrics_url:
+        console.print(f"Metrics: {metrics_url}", soft_wrap=True)
+    run_live_connector_server(
+        gateway_config=config,
+        host=host,
+        port=port,
+        out_dir=run_dir,
+        metrics_url=metrics_url,
+        analysis_interval_sec=analysis_interval_sec,
+        analysis_window_sec=effective_analysis_window_sec,
+        min_requests=min_requests,
+        workers=worker or (),
+        lease_ms_candidates=lease_candidates,
+        min_prefix_tokens_candidates=prefix_candidates,
+        default_lease_ms=DEFAULT_AGENT_LOCALITY_LEASE_MS,
+    )
 
 
 @app.command("collect", hidden=True)

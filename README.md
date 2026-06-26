@@ -21,6 +21,7 @@ sanitized traces
 -> workload profile
 -> offline replay / sweep / autotune
 -> report-only runtime policy pack
+-> optional live advisory connector
 -> live validation packet when needed
 ```
 
@@ -329,7 +330,7 @@ offline proof path runs locally without cloud spend.
 
 ## What Locality Does
 
-Locality has four main surfaces.
+Locality has five main surfaces.
 
 ### 1. Agent Gateway
 
@@ -348,7 +349,27 @@ It can:
 It should not record prompts, completions, raw tool output, secrets, or
 customer data in packet metadata.
 
-### 2. Offline Policy Lab
+### 2. Live Connect
+
+`locality connect` wraps the gateway in a live advisory loop. It proxies
+OpenAI-compatible traffic, writes sanitized packet traces, optionally samples an
+aggregate Prometheus metrics endpoint, and periodically emits a current
+AutoLocality recommendation.
+
+It writes:
+
+- `live_window_report.json`
+- `live_window_report.md`
+- `current_recommendation.json`
+- timestamped `windows/<timestamp>/` snapshots
+- AutoLocality `results.tsv`, `progress.json`, and `best_policy.json` once the
+  current window has enough replayable rows.
+
+It is dry-run advisory by default: `observe-only` routing, no connector response
+cache, no production mutation claim. Exact per-request KV-cache attribution
+requires engine instrumentation.
+
+### 3. Offline Policy Lab
 
 The policy lab reads sanitized traces and simulates routing policies without a
 live model server.
@@ -367,7 +388,7 @@ It can:
 This is the fastest way to test whether a trace contains useful locality
 signal.
 
-### 3. Live Validation Packets
+### 4. Live Validation Packets
 
 The live probe scripts run real OpenAI-compatible model calls against vLLM,
 SGLang, Ollama, or Modal-hosted vLLM.
@@ -383,7 +404,7 @@ They produce packet directories with:
 The goal is to confirm, partially confirm, reject, or qualify an offline
 recommendation.
 
-### 4. Advisor And Import Checks
+### 5. Advisor And Import Checks
 
 The advisor reads local evidence files and produces human-readable reports and
 CSV matrices.
@@ -531,7 +552,32 @@ runs/locality_gateway_<timestamp>/agent_trace.jsonl
 runs/locality_gateway_<timestamp>/request_dump.jsonl
 ```
 
-### Workflow 3: Build A Partner Policy Pack
+### Workflow 3: Run Live Connect
+
+Use this when you want the live advisory loop instead of only packet capture.
+
+```powershell
+.venv\Scripts\locality.exe connect --target http://127.0.0.1:8000/v1 --metrics http://127.0.0.1:8000/metrics --port 8088
+```
+
+Point the agent SDK at:
+
+```text
+http://127.0.0.1:8088/v1
+```
+
+Main outputs:
+
+```text
+runs/locality_connect_<timestamp>/live_window_report.md
+runs/locality_connect_<timestamp>/current_recommendation.json
+runs/locality_connect_<timestamp>/autolocality/best_policy.json
+```
+
+Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
+this is a dry-run recommendation loop, not an automatic production optimizer.
+
+### Workflow 4: Build A Partner Policy Pack
 
 Use this when an external team gives you a sanitized agent trace. The trace can
 come from Locality Gateway, `locality-packet-probe`, OpenInference-style spans,
@@ -566,7 +612,7 @@ reports/partner_policy_pack/manifest.json
 reports/partner_policy_pack_zip_check/policy_pack_check.md
 ```
 
-### Workflow 4: Create A Local Packet From A Model Server
+### Workflow 5: Create A Local Packet From A Model Server
 
 Use this when you want fresh local evidence from vLLM, SGLang, Ollama, or a
 generic OpenAI-compatible endpoint.
@@ -633,7 +679,7 @@ policy and compare the generated summaries:
 The comparison report writes `agent_locality_probe_comparison.md` plus a
 proof-compatible `agent_locality_lease_comparison_summary.json`.
 
-### Workflow 5: Run Fresh Modal/vLLM Validation
+### Workflow 6: Run Fresh Modal/vLLM Validation
 
 Use this when offline evidence is specific enough to justify cloud spend.
 
@@ -661,7 +707,7 @@ Package the downloaded zip:
 .venv\Scripts\locality.exe agent-locality-proof --evidence runs\<downloaded_zip>.zip --out reports\agent_locality_skewed_proof_live --run-url <modal_run_url>
 ```
 
-### Workflow 6: Generate Public Demo Material
+### Workflow 7: Generate Public Demo Material
 
 Use this before posting or sending screenshots.
 
@@ -694,7 +740,7 @@ Readiness gate:
 
 Post only when the readiness report says `pass`.
 
-### Workflow 7: Optional Evidence Imports
+### Workflow 8: Optional Evidence Imports
 
 Use the public trace and policy-pack path first. Advanced advisor and telemetry
 imports still exist for deeper investigations, but they are not the front door
@@ -704,6 +750,7 @@ Useful references:
 
 - [Design-Partner Import Guide](docs/design_partner_import_guide.md)
 - [Agent Trace Advisor Source](docs/agent_trace_advisor_source.md)
+- [Locality Connect](docs/live_connect.md)
 - [Repository Settings](docs/repository_settings.md)
 - [Archived Research Notes](docs/archive/README.md)
 
@@ -724,6 +771,7 @@ packs, and live validation packets.
 | `locality policy-pack-archive` | Validate a policy pack and zip its manifest-covered evidence files for sharing. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, NVIDIA/AMD tooling, GPU/DCGM reachability, and local endpoints. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
+| `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
 
 ### Policy Lab Commands
 
