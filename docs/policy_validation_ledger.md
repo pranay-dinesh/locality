@@ -46,7 +46,21 @@ Prediction input can be:
 - `policy_replay_report.json`
 - `policy_sweep_report.json`
 - `policy_autotune_report.json`
+- `best_policy.json` from `policy-autotune`
+- `autolocality_suite_report.json` from `autolocality-suite` with `--scenario`
 - a single-scenario `policy_discovery_suite_report.json`
+
+For a single AutoLocality run, prefer the concise best-policy artifact:
+
+```powershell
+locality policy-validation-ledger --prediction reports/policy_autotune_demo/best_policy.json --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/policy_autotune_validation_demo
+```
+
+For a multi-scenario AutoLocality suite, choose the scenario being validated:
+
+```powershell
+locality policy-validation-ledger --prediction reports/autolocality_suite_demo/autolocality_suite_report.json --scenario lease_phase_shift --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/autolocality_suite_validation_demo
+```
 
 Validation input can be a comparison summary with a `summaries` object keyed by
 policy. This matches the shape written by the vLLM agent-locality lease probe:

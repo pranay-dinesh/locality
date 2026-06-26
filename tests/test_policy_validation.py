@@ -5,6 +5,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
+from locality.autolocality_suite import run_autolocality_suite
 from locality.cli import app
 from locality.policy_autotune import run_policy_autotune
 from locality.policy_replay import run_policy_sweep
@@ -120,3 +121,130 @@ def test_policy_validation_ledger_accepts_autotune_prediction(tmp_path: Path) ->
     assert ledger.predicted_policy == "agent-locality-lease"
     assert ledger.predicted_lease_ms == 250
     assert ledger.verdict == "confirmed"
+
+
+def test_policy_validation_ledger_accepts_autolocality_best_policy(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    trace_dir = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab"
+    validation_path = (
+        repo_root
+        / "data"
+        / "agent_trace_examples"
+        / "policy_validation_ledger"
+        / "agent_locality_lease_comparison_summary.json"
+    )
+    prediction = run_policy_autotune(
+        trace_path=trace_dir,
+        out_dir=tmp_path / "best-policy-prediction",
+        lease_ms_candidates=(250, 500),
+        min_prefix_tokens_candidates=(1200, 1600, 2000),
+    )
+
+    ledger = run_policy_validation_ledger(
+        prediction_path=prediction.out_dir / "best_policy.json",
+        validation_path=validation_path,
+        out_dir=tmp_path / "best-policy-ledger",
+    )
+
+    assert ledger.predicted_policy == "agent-locality-lease"
+    assert ledger.predicted_lease_ms == 250
+    assert ledger.verdict == "confirmed"
+    summary = json.loads(
+        (
+            tmp_path / "best-policy-ledger" / "policy_validation_ledger.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert summary["prediction"]["label"] == "agent-locality-lease@250ms"
+
+
+def test_policy_validation_ledger_accepts_autolocality_suite_scenario(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    suite_dir = repo_root / "data" / "agent_trace_examples" / "policy_discovery_suite"
+    validation_path = (
+        repo_root
+        / "data"
+        / "agent_trace_examples"
+        / "policy_validation_ledger"
+        / "agent_locality_lease_comparison_summary.json"
+    )
+    suite = run_autolocality_suite(
+        trace_dir=suite_dir,
+        out_dir=tmp_path / "suite-prediction",
+        lease_ms_candidates=(0, 50, 100, 250, 400, 500, 1000),
+        min_prefix_tokens_candidates=(0, 512, 1200, 1600, 2000),
+    )
+
+    ledger = run_policy_validation_ledger(
+        prediction_path=suite.out_dir / "autolocality_suite_report.json",
+        validation_path=validation_path,
+        out_dir=tmp_path / "suite-ledger",
+        prediction_scenario="lease_phase_shift",
+    )
+
+    assert ledger.prediction_scenario == "lease_phase_shift"
+    assert ledger.predicted_policy == "agent-locality-lease"
+    assert ledger.predicted_lease_ms == 250
+    assert ledger.verdict == "confirmed"
+    markdown = (
+        tmp_path / "suite-ledger" / "policy_validation_ledger.md"
+    ).read_text(encoding="utf-8")
+    assert "Prediction scenario: `lease_phase_shift`" in markdown
+
+
+def test_policy_validation_ledger_cli_requires_scenario_for_suite(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    suite_dir = repo_root / "data" / "agent_trace_examples" / "policy_discovery_suite"
+    validation_path = (
+        repo_root
+        / "data"
+        / "agent_trace_examples"
+        / "policy_validation_ledger"
+        / "agent_locality_lease_comparison_summary.json"
+    )
+    suite = run_autolocality_suite(
+        trace_dir=suite_dir,
+        out_dir=tmp_path / "cli-suite-prediction",
+        lease_ms_candidates=(250, 500),
+        min_prefix_tokens_candidates=(0, 1600),
+    )
+
+    missing = CliRunner().invoke(
+        app,
+        [
+            "policy-validation-ledger",
+            "--prediction",
+            str(suite.out_dir / "autolocality_suite_report.json"),
+            "--validation",
+            str(validation_path),
+            "--out",
+            str(tmp_path / "missing-scenario-ledger"),
+        ],
+    )
+
+    assert missing.exit_code == 1
+    assert "require" in missing.output
+    assert "--scenario" in missing.output
+
+    selected = CliRunner().invoke(
+        app,
+        [
+            "policy-validation-ledger",
+            "--prediction",
+            str(suite.out_dir / "autolocality_suite_report.json"),
+            "--validation",
+            str(validation_path),
+            "--out",
+            str(tmp_path / "selected-scenario-ledger"),
+            "--scenario",
+            "lease_phase_shift",
+        ],
+    )
+
+    assert selected.exit_code == 0, selected.output
+    assert "Verdict: confirmed" in selected.output

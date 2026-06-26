@@ -3145,7 +3145,10 @@ def policy_validation_ledger_cmd(
     prediction: Path = typer.Option(
         ...,
         "--prediction",
-        help="Policy replay, sweep, or single-scenario discovery JSON report.",
+        help=(
+            "Policy replay, sweep, autotune, AutoLocality best-policy, or "
+            "AutoLocality suite JSON report."
+        ),
     ),
     validation: Path = typer.Option(
         ...,
@@ -3153,6 +3156,11 @@ def policy_validation_ledger_cmd(
         help="Live or recorded policy comparison JSON with per-policy summaries.",
     ),
     out: Path = typer.Option(..., "--out", help="Output validation ledger directory."),
+    scenario: Optional[str] = typer.Option(
+        None,
+        "--scenario",
+        help="Scenario name to validate when --prediction is an AutoLocality suite report.",
+    ),
 ) -> None:
     """Join replay prediction to live/recorded validation evidence."""
 
@@ -3161,6 +3169,7 @@ def policy_validation_ledger_cmd(
             prediction_path=prediction,
             validation_path=validation,
             out_dir=out,
+            prediction_scenario=scenario,
         )
     except Exception as exc:
         console.print(f"[red]Policy validation ledger failed:[/red] {exc}")

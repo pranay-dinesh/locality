@@ -87,7 +87,7 @@ The claim is still incomplete until validation. Use the Policy Validation Ledger
 to check the autotuned prediction against live or recorded serving evidence:
 
 ```powershell
-locality policy-validation-ledger --prediction reports/policy_autotune_demo/policy_autotune_report.json --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/policy_autotune_validation_demo
+locality policy-validation-ledger --prediction reports/policy_autotune_demo/best_policy.json --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/policy_autotune_validation_demo
 ```
 
 ## Privacy

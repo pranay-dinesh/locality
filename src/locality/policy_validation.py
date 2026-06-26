@@ -28,6 +28,7 @@ class PolicyValidationLedger:
     prediction_path: Path
     validation_path: Path
     out_dir: Path
+    prediction_scenario: str | None
     predicted_policy: ReplayPolicy
     predicted_lease_ms: int | None
     observed_winner: PolicyValidationObservation | None
@@ -41,10 +42,14 @@ def run_policy_validation_ledger(
     prediction_path: Path,
     validation_path: Path,
     out_dir: Path,
+    prediction_scenario: str | None = None,
 ) -> PolicyValidationLedger:
     prediction = _load_json(prediction_path)
     validation = _load_json(validation_path)
-    predicted_policy, predicted_lease_ms = _predicted_policy_from_report(prediction)
+    predicted_policy, predicted_lease_ms = _predicted_policy_from_report(
+        prediction,
+        scenario_name=prediction_scenario,
+    )
     observations = _observations_from_validation(validation)
     observed_winner = _select_observed_winner(observations)
     verdict, reason = _validation_verdict(
@@ -57,6 +62,7 @@ def run_policy_validation_ledger(
         prediction_path=prediction_path,
         validation_path=validation_path,
         out_dir=out_dir,
+        prediction_scenario=prediction_scenario,
         predicted_policy=predicted_policy,
         predicted_lease_ms=predicted_lease_ms,
         observed_winner=observed_winner,
@@ -86,6 +92,7 @@ def policy_validation_ledger_to_dict(ledger: PolicyValidationLedger) -> dict[str
         "schema": "locality-policy-validation-ledger-v1",
         "prediction_path": str(ledger.prediction_path),
         "validation_path": str(ledger.validation_path),
+        "prediction_scenario": ledger.prediction_scenario,
         "prediction": {
             "policy": ledger.predicted_policy,
             "lease_ms": ledger.predicted_lease_ms,
@@ -120,6 +127,11 @@ def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> 
         "",
         f"Prediction report: `{ledger.prediction_path}`",
         f"Validation evidence: `{ledger.validation_path}`",
+        *(
+            [f"Prediction scenario: `{ledger.prediction_scenario}`"]
+            if ledger.prediction_scenario is not None
+            else []
+        ),
         "",
         "## Verdict",
         "",
@@ -173,7 +185,11 @@ def _load_json(path: Path) -> dict[str, Any]:
     return payload
 
 
-def _predicted_policy_from_report(payload: dict[str, Any]) -> tuple[ReplayPolicy, int | None]:
+def _predicted_policy_from_report(
+    payload: dict[str, Any],
+    *,
+    scenario_name: str | None = None,
+) -> tuple[ReplayPolicy, int | None]:
     schema = str(payload.get("schema") or "")
     if schema == "locality-policy-sweep-v1":
         recommendation = _dict_value(payload.get("recommendation"))
@@ -186,6 +202,22 @@ def _predicted_policy_from_report(payload: dict[str, Any]) -> tuple[ReplayPolicy
         return (
             _coerce_policy(recommendation.get("preferred_policy")),
             _optional_int(recommendation.get("lease_ms")),
+        )
+    if schema == "locality-autolocality-best-policy-v1":
+        policy = _dict_value(payload.get("policy"))
+        return (
+            _coerce_policy(policy.get("replay_policy") or policy.get("policy_name")),
+            _optional_int(policy.get("lease_ms")),
+        )
+    if schema == "locality-autolocality-suite-v1":
+        scenario = _prediction_scenario_from_autolocality_suite(
+            payload,
+            scenario_name=scenario_name,
+        )
+        winner = _dict_value(scenario.get("winner"))
+        return (
+            _coerce_policy(winner.get("replay_policy") or winner.get("policy_name")),
+            _optional_int(winner.get("lease_ms")),
         )
     if schema == "locality-policy-replay-lab-v1":
         recommendation = _dict_value(payload.get("recommendation"))
@@ -200,6 +232,28 @@ def _predicted_policy_from_report(payload: dict[str, Any]) -> tuple[ReplayPolicy
         winner = _dict_value(scenario.get("winner"))
         return _coerce_policy(winner.get("policy")), _optional_int(winner.get("lease_ms"))
     raise ValueError(f"unsupported prediction schema: {schema or '<missing>'}")
+
+
+def _prediction_scenario_from_autolocality_suite(
+    payload: dict[str, Any],
+    *,
+    scenario_name: str | None,
+) -> dict[str, Any]:
+    scenarios = [_dict_value(item) for item in _list_value(payload.get("scenarios"))]
+    if not scenarios:
+        raise ValueError("AutoLocality suite prediction has no scenarios")
+    if scenario_name is None:
+        if len(scenarios) == 1:
+            return scenarios[0]
+        names = ", ".join(str(scenario.get("name")) for scenario in scenarios)
+        raise ValueError(
+            "AutoLocality suite predictions require --scenario when multiple "
+            f"scenarios are present: {names}"
+        )
+    for scenario in scenarios:
+        if str(scenario.get("name")) == scenario_name:
+            return scenario
+    raise ValueError(f"scenario {scenario_name!r} not found in AutoLocality suite prediction")
 
 
 def _observations_from_validation(payload: dict[str, Any]) -> tuple[PolicyValidationObservation, ...]:

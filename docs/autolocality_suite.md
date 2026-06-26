@@ -33,6 +33,18 @@ The suite is intentionally small. It asks:
 record when the searched lease family loses, ties, or needs live validation
 before any claim is made.
 
+## Validation
+
+When a scenario has live or recorded comparison evidence, validate the suite
+winner directly:
+
+```powershell
+locality policy-validation-ledger --prediction reports/autolocality_suite_demo/autolocality_suite_report.json --scenario lease_phase_shift --validation data/agent_trace_examples/policy_validation_ledger/agent_locality_lease_comparison_summary.json --out reports/autolocality_suite_validation_demo
+```
+
+`--scenario` is required for multi-scenario suite reports so the ledger knows
+which offline hypothesis is being checked.
+
 ## Claim Boundary
 
 This is offline replay over sanitized counters. A suite winner is a hypothesis
