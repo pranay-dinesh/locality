@@ -53,11 +53,32 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.recommendation["policy"]["policy_name"] == "phase-locality-lease"
     assert (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
     assert (artifacts.out_dir / "current_window" / "agent_trace.jsonl").exists()
+    assert (artifacts.out_dir / "window_history.jsonl").exists()
+    assert (artifacts.out_dir / "window_history.tsv").exists()
     assert not list(artifacts.out_dir.rglob("*.tmp"))
 
     report = json.loads(artifacts.report_json.read_text(encoding="utf-8"))
     assert report["artifacts"]["autolocality_best_policy"] == "autolocality/best_policy.json"
+    assert report["artifacts"]["window_history_jsonl"] == "window_history.jsonl"
     assert "Exact per-request KV-cache hits" in report["evidence_boundary"]
+    history_rows = read_jsonl(artifacts.out_dir / "window_history.jsonl")
+    assert len(history_rows) == 1
+    assert history_rows[0]["schema"] == "locality-live-window-history-row-v1"
+    assert history_rows[0]["policy_name"] == "phase-locality-lease"
+    assert str(history_rows[0]["snapshot_dir"]).startswith("windows/")
+    assert "policy_label" in (artifacts.out_dir / "window_history.tsv").read_text(
+        encoding="utf-8"
+    )
+
+    write_live_window_artifacts(
+        trace_dir=trace_dir,
+        out_dir=artifacts.out_dir,
+        analysis_window_sec=None,
+        min_requests=3,
+        lease_ms_candidates=(250, 500),
+        min_prefix_tokens_candidates=(1200, 1600, 2000),
+    )
+    assert len(read_jsonl(artifacts.out_dir / "window_history.jsonl")) == 2
 
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:
@@ -117,6 +138,7 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["schema"] == LIVE_CONNECTOR_STATUS_SCHEMA
         assert status["status"] == "ready"
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
+        assert status["artifacts"]["window_history_tsv"] == "window_history.tsv"
         assert status["dry_run_only"] is True
         assert recommendation["schema"] == CURRENT_RECOMMENDATION_SCHEMA
         assert recommendation["status"] == "ready"
@@ -182,3 +204,11 @@ def get_json(port: int, path: str) -> dict[str, object]:
         payload = json.loads(response.read().decode("utf-8"))
     assert isinstance(payload, dict)
     return payload
+
+
+def read_jsonl(path: Path) -> list[dict[str, object]]:
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]

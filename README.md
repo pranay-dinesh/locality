@@ -571,6 +571,7 @@ Main outputs:
 ```text
 runs/locality_connect_<timestamp>/live_window_report.md
 runs/locality_connect_<timestamp>/current_recommendation.json
+runs/locality_connect_<timestamp>/window_history.tsv
 runs/locality_connect_<timestamp>/autolocality/best_policy.json
 ```
 

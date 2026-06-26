@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import json
 import math
 import threading
@@ -32,6 +34,7 @@ from locality.trace_check import trace_validation_report_to_dict, validate_agent
 LIVE_WINDOW_REPORT_SCHEMA = "locality-live-window-report-v1"
 CURRENT_RECOMMENDATION_SCHEMA = "locality-current-recommendation-v1"
 LIVE_CONNECTOR_STATUS_SCHEMA = "locality-live-connector-status-v1"
+LIVE_WINDOW_HISTORY_ROW_SCHEMA = "locality-live-window-history-row-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
 DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC = 300.0
 DEFAULT_CONNECT_MIN_REQUESTS = 4
@@ -220,6 +223,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "live_window_report_json": "live_window_report.json",
             "live_window_report_markdown": "live_window_report.md",
             "current_recommendation_json": "current_recommendation.json",
+            "window_history_jsonl": "window_history.jsonl",
+            "window_history_tsv": "window_history.tsv",
             "current_window_trace": "current_window/agent_trace.jsonl",
             "autolocality_best_policy": "autolocality/best_policy.json",
         },
@@ -345,6 +350,12 @@ def write_live_window_artifacts(
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     _write_json_atomic(snapshot_dir / "live_window_report.json", report)
     _write_json_atomic(snapshot_dir / "current_recommendation.json", recommendation)
+    _record_window_history(
+        out_dir=out_dir,
+        report=report,
+        recommendation=recommendation,
+        snapshot_dir=snapshot_dir,
+    )
     return LiveWindowArtifacts(
         out_dir=out_dir,
         report_json=report_json,
@@ -494,6 +505,110 @@ def render_live_window_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _record_window_history(
+    *,
+    out_dir: Path,
+    report: dict[str, Any],
+    recommendation: dict[str, Any],
+    snapshot_dir: Path,
+) -> None:
+    history_jsonl = out_dir / "window_history.jsonl"
+    rows = _read_jsonl(history_jsonl)
+    rows.append(
+        _window_history_row(
+            report=report,
+            recommendation=recommendation,
+            snapshot_dir=snapshot_dir,
+        )
+    )
+    _write_text_atomic(
+        history_jsonl,
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
+    )
+    _write_text_atomic(out_dir / "window_history.tsv", _render_window_history_tsv(rows))
+
+
+def _window_history_row(
+    *,
+    report: dict[str, Any],
+    recommendation: dict[str, Any],
+    snapshot_dir: Path,
+) -> dict[str, Any]:
+    summary = _dict_value(report.get("summary"))
+    latency = _dict_value(report.get("latency"))
+    latency_ms = _dict_value(latency.get("latency_ms"))
+    prefill_ms = _dict_value(latency.get("prefill_ms"))
+    decode_ms = _dict_value(latency.get("decode_ms"))
+    prefix = _dict_value(report.get("prefix_and_cache_signals"))
+    metrics = _dict_value(report.get("metrics"))
+    policy = _dict_value(recommendation.get("policy"))
+    baseline = _dict_value(recommendation.get("best_baseline"))
+    baseline_delta = _dict_value(
+        _dict_value(recommendation.get("baseline_deltas")).get("best_baseline")
+    )
+    return {
+        "schema": LIVE_WINDOW_HISTORY_ROW_SCHEMA,
+        "generated_at_utc": report.get("generated_at_utc"),
+        "snapshot_dir": f"windows/{snapshot_dir.name}",
+        "status": report.get("status"),
+        "recommendation_status": recommendation.get("status"),
+        "policy_label": policy.get("label"),
+        "policy_name": policy.get("policy_name"),
+        "best_baseline_label": baseline.get("label"),
+        "request_count": summary.get("request_count", 0),
+        "routed_gpu_call_count": summary.get("routed_gpu_call_count", 0),
+        "session_count": summary.get("session_count", 0),
+        "worker_count": summary.get("worker_count", 0),
+        "success_rate": summary.get("success_rate"),
+        "latency_p95_ms": latency_ms.get("p95"),
+        "prefill_p95_ms": prefill_ms.get("p95"),
+        "decode_p95_ms": decode_ms.get("p95"),
+        "repeated_prefix_rate": prefix.get("repeated_prefix_rate"),
+        "duplicate_request_count": prefix.get("duplicate_request_count", 0),
+        "response_cache_hit_count": prefix.get("response_cache_hit_count", 0),
+        "cold_prefix_recompute_proxy_tokens": prefix.get(
+            "observed_cold_prefix_recompute_proxy_tokens",
+            0,
+        ),
+        "locality_tokens_vs_best_baseline": baseline_delta.get(
+            "estimated_locality_cache_value_tokens_delta"
+        ),
+        "worker_imbalance_vs_best_baseline": baseline_delta.get(
+            "worker_distribution_imbalance_delta"
+        ),
+        "metrics_reachable": metrics.get("reachable"),
+        "relevant_metric_name_count": metrics.get("relevant_metric_name_count"),
+    }
+
+
+def _render_window_history_tsv(rows: list[dict[str, Any]]) -> str:
+    fields = (
+        "generated_at_utc",
+        "status",
+        "recommendation_status",
+        "policy_label",
+        "best_baseline_label",
+        "request_count",
+        "routed_gpu_call_count",
+        "worker_count",
+        "latency_p95_ms",
+        "prefill_p95_ms",
+        "decode_p95_ms",
+        "repeated_prefix_rate",
+        "cold_prefix_recompute_proxy_tokens",
+        "locality_tokens_vs_best_baseline",
+        "worker_imbalance_vs_best_baseline",
+        "metrics_reachable",
+        "snapshot_dir",
+    )
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=fields, delimiter="\t", extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return output.getvalue()
+
+
 def _analysis_loop(
     *,
     stop_event: threading.Event,
@@ -557,6 +672,8 @@ def _build_live_window_report(
         "live_window_report_json": "live_window_report.json",
         "live_window_report_markdown": "live_window_report.md",
         "current_recommendation_json": "current_recommendation.json",
+        "window_history_jsonl": "window_history.jsonl",
+        "window_history_tsv": "window_history.tsv",
         "current_window_trace": "current_window/agent_trace.jsonl",
     }
     if autotune_report is not None:
@@ -976,6 +1093,10 @@ def _optional_bool(value: Any) -> bool | None:
         if lowered in {"false", "no", "0"}:
             return False
     return None
+
+
+def _dict_value(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def _first_str(row: dict[str, Any], keys: tuple[str, ...]) -> str | None:

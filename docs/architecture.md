@@ -43,9 +43,11 @@ raw KV tensors.
 periodically snapshots the current sanitized request window, runs trace checks
 and AutoLocality when enough replayable LLM rows exist, and writes
 `live_window_report.json`, `live_window_report.md`, and
-`current_recommendation.json`. If a metrics URL is supplied, it records a
-sanitized inventory of relevant aggregate Prometheus metric names, not the raw
-metrics body.
+`current_recommendation.json`. It also appends compact `window_history.jsonl`
+and `window_history.tsv` rows so a run can show whether recommendations and
+latency/cache proxy signals are stable across windows. If a metrics URL is
+supplied, it records a sanitized inventory of relevant aggregate Prometheus
+metric names, not the raw metrics body.
 
 The same local server exposes read-only inspection endpoints:
 `/locality/status`, `/locality/recommendation`, and `/locality/live-window`.

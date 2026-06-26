@@ -41,6 +41,8 @@ runs/locality_connect_<timestamp>/
   live_window_report.json
   live_window_report.md
   current_recommendation.json
+  window_history.jsonl
+  window_history.tsv
   autolocality/
     policy_autotune_report.json
     policy_autotune_report.md
@@ -55,6 +57,11 @@ runs/locality_connect_<timestamp>/
 
 `current_recommendation.json` is the machine-readable handoff. It is always
 dry-run advisory in v1.
+
+`window_history.jsonl` and `window_history.tsv` record one compact row per
+analysis refresh. Use them to see whether the recommendation is stable across
+windows, whether p95 latency is moving, and whether repeated-prefix or
+cold-prefix proxy signals are changing.
 
 ## Runtime Inspection
 
@@ -86,6 +93,17 @@ GET /locality/live-window
 
 These endpoints are local inspection surfaces. They do not expose raw prompts,
 raw completions, raw metrics bodies, or raw KV tensors.
+
+The status response also links the history artifacts:
+
+```json
+{
+  "artifacts": {
+    "window_history_jsonl": "window_history.jsonl",
+    "window_history_tsv": "window_history.tsv"
+  }
+}
+```
 
 ## What It Observes
 
