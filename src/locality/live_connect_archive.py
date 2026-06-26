@@ -357,6 +357,24 @@ def _check_validation_summary(
         raise ValueError("live validation summary does not match the current best policy")
     if summary.get("verdict") != ledger.get("verdict"):
         raise ValueError("live validation summary verdict does not match the ledger")
+    best_phase = _shareable_context_phase_signals(
+        best_policy.get("context_phase_signals")
+    )
+    ledger_phase = _shareable_context_phase_signals(
+        ledger.get("prediction_context_phase_signals")
+    )
+    summary_phase = _shareable_context_phase_signals(
+        summary_prediction.get("context_phase_signals")
+    )
+    if any(item is not None for item in (best_phase, ledger_phase, summary_phase)):
+        if ledger_phase != best_phase:
+            raise ValueError(
+                "policy validation ledger phase evidence does not match best policy"
+            )
+        if summary_phase != ledger_phase:
+            raise ValueError(
+                "live validation summary phase evidence does not match the ledger"
+            )
 
 
 def _best_policy_prediction(best_policy: dict[str, Any]) -> tuple[str, int | None]:
@@ -365,6 +383,28 @@ def _best_policy_prediction(best_policy: dict[str, Any]) -> tuple[str, int | Non
     policy = _dict_value(best_policy.get("policy"))
     raw_policy = policy.get("replay_policy") or policy.get("policy_name")
     return str(raw_policy), _optional_int(policy.get("lease_ms"))
+
+
+def _shareable_context_phase_signals(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    allowed_keys = (
+        "phase_key_source",
+        "phase_count",
+        "phase_shift_count",
+        "phase_shift_session_count",
+        "phase_entry_prefix_tokens",
+        "cache_hot_followup_row_count",
+        "cache_hot_followup_prefix_tokens",
+        "prefill_bound_proxy_row_count",
+        "decode_bound_proxy_row_count",
+        "response_cache_saved_tokens_proxy",
+        "response_cache_missed_duplicate_tokens_proxy",
+        "compaction_opportunity_tokens",
+        "policy_opportunities",
+        "signal_boundary",
+    )
+    return {key: value.get(key) for key in allowed_keys if key in value}
 
 
 def _collect_archive_members(

@@ -143,7 +143,10 @@ Verify a received packet before trusting it:
 The archive check reads the zip safely, validates manifest hashes, checks
 required evidence members, scans for raw-text keys, local paths, and common
 secret patterns, and confirms that the summary, ledger, best policy, connector
-check, and trace check agree.
+check, and trace check agree. It also compares the prediction phase evidence
+across `best_policy.json`, `policy_validation_ledger.json`, and
+`live_connect_validation_summary.json` so stale packets cannot mix one policy
+winner with another phase/waste rationale.
 
 ## Runtime Inspection
 

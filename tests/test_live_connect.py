@@ -344,6 +344,44 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "privacy_scan" in passed_archive_checks
     assert "payload_consistency" in passed_archive_checks
 
+    tampered_archive = tmp_path / "tampered-phase-packet.zip"
+    with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
+        tampered_archive,
+        "w",
+    ) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "validation/live_connect_validation_summary.json":
+                summary_payload = json.loads(payload.decode("utf-8"))
+                summary_payload["prediction"]["context_phase_signals"][
+                    "phase_shift_count"
+                ] = 999
+                payload = json.dumps(summary_payload, indent=2).encode("utf-8")
+            target.writestr(info, payload)
+    tampered_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(tampered_archive),
+            "--out",
+            str(tmp_path / "tampered-archive-check"),
+            "--strict",
+        ],
+    )
+    assert tampered_checked.exit_code == 2, tampered_checked.output
+    tampered_check = json.loads(
+        (
+            tmp_path
+            / "tampered-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    failed_archive_checks = {
+        check["name"] for check in tampered_check["checks"] if check["status"] == "fail"
+    }
+    assert "payload_consistency" in failed_archive_checks
+
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:
     trace_dir = tmp_path / "packet"
