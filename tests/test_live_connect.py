@@ -398,6 +398,46 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     }
     assert "payload_consistency" in failed_archive_checks
 
+    tampered_control_archive = tmp_path / "tampered-control-packet.zip"
+    with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
+        tampered_control_archive,
+        "w",
+    ) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "connect/current_recommendation.json":
+                recommendation_payload = json.loads(payload.decode("utf-8"))
+                recommendation_payload["connector_control"][
+                    "runtime_mutation_allowed"
+                ] = True
+                payload = json.dumps(recommendation_payload, indent=2).encode("utf-8")
+            target.writestr(info, payload)
+    tampered_control_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(tampered_control_archive),
+            "--out",
+            str(tmp_path / "tampered-control-archive-check"),
+            "--strict",
+        ],
+    )
+    assert tampered_control_checked.exit_code == 2, tampered_control_checked.output
+    tampered_control_check = json.loads(
+        (
+            tmp_path
+            / "tampered-control-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    failed_control_archive_checks = {
+        check["name"]
+        for check in tampered_control_check["checks"]
+        if check["status"] == "fail"
+    }
+    assert "payload_consistency" in failed_control_archive_checks
+
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:
     trace_dir = tmp_path / "packet"

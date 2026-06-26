@@ -687,6 +687,10 @@ def _check_archive_payload_consistency(
         )
         ledger = _load_json_bytes(archive_members["validation/policy_validation_ledger.json"])
         best_policy = _load_json_bytes(archive_members["connect/autolocality/best_policy.json"])
+        live_report = _load_json_bytes(archive_members["connect/live_window_report.json"])
+        recommendation = _load_json_bytes(
+            archive_members["connect/current_recommendation.json"]
+        )
         connect_check = _load_json_bytes(
             archive_members["validation/connect_check/live_connect_check.json"]
         )
@@ -710,6 +714,12 @@ def _check_archive_payload_consistency(
         failures.append("connect_check.status=fail")
     if trace_check.get("status") == "fail":
         failures.append("trace_check.status=fail")
+    failures.extend(
+        _recommendation_payload_failures(
+            live_report=live_report,
+            recommendation=recommendation,
+        )
+    )
     if failures:
         return _check(
             "payload_consistency",
@@ -733,6 +743,39 @@ def _check_archive_payload_consistency(
         "summary, ledger, best policy, connector check, and trace check agree",
         "Packet payloads are internally consistent.",
     )
+
+
+def _recommendation_payload_failures(
+    *,
+    live_report: dict[str, Any],
+    recommendation: dict[str, Any],
+) -> list[str]:
+    failures: list[str] = []
+    report_recommendation = _dict_value(live_report.get("current_recommendation"))
+    if report_recommendation != recommendation:
+        failures.append("current_recommendation_mismatch")
+    control = _dict_value(recommendation.get("connector_control"))
+    if control.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            f"runtime_mutation_allowed={control.get('runtime_mutation_allowed')!r}"
+        )
+    if control.get("allowed_next_action") not in {
+        "continue_observing",
+        "collect_controlled_validation",
+        "fix_window",
+    }:
+        failures.append(f"allowed_next_action={control.get('allowed_next_action')!r}")
+    hypothesis = _dict_value(recommendation.get("optimization_hypothesis"))
+    if not hypothesis:
+        failures.append("optimization_hypothesis=missing")
+    elif recommendation.get("status") == "ready":
+        if hypothesis.get("status") != "present":
+            failures.append(f"optimization_hypothesis.status={hypothesis.get('status')!r}")
+        if not _dict_value(hypothesis.get("primary_signals")):
+            failures.append("optimization_hypothesis.primary_signals=missing")
+    elif hypothesis.get("status") != "unavailable":
+        failures.append(f"optimization_hypothesis.status={hypothesis.get('status')!r}")
+    return failures
 
 
 def _unsafe_archive_member_findings(archive_members: dict[str, bytes]) -> list[str]:

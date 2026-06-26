@@ -153,7 +153,10 @@ secret patterns, and confirms that the summary, ledger, best policy, connector
 check, and trace check agree. It also compares the prediction phase evidence
 across `best_policy.json`, `policy_validation_ledger.json`, and
 `live_connect_validation_summary.json` so stale packets cannot mix one policy
-winner with another phase/waste rationale.
+winner with another phase/waste rationale. The packet check also verifies that
+`connect/current_recommendation.json` still matches the copy embedded in
+`live_window_report.json` and has not been edited into a mutating control
+artifact.
 
 ## Runtime Inspection
 
