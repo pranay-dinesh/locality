@@ -61,7 +61,11 @@ runs/locality_connect_<timestamp>/
 ```
 
 `current_recommendation.json` is the machine-readable handoff. It is always
-dry-run advisory in v1.
+dry-run advisory in v1. When AutoLocality has enough live-window evidence, it
+also includes `optimization_hypothesis`: the compact phase/prefix/decode waste
+signals, policy opportunities, and predicted deltas against the best baseline.
+`connector_control` is explicit about the boundary: runtime mutation is not
+allowed from this artifact; the strongest next action is controlled validation.
 
 `live_window_report.json` also includes a `validation_readiness` block. It
 separates smoke-test windows from windows that have enough sanitized,
@@ -173,7 +177,11 @@ GET /locality/validation-handoff
   "recommendation_status": "ready",
   "live_window_status": "ready",
   "validation_readiness_status": "pass",
-  "claim_readiness": "validation-ready"
+  "claim_readiness": "validation-ready",
+  "connector_control": {
+    "runtime_mutation_allowed": false,
+    "allowed_next_action": "collect_controlled_validation"
+  }
 }
 ```
 

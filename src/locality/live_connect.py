@@ -239,6 +239,14 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     )
     handoff_stability = handoff_stability if isinstance(handoff_stability, dict) else {}
     policy = recommendation.get("policy") if isinstance(recommendation, dict) else None
+    optimization_hypothesis = (
+        recommendation.get("optimization_hypothesis")
+        if isinstance(recommendation, dict)
+        else None
+    )
+    connector_control = (
+        recommendation.get("connector_control") if isinstance(recommendation, dict) else None
+    )
     return {
         "schema": LIVE_CONNECTOR_STATUS_SCHEMA,
         "status": _connector_status(recommendation_status, report_status),
@@ -261,6 +269,12 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             False,
         ),
         "policy": policy,
+        "optimization_hypothesis": _status_optimization_hypothesis(
+            optimization_hypothesis
+        ),
+        "connector_control": (
+            connector_control if isinstance(connector_control, dict) else {}
+        ),
         "endpoints": {
             "health": "/health",
             "status": "/locality/status",
@@ -386,6 +400,7 @@ def write_live_window_artifacts(
     recommendation["validation_readiness"] = _recommendation_readiness_summary(
         validation_readiness
     )
+    recommendation["connector_control"] = _recommendation_connector_control(recommendation)
     report = _build_live_window_report(
         generated_at=generated_at,
         trace_dir=trace_dir,
@@ -1756,6 +1771,9 @@ def _build_current_recommendation(
             "status": "error",
             "reason": f"Could not parse the current live window: {load_error}",
             "policy": None,
+            "optimization_hypothesis": _unavailable_optimization_hypothesis(
+                "trace_parse_error"
+            ),
         }
     if request_count < min_requests:
         return {
@@ -1766,6 +1784,9 @@ def _build_current_recommendation(
                 f"Collect at least {min_requests} before running AutoLocality."
             ),
             "policy": None,
+            "optimization_hypothesis": _unavailable_optimization_hypothesis(
+                "minimum_request_count"
+            ),
         }
     if autotune_error is not None:
         return {
@@ -1773,6 +1794,9 @@ def _build_current_recommendation(
             "status": "error",
             "reason": f"AutoLocality could not evaluate the live window: {autotune_error}",
             "policy": None,
+            "optimization_hypothesis": _unavailable_optimization_hypothesis(
+                "autolocality_error"
+            ),
         }
     if autotune_report is None:
         return {
@@ -1780,6 +1804,9 @@ def _build_current_recommendation(
             "status": "collecting",
             "reason": "No AutoLocality result is available for this window yet.",
             "policy": None,
+            "optimization_hypothesis": _unavailable_optimization_hypothesis(
+                "autolocality_not_run"
+            ),
         }
     best_policy = autolocality_best_policy_to_dict(autotune_report)
     trace_status = str(trace_check.get("status")) if trace_check is not None else "unknown"
@@ -1791,12 +1818,173 @@ def _build_current_recommendation(
         "policy": best_policy["policy"],
         "best_baseline": best_policy["best_baseline"],
         "baseline_deltas": best_policy["baseline_deltas"],
+        "optimization_hypothesis": _current_optimization_hypothesis(
+            autotune_report=autotune_report,
+            best_policy=best_policy,
+        ),
         "next_step": (
             "Use this as a live-window hypothesis. Validate with a controlled "
             "round-robin/session-affinity/prefix-aware/lease comparison before "
             "changing production routing."
         ),
     }
+
+
+def _unavailable_optimization_hypothesis(reason: str) -> dict[str, Any]:
+    return {
+        "status": "unavailable",
+        "reason": reason,
+        "primary_signals": {},
+        "policy_opportunities": [],
+        "evidence_boundary": (
+            "No optimization hypothesis is emitted until the live window is parsed "
+            "and AutoLocality has enough replayable requests."
+        ),
+    }
+
+
+def _current_optimization_hypothesis(
+    *,
+    autotune_report: PolicyAutotuneReport,
+    best_policy: dict[str, Any],
+) -> dict[str, Any]:
+    phase = autotune_report.context_phase_signals
+    policy = _dict_value(best_policy.get("policy"))
+    best_baseline = _dict_value(best_policy.get("best_baseline"))
+    best_delta = _dict_value(_dict_value(best_policy.get("baseline_deltas")).get("best_baseline"))
+    policy_label = str(policy.get("label") or policy.get("policy_name") or "unknown")
+    baseline_label = str(best_baseline.get("label") or "best baseline")
+    return {
+        "status": "present",
+        "headline": (
+            f"{policy_label} is the current dry-run hypothesis against {baseline_label}."
+        ),
+        "policy_label": policy_label,
+        "best_baseline_label": baseline_label,
+        "primary_signals": {
+            "phase_count": _int_dict_value(phase, "phase_count"),
+            "phase_shift_count": _int_dict_value(phase, "phase_shift_count"),
+            "cache_hot_followup_prefix_tokens": _int_dict_value(
+                phase,
+                "cache_hot_followup_prefix_tokens",
+            ),
+            "prefill_bound_proxy_row_count": _int_dict_value(
+                phase,
+                "prefill_bound_proxy_row_count",
+            ),
+            "decode_bound_proxy_row_count": _int_dict_value(
+                phase,
+                "decode_bound_proxy_row_count",
+            ),
+            "response_cache_missed_duplicate_tokens_proxy": _int_dict_value(
+                phase,
+                "response_cache_missed_duplicate_tokens_proxy",
+            ),
+            "compaction_opportunity_tokens": _int_dict_value(
+                phase,
+                "compaction_opportunity_tokens",
+            ),
+        },
+        "policy_opportunities": _shareable_policy_opportunities(
+            phase.get("policy_opportunities")
+        ),
+        "predicted_deltas_vs_best_baseline": {
+            "estimated_locality_cache_value_tokens_delta": best_delta.get(
+                "estimated_locality_cache_value_tokens_delta"
+            ),
+            "estimated_total_token_value_delta": best_delta.get(
+                "estimated_total_token_value_delta"
+            ),
+            "estimated_missed_locality_cache_value_tokens_delta": best_delta.get(
+                "estimated_missed_locality_cache_value_tokens_delta"
+            ),
+            "worker_distribution_imbalance_delta": best_delta.get(
+                "worker_distribution_imbalance_delta"
+            ),
+            "session_worker_switch_count_delta": best_delta.get(
+                "session_worker_switch_count_delta"
+            ),
+        },
+        "evidence_boundary": (
+            "Hypothesis is derived from sanitized live-window proxy counters and "
+            "offline replay. It is not a provider billing claim, exact KV-cache "
+            "trace, or permission to mutate runtime routing."
+        ),
+    }
+
+
+def _recommendation_connector_control(recommendation: dict[str, Any]) -> dict[str, Any]:
+    readiness = _dict_value(recommendation.get("validation_readiness"))
+    status = str(recommendation.get("status"))
+    claim_readiness = str(readiness.get("claim_readiness", "missing"))
+    if status == "ready" and claim_readiness == "validation-ready":
+        allowed_next_action = "collect_controlled_validation"
+        reason = (
+            "Window is ready for a controlled policy comparison; do not apply the "
+            "hypothesis directly."
+        )
+    elif status == "error":
+        allowed_next_action = "fix_window"
+        reason = "Recommendation generation failed; fix the live window before validation."
+    else:
+        allowed_next_action = "continue_observing"
+        reason = "Collect more live-window evidence before controlled validation."
+    return {
+        "runtime_mutation_allowed": False,
+        "allowed_next_action": allowed_next_action,
+        "claim_readiness": claim_readiness,
+        "reason": reason,
+        "control_boundary": (
+            "Locality Connect v1 is observe/report/validate only. It does not "
+            "modify provider state or live routing from this recommendation."
+        ),
+    }
+
+
+def _status_optimization_hypothesis(value: Any) -> dict[str, Any]:
+    hypothesis = _dict_value(value)
+    if not hypothesis:
+        return {}
+    primary = _dict_value(hypothesis.get("primary_signals"))
+    return {
+        "status": hypothesis.get("status"),
+        "headline": hypothesis.get("headline"),
+        "policy_label": hypothesis.get("policy_label"),
+        "primary_signals": {
+            "cache_hot_followup_prefix_tokens": primary.get(
+                "cache_hot_followup_prefix_tokens"
+            ),
+            "prefill_bound_proxy_row_count": primary.get(
+                "prefill_bound_proxy_row_count"
+            ),
+            "decode_bound_proxy_row_count": primary.get(
+                "decode_bound_proxy_row_count"
+            ),
+            "compaction_opportunity_tokens": primary.get(
+                "compaction_opportunity_tokens"
+            ),
+        },
+    }
+
+
+def _shareable_policy_opportunities(value: Any) -> list[dict[str, Any]]:
+    opportunities: list[dict[str, Any]] = []
+    for item in _list_value(value):
+        if not isinstance(item, dict):
+            continue
+        opportunities.append(
+            {
+                "name": item.get("name"),
+                "status": item.get("status"),
+                "evidence": item.get("evidence"),
+            }
+        )
+    return opportunities
+
+
+def _int_dict_value(value: dict[str, Any], key: str) -> int:
+    item = value.get(key)
+    return item if isinstance(item, int) else 0
 
 
 def _autotune_summary(

@@ -84,6 +84,20 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.recommendation["status"] == "ready"
     assert artifacts.recommendation["dry_run_only"] is True
     assert artifacts.recommendation["policy"]["policy_name"] == "phase-locality-lease"
+    hypothesis = artifacts.recommendation["optimization_hypothesis"]
+    assert hypothesis["status"] == "present"
+    assert hypothesis["primary_signals"]["cache_hot_followup_prefix_tokens"] == 9000
+    assert hypothesis["primary_signals"]["prefill_bound_proxy_row_count"] == 6
+    assert {
+        opportunity["name"] for opportunity in hypothesis["policy_opportunities"]
+    } >= {"phase_locality_lease", "phase_release_boundary"}
+    assert "estimated_locality_cache_value_tokens_delta" in (
+        hypothesis["predicted_deltas_vs_best_baseline"]
+    )
+    assert artifacts.recommendation["connector_control"]["runtime_mutation_allowed"] is False
+    assert artifacts.recommendation["connector_control"]["allowed_next_action"] == (
+        "collect_controlled_validation"
+    )
     assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
         "validation-ready"
     )
@@ -405,6 +419,11 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
     assert minimum_request_check["status"] == "warn"
     assert artifacts.recommendation["status"] == "collecting"
     assert artifacts.recommendation["policy"] is None
+    assert artifacts.recommendation["optimization_hypothesis"]["status"] == "unavailable"
+    assert artifacts.recommendation["connector_control"]["allowed_next_action"] == (
+        "continue_observing"
+    )
+    assert artifacts.recommendation["connector_control"]["runtime_mutation_allowed"] is False
     assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
         "smoke-only"
     )
@@ -530,6 +549,14 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "window_history_summary.json"
         )
         assert status["dry_run_only"] is True
+        assert status["optimization_hypothesis"]["status"] == "present"
+        assert status["optimization_hypothesis"]["primary_signals"][
+            "cache_hot_followup_prefix_tokens"
+        ] == 9000
+        assert status["connector_control"]["runtime_mutation_allowed"] is False
+        assert status["connector_control"]["allowed_next_action"] == (
+            "collect_controlled_validation"
+        )
         assert recommendation["schema"] == CURRENT_RECOMMENDATION_SCHEMA
         assert recommendation["status"] == "ready"
         assert recommendation["validation_readiness"]["claim_readiness"] == (
