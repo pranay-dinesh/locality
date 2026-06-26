@@ -153,7 +153,13 @@ def create_live_connect_validation_archive(
     ledger = _load_json(validation_dir / "policy_validation_ledger.json")
     best_policy = _load_json(run_dir / "autolocality" / "best_policy.json")
     live_report = _load_json(run_dir / "live_window_report.json")
-    _check_validation_summary(summary=summary, ledger=ledger, best_policy=best_policy)
+    experiment_plan = _load_json(run_dir / "experiment_plan.json")
+    _check_validation_summary(
+        summary=summary,
+        ledger=ledger,
+        best_policy=best_policy,
+        experiment_plan=experiment_plan,
+    )
 
     members = _collect_archive_members(
         run_dir=run_dir,
@@ -166,6 +172,7 @@ def create_live_connect_validation_archive(
         summary=summary,
         ledger=ledger,
         live_report=live_report,
+        experiment_plan=experiment_plan,
         connect_validation=connect_validation,
         trace_validation=trace_validation,
         members=members,
@@ -339,6 +346,7 @@ def _check_validation_summary(
     summary: dict[str, Any],
     ledger: dict[str, Any],
     best_policy: dict[str, Any],
+    experiment_plan: dict[str, Any],
 ) -> None:
     if summary.get("schema") != LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA:
         raise ValueError("live validation summary has an unsupported schema")
@@ -379,6 +387,14 @@ def _check_validation_summary(
             raise ValueError(
                 "live validation summary phase evidence does not match the ledger"
             )
+    summary_plan = _dict_value(summary.get("experiment_plan"))
+    expected_plan = _summary_experiment_plan(experiment_plan)
+    if summary_plan != expected_plan:
+        raise ValueError("live validation summary experiment plan does not match run plan")
+    if summary_plan.get("status") != "ready":
+        raise ValueError("live validation summary experiment plan is not ready")
+    if not _dict_value(summary_plan.get("candidate")):
+        raise ValueError("live validation summary experiment plan has no candidate")
 
 
 def _best_policy_prediction(best_policy: dict[str, Any]) -> tuple[str, int | None]:
@@ -704,7 +720,12 @@ def _check_archive_payload_consistency(
         trace_check = _load_json_bytes(
             archive_members["validation/trace_check/agent_trace_check.json"]
         )
-        _check_validation_summary(summary=summary, ledger=ledger, best_policy=best_policy)
+        _check_validation_summary(
+            summary=summary,
+            ledger=ledger,
+            best_policy=best_policy,
+            experiment_plan=experiment_plan,
+        )
     except (KeyError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         return _check(
             "payload_consistency",
@@ -723,6 +744,7 @@ def _check_archive_payload_consistency(
         failures.append("trace_check.status=fail")
     failures.extend(
         _recommendation_payload_failures(
+            summary=summary,
             live_report=live_report,
             recommendation=recommendation,
             experiment_plan=experiment_plan,
@@ -760,6 +782,7 @@ def _check_archive_payload_consistency(
 
 def _recommendation_payload_failures(
     *,
+    summary: dict[str, Any],
     live_report: dict[str, Any],
     recommendation: dict[str, Any],
     experiment_plan: dict[str, Any],
@@ -775,6 +798,14 @@ def _recommendation_payload_failures(
         failures.append("experiment_plan_mismatch")
     if _dict_value(handoff.get("experiment_plan")) != experiment_plan:
         failures.append("validation_handoff.experiment_plan_mismatch")
+    if _dict_value(summary.get("experiment_plan")) != _summary_experiment_plan(
+        experiment_plan
+    ):
+        failures.append("validation_summary.experiment_plan_mismatch")
+    if _dict_value(manifest.get("experiment_plan")) != _summary_experiment_plan(
+        experiment_plan
+    ):
+        failures.append("manifest.experiment_plan_mismatch")
     if experiment_plan.get("dry_run_only") is not True:
         failures.append(f"experiment_plan.dry_run_only={experiment_plan.get('dry_run_only')!r}")
     if recommendation.get("status") == "ready":
@@ -782,6 +813,11 @@ def _recommendation_payload_failures(
             failures.append(f"experiment_plan.status={experiment_plan.get('status')!r}")
         if not _dict_value(experiment_plan.get("candidate")):
             failures.append("experiment_plan.candidate=missing")
+    report_plan = _dict_value(
+        _dict_value(live_report.get("current_recommendation")).get("experiment_plan")
+    )
+    if report_plan and report_plan != experiment_plan:
+        failures.append("live_report.experiment_plan_mismatch")
     control = _dict_value(recommendation.get("connector_control"))
     if control.get("runtime_mutation_allowed") is not False:
         failures.append(
@@ -811,6 +847,63 @@ def _recommendation_payload_failures(
     if _dict_value(manifest.get("provider_context")) != live_provider:
         failures.append("manifest.provider_context_mismatch")
     return failures
+
+
+def _summary_experiment_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    candidate = _dict_value(plan.get("candidate"))
+    return {
+        "schema": plan.get("schema"),
+        "status": plan.get("status", "missing"),
+        "plan_id": plan.get("plan_id"),
+        "plan_type": plan.get("plan_type"),
+        "dry_run_only": plan.get("dry_run_only"),
+        "candidate": {
+            "label": candidate.get("label"),
+            "replay_policy": candidate.get("replay_policy"),
+            "lease_ms": candidate.get("lease_ms"),
+            "min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        }
+        if candidate
+        else None,
+        "trial_arms": [
+            {
+                "label": item.get("label"),
+                "role": item.get("role"),
+                "replay_policy": item.get("replay_policy"),
+                "lease_ms": item.get("lease_ms"),
+                "min_prefix_tokens": item.get("min_prefix_tokens"),
+            }
+            for item in _list_value(plan.get("trial_arms"))
+            if isinstance(item, dict)
+        ],
+        "primary_success_metrics": [
+            {
+                "name": item.get("name"),
+                "direction": item.get("direction"),
+                "source": item.get("source"),
+            }
+            for item in _list_value(plan.get("success_metrics"))
+            if isinstance(item, dict) and item.get("primary") is True
+        ],
+        "promotion_gate": _dict_value(plan.get("promotion_gate")),
+        "guardrails": [
+            {
+                "name": item.get("name"),
+                "status": item.get("status"),
+                "requirement": item.get("requirement"),
+            }
+            for item in _list_value(plan.get("guardrails"))
+            if isinstance(item, dict)
+        ],
+        "blockers": [
+            {
+                "name": item.get("name"),
+                "reason": item.get("reason"),
+            }
+            for item in _list_value(plan.get("blockers"))
+            if isinstance(item, dict)
+        ],
+    }
 
 
 def _unsafe_archive_member_findings(archive_members: dict[str, bytes]) -> list[str]:
@@ -940,6 +1033,7 @@ def _archive_manifest(
     summary: dict[str, Any],
     ledger: dict[str, Any],
     live_report: dict[str, Any],
+    experiment_plan: dict[str, Any],
     connect_validation: LiveConnectValidationReport,
     trace_validation: TraceValidationReport,
     members: tuple[_ArchiveMember, ...],
@@ -959,6 +1053,7 @@ def _archive_manifest(
         "status": summary.get("status"),
         "verdict": ledger.get("verdict"),
         "provider_context": _dict_value(live_report.get("provider_context")),
+        "experiment_plan": _summary_experiment_plan(experiment_plan),
         "connect_check_status": connect_validation.status,
         "trace_check_status": trace_validation.status,
         "artifact_count": len(members),
@@ -1058,6 +1153,10 @@ def _allowed_structural_text_key(key: str, value: Any) -> bool:
 
 def _dict_value(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
+
+
+def _list_value(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 def _optional_int(value: Any) -> int | None:

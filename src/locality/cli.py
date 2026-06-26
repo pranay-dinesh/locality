@@ -2082,6 +2082,7 @@ def _connect_validation_summary_to_dict(
 ) -> dict[str, Any]:
     observed = ledger.observed_winner
     live_report = _optional_json_object(run / "live_window_report.json")
+    experiment_plan = _optional_json_object(run / "experiment_plan.json")
     return {
         "schema": LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA,
         "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -2096,6 +2097,9 @@ def _connect_validation_summary_to_dict(
             placeholder="<redacted-validation-evidence>",
         ),
         "provider_context": _json_dict_value(live_report.get("provider_context")),
+        "experiment_plan": _connect_validation_experiment_plan_summary(
+            experiment_plan
+        ),
         "connect_check": {
             "status": connect_validation.status,
             "claim_stability_status": _validation_check_status(
@@ -2163,6 +2167,69 @@ def _json_dict_value(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _json_list_value(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _connect_validation_experiment_plan_summary(
+    plan: dict[str, Any],
+) -> dict[str, Any]:
+    candidate = _json_dict_value(plan.get("candidate"))
+    return {
+        "schema": plan.get("schema"),
+        "status": plan.get("status", "missing"),
+        "plan_id": plan.get("plan_id"),
+        "plan_type": plan.get("plan_type"),
+        "dry_run_only": plan.get("dry_run_only"),
+        "candidate": {
+            "label": candidate.get("label"),
+            "replay_policy": candidate.get("replay_policy"),
+            "lease_ms": candidate.get("lease_ms"),
+            "min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        }
+        if candidate
+        else None,
+        "trial_arms": [
+            {
+                "label": item.get("label"),
+                "role": item.get("role"),
+                "replay_policy": item.get("replay_policy"),
+                "lease_ms": item.get("lease_ms"),
+                "min_prefix_tokens": item.get("min_prefix_tokens"),
+            }
+            for item in _json_list_value(plan.get("trial_arms"))
+            if isinstance(item, dict)
+        ],
+        "primary_success_metrics": [
+            {
+                "name": item.get("name"),
+                "direction": item.get("direction"),
+                "source": item.get("source"),
+            }
+            for item in _json_list_value(plan.get("success_metrics"))
+            if isinstance(item, dict) and item.get("primary") is True
+        ],
+        "promotion_gate": _json_dict_value(plan.get("promotion_gate")),
+        "guardrails": [
+            {
+                "name": item.get("name"),
+                "status": item.get("status"),
+                "requirement": item.get("requirement"),
+            }
+            for item in _json_list_value(plan.get("guardrails"))
+            if isinstance(item, dict)
+        ],
+        "blockers": [
+            {
+                "name": item.get("name"),
+                "reason": item.get("reason"),
+            }
+            for item in _json_list_value(plan.get("blockers"))
+            if isinstance(item, dict)
+        ],
+    }
+
+
 def _summary_optional_text(value: Any) -> str:
     if value is None:
         return "n/a"
@@ -2172,6 +2239,8 @@ def _summary_optional_text(value: Any) -> str:
 def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
     prediction = cast(dict[str, Any], payload["prediction"])
     provider_context = _json_dict_value(payload.get("provider_context"))
+    experiment_plan = _json_dict_value(payload.get("experiment_plan"))
+    plan_candidate = _json_dict_value(experiment_plan.get("candidate"))
     observed = payload.get("observed_winner")
     observed_label = (
         cast(dict[str, Any], observed).get("label")
@@ -2216,8 +2285,41 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         f"Provider: `{_summary_optional_text(provider_context.get('provider_label'))}`",
         f"Accelerator: `{_summary_optional_text(provider_context.get('accelerator_label'))}`",
         f"Deployment: `{_summary_optional_text(provider_context.get('deployment_label'))}`",
+        f"Experiment plan: `{_summary_optional_text(experiment_plan.get('plan_id'))}`",
+        f"Plan status: `{_summary_optional_text(experiment_plan.get('status'))}`",
         "",
         str(payload["reason"]),
+        "",
+        "## Experiment Plan",
+        "",
+        f"Plan type: `{_summary_optional_text(experiment_plan.get('plan_type'))}`",
+        f"Candidate: `{_summary_optional_text(plan_candidate.get('label'))}`",
+        "",
+        "| Arm | Role | Policy |",
+        "|---|---|---|",
+        *[
+            "| {label} | {role} | {policy} |".format(
+                label=_summary_optional_text(item.get("label")),
+                role=_summary_optional_text(item.get("role")),
+                policy=_summary_optional_text(item.get("replay_policy")),
+            )
+            for item in _json_list_value(experiment_plan.get("trial_arms"))
+            if isinstance(item, dict)
+        ],
+        "",
+        "| Primary Metric | Direction | Source |",
+        "|---|---|---|",
+        *[
+            "| {name} | {direction} | {source} |".format(
+                name=_summary_optional_text(item.get("name")),
+                direction=_summary_optional_text(item.get("direction")),
+                source=_summary_optional_text(item.get("source")),
+            )
+            for item in _json_list_value(
+                experiment_plan.get("primary_success_metrics")
+            )
+            if isinstance(item, dict)
+        ],
         "",
         *phase_lines,
         "## Validation Deltas",

@@ -313,6 +313,19 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert live_summary["connect_check"]["status"] == "pass"
     assert live_summary["provider_context"]["provider_label"] == "modal"
     assert live_summary["provider_context"]["accelerator_label"] == "h100"
+    assert live_summary["experiment_plan"]["status"] == "ready"
+    assert live_summary["experiment_plan"]["plan_type"] == (
+        "controlled_live_policy_comparison"
+    )
+    assert live_summary["experiment_plan"]["candidate"]["replay_policy"] == (
+        "agent-locality-lease"
+    )
+    assert {
+        item["replay_policy"] for item in live_summary["experiment_plan"]["trial_arms"]
+    } >= {"round-robin", "session-affinity", "agent-locality-lease"}
+    assert {
+        item["name"] for item in live_summary["experiment_plan"]["primary_success_metrics"]
+    } == {"locality_hit_ratio_delta", "warm_ttft_p50_ms_delta"}
     assert live_summary["connect_run"] == "<redacted-live-connect-run>"
     assert live_summary["validation_evidence"] == "<redacted-validation-evidence>"
     assert live_summary["validation_metrics"]["predicted_observation"]["label"] == (
@@ -342,6 +355,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         tmp_path / "connect-ledger" / "live_connect_validation_summary.md"
     ).read_text(encoding="utf-8")
     assert "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | -11 | 0 |" in summary_md
+    assert "## Experiment Plan" in summary_md
     assert "Prediction Context Phase Signals" in summary_md
     assert "Provider: `modal`" in summary_md
     assert "Locality Live Window History" in (
@@ -390,6 +404,10 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert manifest["validation_dir"] == "<redacted-live-validation-dir>"
     assert manifest["provider_context"]["provider_label"] == "modal"
     assert manifest["provider_context"]["accelerator_label"] == "h100"
+    assert manifest["experiment_plan"]["status"] == "ready"
+    assert manifest["experiment_plan"]["candidate"]["replay_policy"] == (
+        "agent-locality-lease"
+    )
     assert manifest["privacy"]["stored_prompt_text"] is False
     assert manifest["artifact_count"] == len(manifest["artifacts"])
     assert all("C:\\Users\\" not in artifact["path"] for artifact in manifest["artifacts"])

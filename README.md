@@ -627,7 +627,9 @@ summary back to the live prediction:
 ```
 
 That output includes `connect_check/`, `policy_validation_ledger.json/.md`, and
-`live_connect_validation_summary.json/.md`.
+`live_connect_validation_summary.json/.md`. The live summary repeats the
+validated `experiment_plan` so reviewers can connect the verdict to a specific
+candidate, baseline set, success metric set, and promotion gate.
 
 Package the checked run, sanitized current-window trace, connector checks, and
 validation ledger into a single review packet:
