@@ -674,6 +674,13 @@ http://127.0.0.1:8088/locality/validation-history
 http://127.0.0.1:8088/locality/validation-handoff
 ```
 
+Or capture the current connector contract/control-state pair as a provider
+sandbox snapshot:
+
+```powershell
+.venv\Scripts\locality.exe connect-poll --connector http://127.0.0.1:8088 --out reports\locality_connector_poll
+```
+
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.
 
@@ -872,6 +879,7 @@ packs, and live validation packets.
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, NVIDIA/AMD tooling, GPU/DCGM reachability, and local endpoints. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
+| `locality connect-poll` | Poll a running connector and write a provider-sandbox control snapshot. |
 | `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
 | `locality connect-validate` | Join a checked Locality Connect prediction to live comparison evidence. |
 | `locality connect-archive` | Zip a checked Locality Connect validation packet for review. |

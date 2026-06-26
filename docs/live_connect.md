@@ -292,6 +292,17 @@ GET /locality/validation-handoff
 These endpoints are local inspection surfaces. They do not expose raw prompts,
 raw completions, raw metrics bodies, or raw KV tensors.
 
+For wrappers that want a single one-shot artifact instead of manually fetching
+the endpoints, poll the connector:
+
+```powershell
+.venv\Scripts\locality.exe connect-poll --connector http://127.0.0.1:8088 --out reports\locality_connector_poll
+```
+
+The command writes `connector_poll_snapshot.json/.md` with the current state,
+allowed next action, wrapper behavior, provider context, risk flags, and the
+artifact/endpoint names it polled. It is still observe/report/validate only.
+
 The status response also links the history artifacts:
 
 ```json

@@ -40,6 +40,7 @@ LIVE_VALIDATION_HISTORY_ROW_SCHEMA = "locality-live-validation-history-row-v1"
 LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA = "locality-live-validation-history-summary-v1"
 LIVE_RUNTIME_CONTROL_STATE_SCHEMA = "locality-live-runtime-control-state-v1"
 LIVE_CONNECTOR_CONTRACT_SCHEMA = "locality-live-connector-contract-v1"
+LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA = "locality-live-connector-poll-snapshot-v1"
 LIVE_VALIDATION_HANDOFF_SCHEMA = "locality-live-validation-handoff-v1"
 LIVE_EXPERIMENT_PLAN_SCHEMA = "locality-live-experiment-plan-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
@@ -657,6 +658,151 @@ def scrape_metrics_snapshot(
             "It is not request-level KV-cache attribution unless the engine exposes that."
         ),
     }
+
+
+def write_live_connector_poll_snapshot(
+    *,
+    connector_url: str,
+    out_dir: Path,
+    timeout_sec: float = DEFAULT_CONNECT_METRICS_TIMEOUT_SEC,
+) -> dict[str, Any]:
+    """Poll a running connector and write a compact provider-sandbox snapshot."""
+
+    snapshot = poll_live_connector_snapshot(
+        connector_url=connector_url,
+        timeout_sec=timeout_sec,
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    _write_json_atomic(out_dir / "connector_poll_snapshot.json", snapshot)
+    _write_text_atomic(
+        out_dir / "connector_poll_snapshot.md",
+        render_live_connector_poll_snapshot_markdown(snapshot),
+    )
+    return snapshot
+
+
+def poll_live_connector_snapshot(
+    *,
+    connector_url: str,
+    timeout_sec: float = DEFAULT_CONNECT_METRICS_TIMEOUT_SEC,
+) -> dict[str, Any]:
+    base_url = _connector_base_url(connector_url)
+    status = _fetch_connector_json(base_url, "/locality/status", timeout_sec=timeout_sec)
+    control_state = _fetch_connector_json(
+        base_url,
+        "/locality/control-state",
+        timeout_sec=timeout_sec,
+    )
+    connector_contract = _fetch_connector_json(
+        base_url,
+        "/locality/connector-contract",
+        timeout_sec=timeout_sec,
+    )
+    contract_state = _dict_value(connector_contract.get("current_state"))
+    wrapper_behavior = _dict_value(connector_contract.get("wrapper_behavior"))
+    state_name = _string_value(control_state.get("state")) or _string_value(
+        contract_state.get("state")
+    ) or "missing"
+    allowed_next_action = _string_value(control_state.get("allowed_next_action")) or (
+        _string_value(contract_state.get("allowed_next_action")) or "missing"
+    )
+    return {
+        "schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
+        "generated_at_utc": datetime.now(tz=UTC).isoformat(),
+        "connector_url": _redact_url(base_url),
+        "status": state_name,
+        "mode": "provider-sandbox-poll-snapshot",
+        "dry_run_only": True,
+        "runtime_mutation_allowed": False,
+        "provider_context": _dict_value(status.get("provider_context"))
+        or _dict_value(connector_contract.get("provider_context")),
+        "current_state": {
+            "state": state_name,
+            "allowed_next_action": allowed_next_action,
+            "reason": control_state.get("reason") or contract_state.get("reason"),
+            "risk_flags": [
+                item
+                for item in _list_value(control_state.get("risk_flags"))
+                if isinstance(item, str)
+            ],
+            "candidate": _dict_value(control_state.get("candidate"))
+            or _dict_value(contract_state.get("candidate")),
+            "validation_history": _dict_value(control_state.get("validation_history"))
+            or _dict_value(contract_state.get("validation_history")),
+        },
+        "wrapper_behavior": wrapper_behavior,
+        "evidence_sources": _dict_value(connector_contract.get("evidence_sources")),
+        "endpoints": _dict_value(status.get("endpoints")),
+        "artifacts": _dict_value(status.get("artifacts")),
+        "polled_artifacts": {
+            "status": "/locality/status",
+            "control_state": "/locality/control-state",
+            "connector_contract": "/locality/connector-contract",
+        },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "stored_kv_tensors": False,
+            "source": "sanitized Locality connector endpoints",
+        },
+        "control_boundary": (
+            "This poll snapshot is for wrapper/orchestrator decisions. It does not "
+            "authorize automatic provider mutation or production policy promotion."
+        ),
+        "evidence_boundary": (
+            "Snapshot evidence is only as strong as the Locality connector artifacts "
+            "served at poll time. Validate and archive before making external claims."
+        ),
+    }
+
+
+def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> str:
+    state = _dict_value(snapshot.get("current_state"))
+    behavior = _dict_value(snapshot.get("wrapper_behavior"))
+    provider_context = _dict_value(snapshot.get("provider_context"))
+    evidence = _dict_value(snapshot.get("evidence_sources"))
+    lines = [
+        "# Locality Connector Poll Snapshot",
+        "",
+        f"Status: `{snapshot['status']}`",
+        f"Allowed next action: `{_format_optional_text(state.get('allowed_next_action'))}`",
+        f"Runtime mutation allowed: `{snapshot['runtime_mutation_allowed']}`",
+        "",
+        "## Wrapper Behavior",
+        "",
+        f"Mode: `{_format_optional_text(behavior.get('mode'))}`",
+        f"Primary action: `{_format_optional_text(behavior.get('primary_action'))}`",
+        f"Traffic posture: `{_format_optional_text(behavior.get('traffic_posture'))}`",
+        f"Promotion allowed: `{_format_optional_text(behavior.get('promotion_allowed'))}`",
+        f"Rollback recommended: `{_format_optional_text(behavior.get('rollback_recommended'))}`",
+        "",
+        "## Evidence",
+        "",
+        "| Source | Status |",
+        "|---|---:|",
+        f"| Recommendation | {_format_optional_text(evidence.get('recommendation_status'))} |",
+        f"| Experiment plan | {_format_optional_text(evidence.get('experiment_plan_status'))} |",
+        f"| Validation handoff | {_format_optional_text(evidence.get('validation_handoff_status'))} |",
+        f"| Validation history | {_format_optional_text(evidence.get('validation_history_status'))} |",
+        f"| Runtime state | {_format_optional_text(evidence.get('runtime_control_state_status'))} |",
+        "",
+        "## Provider Context",
+        "",
+        f"Provider: `{_format_optional_text(provider_context.get('provider_label'))}`",
+        f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
+        f"Deployment: `{_format_optional_text(provider_context.get('deployment_label'))}`",
+        "",
+    ]
+    risk_flags = [
+        item for item in _list_value(state.get("risk_flags")) if isinstance(item, str)
+    ]
+    if risk_flags:
+        lines.extend(["## Risk Flags", ""])
+        lines.extend(f"- `{flag}`" for flag in risk_flags)
+        lines.append("")
+    lines.extend(["## Boundary", "", str(snapshot["control_boundary"]), ""])
+    return "\n".join(lines)
 
 
 def render_live_window_markdown(report: dict[str, Any]) -> str:
@@ -3953,6 +4099,39 @@ def _read_json_file(path: Path) -> dict[str, Any] | None:
     except (OSError, json.JSONDecodeError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def _fetch_connector_json(
+    base_url: str,
+    path: str,
+    *,
+    timeout_sec: float,
+) -> dict[str, Any]:
+    url = f"{base_url}{path}"
+    try:
+        with urllib.request.urlopen(url, timeout=timeout_sec) as response:
+            body = response.read(1024 * 1024)
+    except (OSError, urllib.error.URLError) as exc:
+        raise ValueError(f"could not fetch {path} from connector: {exc}") from exc
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"connector returned invalid JSON for {path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise ValueError(f"connector returned non-object JSON for {path}")
+    return payload
+
+
+def _connector_base_url(connector_url: str) -> str:
+    base_url = connector_url.strip().rstrip("/")
+    if not base_url:
+        raise ValueError("connector URL is required")
+    if base_url.endswith("/locality"):
+        base_url = base_url[: -len("/locality")]
+    parsed = urlsplit(base_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"connector URL must include http(s) scheme and host: {connector_url}")
+    return base_url
 
 
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:

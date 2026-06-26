@@ -95,6 +95,7 @@ from locality.live_connect import (
     DEFAULT_CONNECT_MIN_REQUESTS,
     record_live_validation_history,
     run_live_connector_server,
+    write_live_connector_poll_snapshot,
 )
 from locality.live_connect_archive import (
     LiveConnectArchiveValidationReport,
@@ -1822,6 +1823,60 @@ def connect_cmd(
         default_lease_ms=DEFAULT_AGENT_LOCALITY_LEASE_MS,
         provider_context=provider_context,
     )
+
+
+@app.command("connect-poll")
+def connect_poll_cmd(
+    connector: str = typer.Option(
+        "http://127.0.0.1:8088",
+        "--connector",
+        help="Locality Connect root URL, for example http://127.0.0.1:8088.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Output directory for connector_poll_snapshot.json and .md.",
+    ),
+    timeout_sec: float = typer.Option(
+        5.0,
+        "--timeout-sec",
+        help="HTTP timeout for polling Locality connector endpoints.",
+    ),
+) -> None:
+    """Poll a running Locality connector and write a provider-sandbox snapshot."""
+
+    if timeout_sec <= 0:
+        console.print("[red]Invalid timeout:[/red] --timeout-sec must be > 0")
+        raise typer.Exit(code=2)
+    output_dir = out or Path("reports") / (
+        "locality_connector_poll_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    )
+    try:
+        snapshot = write_live_connector_poll_snapshot(
+            connector_url=connector,
+            out_dir=output_dir,
+            timeout_sec=timeout_sec,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Connector poll failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Connector poll failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    state = _json_dict_value(snapshot.get("current_state"))
+    behavior = _json_dict_value(snapshot.get("wrapper_behavior"))
+    provider_context = _json_dict_value(snapshot.get("provider_context"))
+    table = Table(title="Locality Connector Poll")
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("State", str(snapshot.get("status")))
+    table.add_row("Allowed next action", str(state.get("allowed_next_action")))
+    table.add_row("Wrapper action", str(behavior.get("primary_action")))
+    table.add_row("Provider", str(provider_context.get("provider_label") or "n/a"))
+    table.add_row("Runtime mutation", str(snapshot.get("runtime_mutation_allowed")))
+    console.print(table)
+    console.print(f"Snapshot: {output_dir / 'connector_poll_snapshot.md'}")
 
 
 @app.command("connect-check")
