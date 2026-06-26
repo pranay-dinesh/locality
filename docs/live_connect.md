@@ -60,14 +60,22 @@ runs/locality_connect_<timestamp>/
 `current_recommendation.json` is the machine-readable handoff. It is always
 dry-run advisory in v1.
 
+`live_window_report.json` also includes a `validation_readiness` block. It
+separates smoke-test windows from windows that have enough sanitized,
+proxy-visible evidence to justify a controlled live validation comparison.
+`current_recommendation.json` carries the same readiness summary so downstream
+tools do not have to infer claim strength from the recommendation status alone.
+
 `window_history.jsonl` and `window_history.tsv` record one compact row per
 analysis refresh. Use them to see whether the recommendation is stable across
 windows, whether p95 latency is moving, and whether repeated-prefix or
-cold-prefix proxy signals are changing.
+cold-prefix proxy signals are changing. Each history row also records
+`claim_readiness`, so long-running connector output can show when the evidence
+crossed from smoke-only to validation-ready.
 
 `window_history_summary.json` and `window_history_summary.md` summarize that
 trail with recommendation stability, policy flip count, latest policy streak,
-and first-to-latest latency/cache proxy trends.
+claim-readiness counts, and first-to-latest latency/cache proxy trends.
 
 ## Runtime Inspection
 
@@ -91,7 +99,9 @@ GET /locality/history-summary
   "mode": "live-advisory",
   "dry_run_only": true,
   "recommendation_status": "ready",
-  "live_window_status": "ready"
+  "live_window_status": "ready",
+  "validation_readiness_status": "pass",
+  "claim_readiness": "validation-ready"
 }
 ```
 
@@ -193,3 +203,16 @@ routing in a real fleet.
 
 Use `policy-validation-ledger` to join a `best_policy.json` prediction to live
 or recorded validation evidence before making stronger claims.
+
+## Validation Readiness
+
+The readiness block is a claim-strength gate, not a score. Required checks cover
+trace parsing, minimum request count, multi-worker context, locality signal,
+AutoLocality recommendation status, and the privacy boundary. Optional checks
+currently add aggregate metrics context when `--metrics` is configured.
+
+`claim_readiness` has three values:
+
+- `validation-ready`: required checks passed; run a controlled live comparison.
+- `smoke-only`: useful for connector health, but too thin for policy claims.
+- `not-ready`: parsing or AutoLocality failed; fix the reported error first.

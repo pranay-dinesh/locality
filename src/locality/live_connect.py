@@ -205,6 +205,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     )
     summary = report.get("summary") if isinstance(report, dict) else None
     summary = summary if isinstance(summary, dict) else {}
+    readiness = report.get("validation_readiness") if isinstance(report, dict) else None
+    readiness = readiness if isinstance(readiness, dict) else {}
     policy = recommendation.get("policy") if isinstance(recommendation, dict) else None
     return {
         "schema": LIVE_CONNECTOR_STATUS_SCHEMA,
@@ -216,6 +218,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
         "request_count": summary.get("request_count", 0),
         "routed_gpu_call_count": summary.get("routed_gpu_call_count", 0),
         "worker_count": summary.get("worker_count", 0),
+        "validation_readiness_status": readiness.get("required_status", "missing"),
+        "claim_readiness": readiness.get("claim_readiness", "missing"),
         "policy": policy,
         "endpoints": {
             "health": "/health",
@@ -326,6 +330,19 @@ def write_live_window_artifacts(
         autotune_report=autotune_report,
         trace_check=trace_check,
     )
+    validation_readiness = _build_live_validation_readiness(
+        window_rows=window_rows,
+        request_count=len(requests),
+        min_requests=min_requests,
+        worker_ids=worker_ids,
+        metrics_snapshot=metrics_snapshot,
+        recommendation=recommendation,
+        load_error=load_error,
+        autotune_error=autotune_error,
+    )
+    recommendation["validation_readiness"] = _recommendation_readiness_summary(
+        validation_readiness
+    )
     report = _build_live_window_report(
         generated_at=generated_at,
         trace_dir=trace_dir,
@@ -342,6 +359,7 @@ def write_live_window_artifacts(
         trace_check=trace_check,
         metrics_snapshot=metrics_snapshot,
         recommendation=recommendation,
+        validation_readiness=validation_readiness,
         autotune_report=autotune_report,
         autotune_error=autotune_error,
     )
@@ -437,6 +455,7 @@ def render_live_window_markdown(report: dict[str, Any]) -> str:
     prefix = report["prefix_and_cache_signals"]
     latency = report["latency"]
     recommendation = report["current_recommendation"]
+    readiness = _dict_value(report.get("validation_readiness"))
     lines = [
         "# Locality Live Window",
         "",
@@ -498,6 +517,23 @@ def render_live_window_markdown(report: dict[str, Any]) -> str:
             f"{prefix['observed_cold_prefix_recompute_proxy_tokens']} |"
         ),
         "",
+        "## Validation Readiness",
+        "",
+        f"Claim readiness: `{readiness.get('claim_readiness', 'missing')}`",
+        "",
+        "| Check | Status | Severity | Evidence |",
+        "|---|---:|---:|---|",
+        *[
+            "| {name} | {status} | {severity} | {evidence} |".format(
+                name=check.get("name"),
+                status=check.get("status"),
+                severity=check.get("severity"),
+                evidence=str(check.get("evidence", "")).replace("|", "\\|"),
+            )
+            for check in readiness.get("checks", [])
+            if isinstance(check, dict)
+        ],
+        "",
         "## Boundary",
         "",
         report["evidence_boundary"],
@@ -510,6 +546,162 @@ def render_live_window_markdown(report: dict[str, Any]) -> str:
             lines.append(f"- `{label}`: `{path}`")
         lines.append("")
     return "\n".join(lines)
+
+
+def _build_live_validation_readiness(
+    *,
+    window_rows: list[dict[str, Any]],
+    request_count: int,
+    min_requests: int,
+    worker_ids: tuple[str, ...],
+    metrics_snapshot: dict[str, Any],
+    recommendation: dict[str, Any],
+    load_error: str | None,
+    autotune_error: str | None,
+) -> dict[str, Any]:
+    prefix = _prefix_and_cache_summary(window_rows)
+    recommendation_status = str(recommendation.get("status", "unknown"))
+    checks = [
+        _readiness_check(
+            name="trace_parseable",
+            status="fail" if load_error is not None else "pass",
+            severity="required",
+            evidence=load_error or "current window parsed",
+            remediation="Fix sanitized trace parsing before using this window.",
+        ),
+        _readiness_check(
+            name="minimum_request_count",
+            status="pass" if request_count >= min_requests else "warn",
+            severity="required",
+            evidence=f"{request_count}/{min_requests} replayable LLM rows",
+            remediation="Collect a larger live window before treating this as policy evidence.",
+        ),
+        _readiness_check(
+            name="multi_worker_context",
+            status="pass" if len(worker_ids) >= 2 else "warn",
+            severity="required",
+            evidence=f"{len(worker_ids)} worker ids inferred",
+            remediation="Use at least two comparable upstream workers for routing evidence.",
+        ),
+        _readiness_check(
+            name="locality_signal",
+            status="pass"
+            if (
+                int(prefix["repeated_prefix_row_count"]) > 0
+                or int(prefix["cacheable_prefix_tokens_total"]) > 0
+                or int(prefix["observed_cold_prefix_recompute_proxy_tokens"]) > 0
+            )
+            else "warn",
+            severity="required",
+            evidence=(
+                f"repeated_prefix_rows={prefix['repeated_prefix_row_count']}, "
+                f"cacheable_prefix_tokens={prefix['cacheable_prefix_tokens_total']}, "
+                "cold_prefix_proxy_tokens="
+                f"{prefix['observed_cold_prefix_recompute_proxy_tokens']}"
+            ),
+            remediation="Run an agent workload with repeated stable context or prefix hashes.",
+        ),
+        _readiness_check(
+            name="recommendation_ready",
+            status=(
+                "pass"
+                if recommendation_status == "ready"
+                else "fail"
+                if recommendation_status == "error" or autotune_error is not None
+                else "warn"
+            ),
+            severity="required",
+            evidence=(
+                autotune_error
+                or f"current recommendation status={recommendation_status}"
+            ),
+            remediation="Wait for AutoLocality to run or fix the reported autotune error.",
+        ),
+        _readiness_check(
+            name="aggregate_metrics_context",
+            status="pass" if metrics_snapshot.get("reachable") is True else "warn",
+            severity="optional",
+            evidence=(
+                "metrics reachable"
+                if metrics_snapshot.get("reachable") is True
+                else "metrics unavailable or not configured"
+            ),
+            remediation="Pass --metrics for stronger aggregate engine/cache context.",
+        ),
+        _readiness_check(
+            name="privacy_boundary",
+            status="pass",
+            severity="required",
+            evidence="live connector stores sanitized counters, hashes, timings, and labels",
+            remediation="Do not add raw prompts, completions, tool outputs, logs, or KV tensors.",
+        ),
+    ]
+    required_status = _readiness_rollup(
+        check for check in checks if check["severity"] == "required"
+    )
+    overall_status = _readiness_rollup(checks)
+    return {
+        "status": overall_status,
+        "required_status": required_status,
+        "claim_readiness": _claim_readiness(required_status),
+        "checks": checks,
+        "evidence_boundary": (
+            "Readiness means this window has enough proxy-visible evidence to justify "
+            "a controlled validation comparison. It does not prove production wins."
+        ),
+    }
+
+
+def _recommendation_readiness_summary(readiness: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "status": readiness["status"],
+        "required_status": readiness["required_status"],
+        "claim_readiness": readiness["claim_readiness"],
+        "failed_required_checks": [
+            check["name"]
+            for check in readiness["checks"]
+            if check["severity"] == "required" and check["status"] == "fail"
+        ],
+        "warned_required_checks": [
+            check["name"]
+            for check in readiness["checks"]
+            if check["severity"] == "required" and check["status"] == "warn"
+        ],
+    }
+
+
+def _readiness_check(
+    *,
+    name: str,
+    status: str,
+    severity: str,
+    evidence: str,
+    remediation: str,
+) -> dict[str, str]:
+    return {
+        "name": name,
+        "status": status,
+        "severity": severity,
+        "evidence": evidence,
+        "remediation": remediation,
+    }
+
+
+def _readiness_rollup(checks: Iterable[dict[str, str]]) -> str:
+    statuses = [check["status"] for check in checks]
+    if any(status == "fail" for status in statuses):
+        return "fail"
+    if any(status == "warn" for status in statuses):
+        return "warn"
+    return "pass"
+
+
+def _claim_readiness(required_status: str) -> str:
+    if required_status == "pass":
+        return "validation-ready"
+    if required_status == "fail":
+        return "not-ready"
+    return "smoke-only"
 
 
 def _record_window_history(
@@ -557,6 +749,8 @@ def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
         "",
         "| Field | Value |",
         "|---|---:|",
+        f"| Claim readiness | {_format_optional_text(latest.get('claim_readiness'))} |",
+        f"| Readiness status | {_format_optional_text(latest.get('validation_readiness_status'))} |",
         f"| Policy | {_format_optional_text(latest.get('policy_label'))} |",
         f"| Recommendation status | {_format_optional_text(latest.get('recommendation_status'))} |",
         f"| Requests | {_format_optional_text(latest.get('request_count'))} |",
@@ -612,6 +806,8 @@ def _summarize_window_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]
             for key in (
                 "generated_at_utc",
                 "status",
+                "claim_readiness",
+                "validation_readiness_status",
                 "recommendation_status",
                 "policy_label",
                 "best_baseline_label",
@@ -637,6 +833,9 @@ def _summarize_window_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]
             "latest_policy_streak": latest_policy_streak,
         },
         "recommendation_status_counts": recommendation_status_counts,
+        "claim_readiness_counts": _count_strings(
+            _string_value(row.get("claim_readiness")) for row in rows
+        ),
         "latency_p95_trend": _numeric_trend(rows, "latency_p95_ms"),
         "prefill_p95_trend": _numeric_trend(rows, "prefill_p95_ms"),
         "decode_p95_trend": _numeric_trend(rows, "decode_p95_ms"),
@@ -673,6 +872,7 @@ def _window_history_row(
     decode_ms = _dict_value(latency.get("decode_ms"))
     prefix = _dict_value(report.get("prefix_and_cache_signals"))
     metrics = _dict_value(report.get("metrics"))
+    readiness = _dict_value(report.get("validation_readiness"))
     policy = _dict_value(recommendation.get("policy"))
     baseline = _dict_value(recommendation.get("best_baseline"))
     baseline_delta = _dict_value(
@@ -683,6 +883,8 @@ def _window_history_row(
         "generated_at_utc": report.get("generated_at_utc"),
         "snapshot_dir": f"windows/{snapshot_dir.name}",
         "status": report.get("status"),
+        "claim_readiness": readiness.get("claim_readiness"),
+        "validation_readiness_status": readiness.get("required_status"),
         "recommendation_status": recommendation.get("status"),
         "policy_label": policy.get("label"),
         "policy_name": policy.get("policy_name"),
@@ -717,6 +919,8 @@ def _render_window_history_tsv(rows: list[dict[str, Any]]) -> str:
     fields = (
         "generated_at_utc",
         "status",
+        "claim_readiness",
+        "validation_readiness_status",
         "recommendation_status",
         "policy_label",
         "best_baseline_label",
@@ -893,6 +1097,7 @@ def _build_live_window_report(
     trace_check: dict[str, Any] | None,
     metrics_snapshot: dict[str, Any],
     recommendation: dict[str, Any],
+    validation_readiness: dict[str, Any],
     autotune_report: PolicyAutotuneReport | None,
     autotune_error: str | None,
 ) -> dict[str, Any]:
@@ -949,6 +1154,7 @@ def _build_live_window_report(
         "trace_check": trace_check,
         "metrics": metrics_snapshot,
         "current_recommendation": recommendation,
+        "validation_readiness": validation_readiness,
         "autolocality": _autotune_summary(autotune_report, autotune_error),
         "artifacts": artifacts,
         "privacy": {

@@ -46,9 +46,11 @@ and AutoLocality when enough replayable LLM rows exist, and writes
 `current_recommendation.json`. It also appends compact `window_history.jsonl`
 and `window_history.tsv` rows, plus `window_history_summary.json` and Markdown,
 so a run can show whether recommendations and latency/cache proxy signals are
-stable across windows. If a metrics URL is supplied, it records a sanitized
-inventory of relevant aggregate Prometheus metric names, not the raw metrics
-body.
+stable across windows. Each report includes validation-readiness checks that
+separate connector smoke tests from windows with enough sanitized,
+proxy-visible evidence to justify a controlled live validation comparison. If a
+metrics URL is supplied, it records a sanitized inventory of relevant aggregate
+Prometheus metric names, not the raw metrics body.
 
 The same local server exposes read-only inspection endpoints:
 `/locality/status`, `/locality/recommendation`, `/locality/live-window`, and

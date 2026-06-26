@@ -44,6 +44,10 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.report["status"] == "ready"
     assert artifacts.report["dry_run_only"] is True
     assert artifacts.report["summary"]["request_count"] > 0
+    assert artifacts.report["validation_readiness"]["required_status"] == "pass"
+    assert artifacts.report["validation_readiness"]["claim_readiness"] == (
+        "validation-ready"
+    )
     assert artifacts.report["prefix_and_cache_signals"][
         "observed_cold_prefix_recompute_proxy_tokens"
     ] >= 0
@@ -51,6 +55,9 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.recommendation["status"] == "ready"
     assert artifacts.recommendation["dry_run_only"] is True
     assert artifacts.recommendation["policy"]["policy_name"] == "phase-locality-lease"
+    assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
+        "validation-ready"
+    )
     assert (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
     assert (artifacts.out_dir / "current_window" / "agent_trace.jsonl").exists()
     assert (artifacts.out_dir / "window_history.jsonl").exists()
@@ -67,9 +74,14 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     history_rows = read_jsonl(artifacts.out_dir / "window_history.jsonl")
     assert len(history_rows) == 1
     assert history_rows[0]["schema"] == "locality-live-window-history-row-v1"
+    assert history_rows[0]["claim_readiness"] == "validation-ready"
+    assert history_rows[0]["validation_readiness_status"] == "pass"
     assert history_rows[0]["policy_name"] == "phase-locality-lease"
     assert str(history_rows[0]["snapshot_dir"]).startswith("windows/")
     assert "policy_label" in (artifacts.out_dir / "window_history.tsv").read_text(
+        encoding="utf-8"
+    )
+    assert "claim_readiness" in (artifacts.out_dir / "window_history.tsv").read_text(
         encoding="utf-8"
     )
     history_summary = json.loads(
@@ -78,6 +90,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert history_summary["schema"] == "locality-live-window-history-summary-v1"
     assert history_summary["status"] == "stable"
     assert history_summary["window_count"] == 1
+    assert history_summary["latest_window"]["claim_readiness"] == "validation-ready"
+    assert history_summary["claim_readiness_counts"] == {"validation-ready": 1}
     assert history_summary["policy_stability"]["policy_flip_count"] == 0
 
     write_live_window_artifacts(
@@ -93,6 +107,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         (artifacts.out_dir / "window_history_summary.json").read_text(encoding="utf-8")
     )
     assert history_summary["window_count"] == 2
+    assert history_summary["claim_readiness_counts"] == {"validation-ready": 2}
     assert history_summary["policy_stability"]["latest_policy_streak"] == 2
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
@@ -111,8 +126,19 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
 
     assert artifacts.report["status"] == "collecting"
     assert artifacts.report["summary"]["request_count"] == 0
+    assert artifacts.report["validation_readiness"]["required_status"] == "warn"
+    assert artifacts.report["validation_readiness"]["claim_readiness"] == "smoke-only"
+    minimum_request_check = next(
+        check
+        for check in artifacts.report["validation_readiness"]["checks"]
+        if check["name"] == "minimum_request_count"
+    )
+    assert minimum_request_check["status"] == "warn"
     assert artifacts.recommendation["status"] == "collecting"
     assert artifacts.recommendation["policy"] is None
+    assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
+        "smoke-only"
+    )
     assert not (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
 
 
@@ -156,6 +182,8 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
 
         assert status["schema"] == LIVE_CONNECTOR_STATUS_SCHEMA
         assert status["status"] == "ready"
+        assert status["validation_readiness_status"] == "pass"
+        assert status["claim_readiness"] == "validation-ready"
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
         assert status["endpoints"]["history_summary"] == "/locality/history-summary"
         assert status["artifacts"]["window_history_tsv"] == "window_history.tsv"
@@ -165,8 +193,12 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["dry_run_only"] is True
         assert recommendation["schema"] == CURRENT_RECOMMENDATION_SCHEMA
         assert recommendation["status"] == "ready"
+        assert recommendation["validation_readiness"]["claim_readiness"] == (
+            "validation-ready"
+        )
         assert live_window["schema"] == LIVE_WINDOW_REPORT_SCHEMA
         assert live_window["status"] == "ready"
+        assert live_window["validation_readiness"]["required_status"] == "pass"
         assert history_summary["schema"] == "locality-live-window-history-summary-v1"
         assert history_summary["window_count"] == 1
         assert health["status"] == "ok"
