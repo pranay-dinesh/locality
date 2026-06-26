@@ -207,6 +207,14 @@ From the proxy path, Locality can observe:
 - response-cache opportunities,
 - context-compaction counters when callers supply them.
 
+`live_window_report.json` also includes `context_phase_signals`. This section
+infers phase boundaries from sanitized prefix hashes and token/timing counters,
+then summarizes phase shifts, phase-entry prefix tokens, cache-hot follow-up
+tokens, prefill-bound proxy rows, decode-bound proxy rows, response-cache saved
+token proxies, missed duplicate-response token proxies, and compaction
+opportunity tokens. These are reviewable waste hypotheses for policy discovery,
+not exact engine scheduler or KV-cache events.
+
 With `--metrics`, it can also record a sanitized inventory of relevant aggregate
 Prometheus metric names from a local vLLM/SGLang/NIM/provider sidecar endpoint.
 The connector intentionally does not store the raw metrics body.

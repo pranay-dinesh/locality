@@ -51,6 +51,7 @@ _LIVE_VALIDATION_DEFAULT_WORKLOAD_SHAPE = "skewed-agent"
 _LIVE_VALIDATION_DEFAULT_SESSIONS = 5
 _LIVE_VALIDATION_DEFAULT_TURNS = 9
 _VALIDATION_STABLE_WINDOW_TARGET = 2
+_CONTEXT_PHASE_LONG_PREFIX_TOKENS = 1024
 
 _RELEVANT_PROMETHEUS_NAME_PARTS = (
     "cache",
@@ -512,6 +513,7 @@ def scrape_metrics_snapshot(
 def render_live_window_markdown(report: dict[str, Any]) -> str:
     summary = report["summary"]
     prefix = report["prefix_and_cache_signals"]
+    phase = report["context_phase_signals"]
     latency = report["latency"]
     recommendation = report["current_recommendation"]
     readiness = _dict_value(report.get("validation_readiness"))
@@ -575,6 +577,21 @@ def render_live_window_markdown(report: dict[str, Any]) -> str:
             "| Observed cold-prefix recompute proxy tokens | "
             f"{prefix['observed_cold_prefix_recompute_proxy_tokens']} |"
         ),
+        "",
+        "## Context Phase Signals",
+        "",
+        "| Signal | Value |",
+        "|---|---:|",
+        f"| Distinct context phases | {phase['phase_count']} |",
+        f"| Same-session phase shifts | {phase['phase_shift_count']} |",
+        f"| Phase-entry prefix tokens | {phase['phase_entry_prefix_tokens']} |",
+        f"| Cache-hot follow-up rows | {phase['cache_hot_followup_row_count']} |",
+        f"| Cache-hot follow-up prefix tokens | {phase['cache_hot_followup_prefix_tokens']} |",
+        f"| Prefill-bound proxy rows | {phase['prefill_bound_proxy_row_count']} |",
+        f"| Decode-bound proxy rows | {phase['decode_bound_proxy_row_count']} |",
+        f"| Response-cache saved token proxy | {phase['response_cache_saved_tokens_proxy']} |",
+        f"| Missed duplicate-response token proxy | {phase['response_cache_missed_duplicate_tokens_proxy']} |",
+        f"| Compaction opportunity tokens | {phase['compaction_opportunity_tokens']} |",
         "",
         "## Validation Readiness",
         "",
@@ -1176,6 +1193,10 @@ def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
     latency = _dict_value(summary.get("latency_p95_trend"))
     repeated_prefix = _dict_value(summary.get("repeated_prefix_trend"))
     cold_prefix = _dict_value(summary.get("cold_prefix_proxy_trend"))
+    phase_shifts = _dict_value(summary.get("context_phase_shift_trend"))
+    phase_entry_prefix = _dict_value(summary.get("phase_entry_prefix_tokens_trend"))
+    prefill_bound = _dict_value(summary.get("prefill_bound_proxy_row_trend"))
+    decode_bound = _dict_value(summary.get("decode_bound_proxy_row_trend"))
     lines = [
         "# Locality Live Window History",
         "",
@@ -1194,6 +1215,10 @@ def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
         f"| p95 latency ms | {_format_optional_float(latest.get('latency_p95_ms'))} |",
         f"| Repeated-prefix rate | {_format_optional_ratio(latest.get('repeated_prefix_rate'))} |",
         f"| Cold-prefix proxy tokens | {_format_optional_text(latest.get('cold_prefix_recompute_proxy_tokens'))} |",
+        f"| Context phases | {_format_optional_text(latest.get('context_phase_count'))} |",
+        f"| Context phase shifts | {_format_optional_text(latest.get('context_phase_shift_count'))} |",
+        f"| Prefill-bound proxy rows | {_format_optional_text(latest.get('prefill_bound_proxy_row_count'))} |",
+        f"| Decode-bound proxy rows | {_format_optional_text(latest.get('decode_bound_proxy_row_count'))} |",
         "",
         "## Stability",
         "",
@@ -1213,6 +1238,10 @@ def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
         _trend_markdown_row("p95 latency ms", latency),
         _trend_markdown_row("repeated-prefix rate", repeated_prefix),
         _trend_markdown_row("cold-prefix proxy tokens", cold_prefix),
+        _trend_markdown_row("context phase shifts", phase_shifts),
+        _trend_markdown_row("phase-entry prefix tokens", phase_entry_prefix),
+        _trend_markdown_row("prefill-bound proxy rows", prefill_bound),
+        _trend_markdown_row("decode-bound proxy rows", decode_bound),
         "",
         "## Boundary",
         "",
@@ -1265,6 +1294,11 @@ def _summarize_window_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]
                 "decode_p95_ms",
                 "repeated_prefix_rate",
                 "cold_prefix_recompute_proxy_tokens",
+                "context_phase_count",
+                "context_phase_shift_count",
+                "phase_entry_prefix_tokens",
+                "prefill_bound_proxy_row_count",
+                "decode_bound_proxy_row_count",
                 "snapshot_dir",
             )
         },
@@ -1305,6 +1339,22 @@ def _summarize_window_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]
             rows,
             "cold_prefix_recompute_proxy_tokens",
         ),
+        "context_phase_shift_trend": _numeric_trend(
+            rows,
+            "context_phase_shift_count",
+        ),
+        "phase_entry_prefix_tokens_trend": _numeric_trend(
+            rows,
+            "phase_entry_prefix_tokens",
+        ),
+        "prefill_bound_proxy_row_trend": _numeric_trend(
+            rows,
+            "prefill_bound_proxy_row_count",
+        ),
+        "decode_bound_proxy_row_trend": _numeric_trend(
+            rows,
+            "decode_bound_proxy_row_count",
+        ),
         "artifacts": {
             "window_history_jsonl": "window_history.jsonl",
             "window_history_tsv": "window_history.tsv",
@@ -1332,6 +1382,7 @@ def _window_history_row(
     prefill_ms = _dict_value(latency.get("prefill_ms"))
     decode_ms = _dict_value(latency.get("decode_ms"))
     prefix = _dict_value(report.get("prefix_and_cache_signals"))
+    phase = _dict_value(report.get("context_phase_signals"))
     metrics = _dict_value(report.get("metrics"))
     readiness = _dict_value(report.get("validation_readiness"))
     policy = _dict_value(recommendation.get("policy"))
@@ -1365,6 +1416,23 @@ def _window_history_row(
             "observed_cold_prefix_recompute_proxy_tokens",
             0,
         ),
+        "context_phase_count": phase.get("phase_count", 0),
+        "context_phase_shift_count": phase.get("phase_shift_count", 0),
+        "phase_entry_prefix_tokens": phase.get("phase_entry_prefix_tokens", 0),
+        "cache_hot_followup_prefix_tokens": phase.get(
+            "cache_hot_followup_prefix_tokens",
+            0,
+        ),
+        "prefill_bound_proxy_row_count": phase.get("prefill_bound_proxy_row_count", 0),
+        "decode_bound_proxy_row_count": phase.get("decode_bound_proxy_row_count", 0),
+        "response_cache_saved_tokens_proxy": phase.get(
+            "response_cache_saved_tokens_proxy",
+            0,
+        ),
+        "response_cache_missed_duplicate_tokens_proxy": phase.get(
+            "response_cache_missed_duplicate_tokens_proxy",
+            0,
+        ),
         "locality_tokens_vs_best_baseline": baseline_delta.get(
             "estimated_locality_cache_value_tokens_delta"
         ),
@@ -1393,6 +1461,14 @@ def _render_window_history_tsv(rows: list[dict[str, Any]]) -> str:
         "decode_p95_ms",
         "repeated_prefix_rate",
         "cold_prefix_recompute_proxy_tokens",
+        "context_phase_count",
+        "context_phase_shift_count",
+        "phase_entry_prefix_tokens",
+        "cache_hot_followup_prefix_tokens",
+        "prefill_bound_proxy_row_count",
+        "decode_bound_proxy_row_count",
+        "response_cache_saved_tokens_proxy",
+        "response_cache_missed_duplicate_tokens_proxy",
         "locality_tokens_vs_best_baseline",
         "worker_imbalance_vs_best_baseline",
         "metrics_reachable",
@@ -1621,6 +1697,7 @@ def _build_live_window_report(
         "latency": _latency_summary(window_rows),
         "tokens": _token_summary(window_rows),
         "prefix_and_cache_signals": _prefix_and_cache_summary(window_rows),
+        "context_phase_signals": _context_phase_signals(window_rows),
         "worker_context": {
             "worker_ids": list(worker_ids),
             "worker_count": len(worker_ids),
@@ -1833,6 +1910,197 @@ def _prefix_and_cache_summary(rows: list[dict[str, Any]]) -> dict[str, Any]:
             "unless engine metrics or KV events are joined."
         ),
     }
+
+
+def _context_phase_signals(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    phases: dict[str, dict[str, Any]] = {}
+    previous_phase_by_session: dict[str, str] = {}
+    phase_shift_sessions: set[str] = set()
+    phase_shift_count = 0
+    phase_entry_prefix_tokens = 0
+    cache_hot_followup_row_count = 0
+    cache_hot_followup_prefix_tokens = 0
+    response_cache_saved_tokens_proxy = 0
+    response_cache_missed_duplicate_tokens_proxy = 0
+    prefill_bound_proxy_row_count = 0
+    decode_bound_proxy_row_count = 0
+    compaction_opportunity_tokens = 0
+
+    for row in rows:
+        phase_key = _row_phase_key(row)
+        session_key = _first_str(row, ("session_affinity_key", "session_id", "workflow_id"))
+        worker_id = _row_worker_id(row)
+        prompt_tokens = _first_int(row, ("prompt_tokens",)) or 0
+        output_tokens = _first_int(row, ("output_tokens",)) or 0
+        cacheable_prefix_tokens = _row_cacheable_prefix_tokens(row)
+        response_cache_hit = _optional_bool(row.get("response_cache_hit")) is True
+        gpu_call_required = _optional_bool(row.get("gpu_call_required"))
+        if gpu_call_required is None:
+            gpu_call_required = not response_cache_hit
+        duplicate_observed = _optional_bool(row.get("duplicate_request_observed")) is True
+        compaction_opportunity_tokens += (
+            _first_int(row, ("context_compaction_opportunity_tokens",)) or 0
+        )
+
+        if response_cache_hit:
+            response_cache_saved_tokens_proxy += prompt_tokens + output_tokens
+        elif duplicate_observed and gpu_call_required:
+            response_cache_missed_duplicate_tokens_proxy += prompt_tokens + output_tokens
+
+        if gpu_call_required and _row_prefill_bound_proxy(row):
+            prefill_bound_proxy_row_count += 1
+        if gpu_call_required and _row_decode_bound_proxy(row):
+            decode_bound_proxy_row_count += 1
+
+        if phase_key is None:
+            continue
+        phase = phases.setdefault(
+            phase_key,
+            {
+                "phase_key": phase_key,
+                "row_count": 0,
+                "worker_ids": set(),
+                "cacheable_prefix_tokens_total": 0,
+                "cache_hot_followup_row_count": 0,
+                "response_cache_hit_count": 0,
+            },
+        )
+        phase["row_count"] += 1
+        phase["cacheable_prefix_tokens_total"] += cacheable_prefix_tokens
+        if worker_id is not None:
+            phase["worker_ids"].add(worker_id)
+        if response_cache_hit:
+            phase["response_cache_hit_count"] += 1
+
+        previous_phase = (
+            previous_phase_by_session.get(session_key)
+            if session_key is not None
+            else None
+        )
+        same_phase_followup = previous_phase == phase_key
+        if same_phase_followup or _row_repeated_prefix(row) or response_cache_hit:
+            cache_hot_followup_row_count += 1
+            cache_hot_followup_prefix_tokens += cacheable_prefix_tokens
+            phase["cache_hot_followup_row_count"] += 1
+        else:
+            phase_entry_prefix_tokens += cacheable_prefix_tokens
+            if previous_phase is not None and session_key is not None:
+                phase_shift_count += 1
+                phase_shift_sessions.add(session_key)
+        if session_key is not None:
+            previous_phase_by_session[session_key] = phase_key
+
+    top_phases = [
+        {
+            "phase_key": str(value["phase_key"]),
+            "row_count": int(value["row_count"]),
+            "worker_count": len(value["worker_ids"]),
+            "cacheable_prefix_tokens_total": int(
+                value["cacheable_prefix_tokens_total"]
+            ),
+            "cache_hot_followup_row_count": int(value["cache_hot_followup_row_count"]),
+            "response_cache_hit_count": int(value["response_cache_hit_count"]),
+        }
+        for value in sorted(
+            phases.values(),
+            key=lambda item: (
+                -int(item["cacheable_prefix_tokens_total"]),
+                -int(item["row_count"]),
+                str(item["phase_key"]),
+            ),
+        )[:5]
+    ]
+    return {
+        "phase_key_source": "prefix_hash",
+        "phase_count": len(phases),
+        "phase_shift_count": phase_shift_count,
+        "phase_shift_session_count": len(phase_shift_sessions),
+        "phase_entry_prefix_tokens": phase_entry_prefix_tokens,
+        "cache_hot_followup_row_count": cache_hot_followup_row_count,
+        "cache_hot_followup_prefix_tokens": cache_hot_followup_prefix_tokens,
+        "prefill_bound_proxy_row_count": prefill_bound_proxy_row_count,
+        "decode_bound_proxy_row_count": decode_bound_proxy_row_count,
+        "response_cache_saved_tokens_proxy": response_cache_saved_tokens_proxy,
+        "response_cache_missed_duplicate_tokens_proxy": (
+            response_cache_missed_duplicate_tokens_proxy
+        ),
+        "compaction_opportunity_tokens": compaction_opportunity_tokens,
+        "top_phases": top_phases,
+        "policy_opportunities": _context_phase_policy_opportunities(
+            phase_count=len(phases),
+            phase_shift_count=phase_shift_count,
+            cache_hot_followup_prefix_tokens=cache_hot_followup_prefix_tokens,
+            compaction_opportunity_tokens=compaction_opportunity_tokens,
+            response_cache_missed_duplicate_tokens_proxy=(
+                response_cache_missed_duplicate_tokens_proxy
+            ),
+            decode_bound_proxy_row_count=decode_bound_proxy_row_count,
+        ),
+        "signal_boundary": (
+            "Context phases are inferred from sanitized prefix hashes and token/timing "
+            "counters. They identify reviewable waste hypotheses, not exact KV-cache "
+            "events or scheduler decisions."
+        ),
+    }
+
+
+def _context_phase_policy_opportunities(
+    *,
+    phase_count: int,
+    phase_shift_count: int,
+    cache_hot_followup_prefix_tokens: int,
+    compaction_opportunity_tokens: int,
+    response_cache_missed_duplicate_tokens_proxy: int,
+    decode_bound_proxy_row_count: int,
+) -> list[dict[str, Any]]:
+    opportunities: list[dict[str, Any]] = []
+    if phase_count > 0 and cache_hot_followup_prefix_tokens > 0:
+        opportunities.append(
+            {
+                "name": "phase_locality_lease",
+                "status": "present",
+                "evidence": (
+                    f"{cache_hot_followup_prefix_tokens} cache-hot follow-up "
+                    f"prefix tokens across {phase_count} inferred phases"
+                ),
+            }
+        )
+    if phase_shift_count > 0:
+        opportunities.append(
+            {
+                "name": "phase_release_boundary",
+                "status": "present",
+                "evidence": f"{phase_shift_count} same-session prefix phase shifts",
+            }
+        )
+    if compaction_opportunity_tokens > 0:
+        opportunities.append(
+            {
+                "name": "context_compaction",
+                "status": "present",
+                "evidence": f"{compaction_opportunity_tokens} opportunity tokens",
+            }
+        )
+    if response_cache_missed_duplicate_tokens_proxy > 0:
+        opportunities.append(
+            {
+                "name": "response_cache_dedup",
+                "status": "present",
+                "evidence": (
+                    f"{response_cache_missed_duplicate_tokens_proxy} duplicate "
+                    "tokens still routed to GPU"
+                ),
+            }
+        )
+    if decode_bound_proxy_row_count > 0:
+        opportunities.append(
+            {
+                "name": "decode_batching_review",
+                "status": "review",
+                "evidence": f"{decode_bound_proxy_row_count} decode-bound proxy rows",
+            }
+        )
+    return opportunities
 
 
 def _observed_cold_prefix_recompute_proxy_tokens(rows: list[dict[str, Any]]) -> int:
@@ -2050,6 +2318,59 @@ def _row_worker_id(row: dict[str, Any]) -> str | None:
         row,
         ("upstream_id", "observed_worker_id", "preferred_worker_id", "worker_id", "instance_id"),
     )
+
+
+def _row_phase_key(row: dict[str, Any]) -> str | None:
+    return _first_str(
+        row,
+        (
+            "prefix_hash",
+            "context_phase_hash",
+            "agent_context_phase_hash",
+            "response_cache_key",
+        ),
+    )
+
+
+def _row_cacheable_prefix_tokens(row: dict[str, Any]) -> int:
+    return (
+        _first_int(
+            row,
+            (
+                "cacheable_prefix_tokens_estimated",
+                "static_context_tokens_estimated",
+                "prompt_tokens",
+            ),
+        )
+        or 0
+    )
+
+
+def _row_prefill_bound_proxy(row: dict[str, Any]) -> bool:
+    prefill_ms = _optional_float(row.get("prefill_ms"))
+    if prefill_ms is None:
+        prefill_ms = _optional_float(row.get("ttft_ms"))
+    decode_ms = _optional_float(row.get("decode_ms"))
+    if prefill_ms is not None and decode_ms is not None:
+        return prefill_ms > decode_ms * 1.25
+    cacheable_prefix_tokens = _row_cacheable_prefix_tokens(row)
+    output_tokens = _first_int(row, ("output_tokens",)) or 0
+    return (
+        cacheable_prefix_tokens >= _CONTEXT_PHASE_LONG_PREFIX_TOKENS
+        and cacheable_prefix_tokens >= output_tokens * 4
+    )
+
+
+def _row_decode_bound_proxy(row: dict[str, Any]) -> bool:
+    prefill_ms = _optional_float(row.get("prefill_ms"))
+    if prefill_ms is None:
+        prefill_ms = _optional_float(row.get("ttft_ms"))
+    decode_ms = _optional_float(row.get("decode_ms"))
+    if prefill_ms is not None and decode_ms is not None:
+        return decode_ms > prefill_ms * 1.25
+    output_tokens = _first_int(row, ("output_tokens",)) or 0
+    cacheable_prefix_tokens = _row_cacheable_prefix_tokens(row)
+    return output_tokens >= 128 and output_tokens >= cacheable_prefix_tokens
 
 
 def _row_repeated_prefix(row: dict[str, Any]) -> bool:

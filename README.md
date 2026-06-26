@@ -587,6 +587,10 @@ point where a controlled live comparison is justified, not as proof that a
 policy should be adopted. `window_history.tsv` and
 `window_history_summary.json` keep the same readiness signal across refreshes;
 `validation_handoff.json` adds a stricter stability flag before stronger claims.
+`live_window_report.json` also includes `context_phase_signals`: sanitized
+phase-shift, phase-entry prefix-token, cache-hot follow-up, prefill/decode proxy,
+response-cache, and compaction opportunity counters for reviewing where agent
+context is wasting serving work.
 
 Before sharing or trusting a connector run:
 

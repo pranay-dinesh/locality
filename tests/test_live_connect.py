@@ -63,6 +63,23 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.report["prefix_and_cache_signals"][
         "observed_cold_prefix_recompute_proxy_tokens"
     ] >= 0
+    phase_signals = artifacts.report["context_phase_signals"]
+    assert phase_signals["phase_count"] == 2
+    assert phase_signals["phase_shift_count"] == 1
+    assert phase_signals["phase_entry_prefix_tokens"] == 3600
+    assert phase_signals["cache_hot_followup_row_count"] == 5
+    assert phase_signals["cache_hot_followup_prefix_tokens"] == 9000
+    assert phase_signals["prefill_bound_proxy_row_count"] == 6
+    assert phase_signals["decode_bound_proxy_row_count"] == 0
+    assert phase_signals["response_cache_saved_tokens_proxy"] == 2324
+    assert phase_signals["compaction_opportunity_tokens"] == 420
+    assert {
+        opportunity["name"] for opportunity in phase_signals["policy_opportunities"]
+    } >= {
+        "phase_locality_lease",
+        "phase_release_boundary",
+        "context_compaction",
+    }
     assert artifacts.recommendation["schema"] == CURRENT_RECOMMENDATION_SCHEMA
     assert artifacts.recommendation["status"] == "ready"
     assert artifacts.recommendation["dry_run_only"] is True
@@ -111,12 +128,19 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert report["artifacts"]["window_history_jsonl"] == "window_history.jsonl"
     assert report["artifacts"]["window_history_summary_json"] == "window_history_summary.json"
     assert "Exact per-request KV-cache hits" in report["evidence_boundary"]
+    assert "Context Phase Signals" in artifacts.report_markdown.read_text(
+        encoding="utf-8"
+    )
     history_rows = read_jsonl(artifacts.out_dir / "window_history.jsonl")
     assert len(history_rows) == 1
     assert history_rows[0]["schema"] == "locality-live-window-history-row-v1"
     assert history_rows[0]["claim_readiness"] == "validation-ready"
     assert history_rows[0]["validation_readiness_status"] == "pass"
     assert history_rows[0]["policy_name"] == "phase-locality-lease"
+    assert history_rows[0]["context_phase_count"] == 2
+    assert history_rows[0]["context_phase_shift_count"] == 1
+    assert history_rows[0]["phase_entry_prefix_tokens"] == 3600
+    assert history_rows[0]["prefill_bound_proxy_row_count"] == 6
     assert str(history_rows[0]["snapshot_dir"]).startswith("windows/")
     assert "policy_label" in (artifacts.out_dir / "window_history.tsv").read_text(
         encoding="utf-8"
@@ -124,6 +148,9 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "claim_readiness" in (artifacts.out_dir / "window_history.tsv").read_text(
         encoding="utf-8"
     )
+    assert "context_phase_shift_count" in (
+        artifacts.out_dir / "window_history.tsv"
+    ).read_text(encoding="utf-8")
     history_summary = json.loads(
         (artifacts.out_dir / "window_history_summary.json").read_text(encoding="utf-8")
     )
@@ -135,6 +162,9 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert history_summary["readiness_stability"]["status"] == "warming"
     assert history_summary["readiness_stability"]["stable_enough_for_claim"] is False
     assert history_summary["policy_stability"]["policy_flip_count"] == 0
+    assert history_summary["latest_window"]["context_phase_count"] == 2
+    assert history_summary["context_phase_shift_trend"]["latest"] == 1.0
+    assert history_summary["phase_entry_prefix_tokens_trend"]["latest"] == 3600.0
 
     write_live_window_artifacts(
         trace_dir=trace_dir,
