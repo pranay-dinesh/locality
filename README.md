@@ -360,6 +360,7 @@ It can:
 - sweep lease durations;
 - run a multi-scenario discovery suite;
 - autotune `lease_ms` and `min_prefix_tokens`;
+- run an AutoLocality suite that aggregates scenario winners and refusal cases;
 - write deterministic JSON/Markdown reports plus AutoLocality
   `results.tsv`, `progress.json`, and `best_policy.json` artifacts.
 
@@ -732,6 +733,7 @@ packs, and live validation packets.
 | `locality policy-sweep` | Sweep lease durations against non-lease baselines to find the shortest useful bounded lease. |
 | `locality policy-discovery-suite` | Run replay/sweep across multiple scenario directories. |
 | `locality policy-autotune` | Run the offline AutoLocality search over `lease_ms` and `min_prefix_tokens`, then write ranked TSV/progress/best-policy artifacts. |
+| `locality autolocality-suite` | Run policy autotune across scenario directories and write suite results plus failure modes. |
 | `locality policy-validation-ledger` | Join an offline prediction to live or recorded validation evidence. |
 | `locality agent-locality-proof` | Package skewed validation evidence into a concise proof report. |
 | `locality agent-locality-compare` | Combine single-policy live probe summaries into a side-by-side locality, balance, and latency report. |
@@ -1041,6 +1043,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```text
 src/locality/
   agent_gateway.py           OpenAI-compatible gateway and routing logic
+  autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
   policy_pack.py             Report-only runtime policy pack validation
@@ -1123,6 +1126,7 @@ Later, only if the evidence loop earns trust:
 - [Agent Locality Leases](docs/agent_locality_leases.md)
 - [Policy Replay Lab](docs/policy_replay_lab.md)
 - [Policy Autotune](docs/policy_autotune.md)
+- [AutoLocality Suite](docs/autolocality_suite.md)
 - [Policy Validation Ledger](docs/policy_validation_ledger.md)
 - [Design-Partner Import Guide](docs/design_partner_import_guide.md)
 - [Modal vLLM Probe Runbook](docs/modal_vllm_probe_runbook.md)

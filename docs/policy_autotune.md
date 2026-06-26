@@ -47,6 +47,12 @@ baseline-delta fields. `progress.json` records the completed search space and
 candidate evaluations. `best_policy.json` is the concise policy hypothesis with
 the winner, best baseline, deltas, and validation boundary.
 
+For multiple scenarios, run:
+
+```powershell
+locality autolocality-suite --trace-dir data/agent_trace_examples/policy_discovery_suite --out reports/autolocality_suite_demo
+```
+
 ## What It Searches
 
 By default, autotune evaluates:

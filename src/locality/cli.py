@@ -49,6 +49,7 @@ from locality.analysis.mpc_calibration import (
     MpcCalibrationConfig,
     write_thermal_headroom_mpc_calibration,
 )
+from locality.autolocality_suite import run_autolocality_suite
 from locality.analysis.report import analyze_run
 from locality.analysis.robustness import summarize_comparisons
 from locality.collector import collect_to_sqlite
@@ -3042,6 +3043,101 @@ def policy_discovery_suite_cmd(
     console.print(table)
     console.print(str(report.recommendation["headline"]), soft_wrap=True)
     console.print(f"Report: {report.out_dir}")
+
+
+@app.command("autolocality-suite")
+def autolocality_suite_cmd(
+    trace_dir: Path = typer.Option(
+        ...,
+        "--trace-dir",
+        help=(
+            "Directory containing scenario subdirectories with agent_trace.jsonl files, "
+            "or a single directory containing agent_trace.jsonl."
+        ),
+    ),
+    out: Path = typer.Option(..., "--out", help="Output AutoLocality suite directory."),
+    worker: Optional[list[str]] = typer.Option(
+        None,
+        "--worker",
+        help=(
+            "Repeatable worker id for replay. When omitted, workers are inferred from "
+            "sanitized upstream/worker ids in each trace."
+        ),
+    ),
+    lease_ms: Optional[list[int]] = typer.Option(
+        None,
+        "--lease-ms",
+        help=(
+            "Agent locality lease duration candidate in milliseconds. Repeat to define "
+            "the grid; defaults to Locality's built-in deterministic sweep."
+        ),
+    ),
+    min_prefix_tokens: Optional[list[int]] = typer.Option(
+        None,
+        "--min-prefix-tokens",
+        help=(
+            "Minimum cacheable prefix-token candidate required to create/refresh a "
+            "phase-locality lease. Repeat to define the grid."
+        ),
+    ),
+    default_lease_ms: int = typer.Option(
+        DEFAULT_AGENT_LOCALITY_LEASE_MS,
+        "--default-lease-ms",
+        help="Lease duration to use when loading rows before candidate overrides are applied.",
+    ),
+) -> None:
+    """Run AutoLocality autotune across a scenario suite."""
+
+    lease_candidates = tuple(lease_ms or DEFAULT_POLICY_SWEEP_LEASE_MS)
+    prefix_candidates = tuple(min_prefix_tokens or DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS)
+    if default_lease_ms < 0:
+        console.print("[red]Invalid lease duration:[/red] --default-lease-ms must be >= 0")
+        raise typer.Exit(code=2)
+    if any(candidate < 0 for candidate in lease_candidates):
+        console.print("[red]Invalid lease candidate:[/red] --lease-ms values must be >= 0")
+        raise typer.Exit(code=2)
+    if any(candidate < 0 for candidate in prefix_candidates):
+        console.print(
+            "[red]Invalid prefix candidate:[/red] --min-prefix-tokens values must be >= 0"
+        )
+        raise typer.Exit(code=2)
+    try:
+        report = run_autolocality_suite(
+            trace_dir=trace_dir,
+            out_dir=out,
+            workers=worker or (),
+            lease_ms_candidates=lease_candidates,
+            min_prefix_tokens_candidates=prefix_candidates,
+            default_lease_ms=default_lease_ms,
+        )
+    except Exception as exc:
+        console.print(f"[red]AutoLocality suite failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="AutoLocality Suite")
+    table.add_column("Scenario", no_wrap=True)
+    table.add_column("Winner", no_wrap=True)
+    table.add_column("Best baseline", no_wrap=True)
+    table.add_column("Token delta", justify="right")
+    table.add_column("Imbal delta", justify="right")
+    for scenario in report.scenarios:
+        best_policy = scenario.best_policy
+        delta = best_policy["baseline_deltas"]["best_baseline"]
+        table.add_row(
+            scenario.name,
+            str(best_policy["policy"]["label"]),
+            str(best_policy["best_baseline"]["label"]),
+            str(delta["estimated_locality_cache_value_tokens_delta"]),
+            str(delta["worker_distribution_imbalance_delta"]),
+        )
+    console.print(table)
+    console.print(str(report.recommendation["headline"]), soft_wrap=True)
+    console.print(f"Report: {report.out_dir}")
+    console.print(
+        "AutoLocality suite artifacts: "
+        f"{report.out_dir / 'suite_results.tsv'}, "
+        f"{report.out_dir / 'failure_modes.md'}"
+    )
 
 
 @app.command("policy-validation-ledger")

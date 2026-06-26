@@ -44,6 +44,8 @@ The current repo can:
 - sweep lease durations and autotune phase-locality parameters such as
   `lease_ms` and `min_prefix_tokens`, with ranked `results.tsv`,
   `progress.json`, and `best_policy.json` artifacts;
+- run an AutoLocality suite across scenario traces to capture winners,
+  negative controls, and failure modes;
 - validate an offline recommendation against local or Modal vLLM worker
   evidence;
 - package skewed-agent validation evidence into a concise proof artifact;
@@ -144,6 +146,8 @@ Safe to claim:
   recommendation against local or Modal vLLM evidence.
 - It can emit an offline AutoLocality evidence trail showing which candidate
   beat the best baseline and by how much.
+- It can aggregate multiple scenario traces into a suite-level failure-mode
+  report before live validation.
 - It can produce an evidence packet that explains locality, balance, latency,
   and tradeoffs before production routing changes.
 
