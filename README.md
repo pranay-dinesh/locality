@@ -572,6 +572,7 @@ Main outputs:
 runs/locality_connect_<timestamp>/live_window_report.md
 runs/locality_connect_<timestamp>/current_recommendation.json
 runs/locality_connect_<timestamp>/window_history.tsv
+runs/locality_connect_<timestamp>/window_history_summary.md
 runs/locality_connect_<timestamp>/autolocality/best_policy.json
 ```
 
@@ -581,6 +582,7 @@ While it is running, inspect the live loop at:
 http://127.0.0.1:8088/locality/status
 http://127.0.0.1:8088/locality/recommendation
 http://127.0.0.1:8088/locality/live-window
+http://127.0.0.1:8088/locality/history-summary
 ```
 
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:

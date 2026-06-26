@@ -44,15 +44,16 @@ periodically snapshots the current sanitized request window, runs trace checks
 and AutoLocality when enough replayable LLM rows exist, and writes
 `live_window_report.json`, `live_window_report.md`, and
 `current_recommendation.json`. It also appends compact `window_history.jsonl`
-and `window_history.tsv` rows so a run can show whether recommendations and
-latency/cache proxy signals are stable across windows. If a metrics URL is
-supplied, it records a sanitized inventory of relevant aggregate Prometheus
-metric names, not the raw metrics body.
+and `window_history.tsv` rows, plus `window_history_summary.json` and Markdown,
+so a run can show whether recommendations and latency/cache proxy signals are
+stable across windows. If a metrics URL is supplied, it records a sanitized
+inventory of relevant aggregate Prometheus metric names, not the raw metrics
+body.
 
 The same local server exposes read-only inspection endpoints:
-`/locality/status`, `/locality/recommendation`, and `/locality/live-window`.
-Those endpoints serve the current artifact state; they are not a separate
-dashboard or control plane.
+`/locality/status`, `/locality/recommendation`, `/locality/live-window`, and
+`/locality/history-summary`. Those endpoints serve the current artifact state;
+they are not a separate dashboard or control plane.
 
 This path is intentionally dry-run in v1. It can recommend a candidate policy
 and baseline deltas, but exact per-request KV-cache attribution, eviction

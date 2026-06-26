@@ -43,6 +43,8 @@ runs/locality_connect_<timestamp>/
   current_recommendation.json
   window_history.jsonl
   window_history.tsv
+  window_history_summary.json
+  window_history_summary.md
   autolocality/
     policy_autotune_report.json
     policy_autotune_report.md
@@ -63,6 +65,10 @@ analysis refresh. Use them to see whether the recommendation is stable across
 windows, whether p95 latency is moving, and whether repeated-prefix or
 cold-prefix proxy signals are changing.
 
+`window_history_summary.json` and `window_history_summary.md` summarize that
+trail with recommendation stability, policy flip count, latest policy streak,
+and first-to-latest latency/cache proxy trends.
+
 ## Runtime Inspection
 
 While `connect` is running, Locality exposes read-only inspection endpoints on
@@ -73,6 +79,7 @@ GET /health
 GET /locality/status
 GET /locality/recommendation
 GET /locality/live-window
+GET /locality/history-summary
 ```
 
 `/locality/status` returns a compact artifact-backed status object:
@@ -90,6 +97,7 @@ GET /locality/live-window
 
 `/locality/recommendation` serves `current_recommendation.json`.
 `/locality/live-window` serves `live_window_report.json`.
+`/locality/history-summary` serves `window_history_summary.json`.
 
 These endpoints are local inspection surfaces. They do not expose raw prompts,
 raw completions, raw metrics bodies, or raw KV tensors.
@@ -100,7 +108,8 @@ The status response also links the history artifacts:
 {
   "artifacts": {
     "window_history_jsonl": "window_history.jsonl",
-    "window_history_tsv": "window_history.tsv"
+    "window_history_tsv": "window_history.tsv",
+    "window_history_summary_json": "window_history_summary.json"
   }
 }
 ```

@@ -55,11 +55,14 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert (artifacts.out_dir / "current_window" / "agent_trace.jsonl").exists()
     assert (artifacts.out_dir / "window_history.jsonl").exists()
     assert (artifacts.out_dir / "window_history.tsv").exists()
+    assert (artifacts.out_dir / "window_history_summary.json").exists()
+    assert (artifacts.out_dir / "window_history_summary.md").exists()
     assert not list(artifacts.out_dir.rglob("*.tmp"))
 
     report = json.loads(artifacts.report_json.read_text(encoding="utf-8"))
     assert report["artifacts"]["autolocality_best_policy"] == "autolocality/best_policy.json"
     assert report["artifacts"]["window_history_jsonl"] == "window_history.jsonl"
+    assert report["artifacts"]["window_history_summary_json"] == "window_history_summary.json"
     assert "Exact per-request KV-cache hits" in report["evidence_boundary"]
     history_rows = read_jsonl(artifacts.out_dir / "window_history.jsonl")
     assert len(history_rows) == 1
@@ -69,6 +72,13 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "policy_label" in (artifacts.out_dir / "window_history.tsv").read_text(
         encoding="utf-8"
     )
+    history_summary = json.loads(
+        (artifacts.out_dir / "window_history_summary.json").read_text(encoding="utf-8")
+    )
+    assert history_summary["schema"] == "locality-live-window-history-summary-v1"
+    assert history_summary["status"] == "stable"
+    assert history_summary["window_count"] == 1
+    assert history_summary["policy_stability"]["policy_flip_count"] == 0
 
     write_live_window_artifacts(
         trace_dir=trace_dir,
@@ -79,6 +89,14 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         min_prefix_tokens_candidates=(1200, 1600, 2000),
     )
     assert len(read_jsonl(artifacts.out_dir / "window_history.jsonl")) == 2
+    history_summary = json.loads(
+        (artifacts.out_dir / "window_history_summary.json").read_text(encoding="utf-8")
+    )
+    assert history_summary["window_count"] == 2
+    assert history_summary["policy_stability"]["latest_policy_streak"] == 2
+    assert "Locality Live Window History" in (
+        artifacts.out_dir / "window_history_summary.md"
+    ).read_text(encoding="utf-8")
 
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:
@@ -133,17 +151,24 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         status = get_json(server.server_port, "/locality/status")
         recommendation = get_json(server.server_port, "/locality/recommendation")
         live_window = get_json(server.server_port, "/locality/live-window")
+        history_summary = get_json(server.server_port, "/locality/history-summary")
         health = get_json(server.server_port, "/health")
 
         assert status["schema"] == LIVE_CONNECTOR_STATUS_SCHEMA
         assert status["status"] == "ready"
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
+        assert status["endpoints"]["history_summary"] == "/locality/history-summary"
         assert status["artifacts"]["window_history_tsv"] == "window_history.tsv"
+        assert status["artifacts"]["window_history_summary_json"] == (
+            "window_history_summary.json"
+        )
         assert status["dry_run_only"] is True
         assert recommendation["schema"] == CURRENT_RECOMMENDATION_SCHEMA
         assert recommendation["status"] == "ready"
         assert live_window["schema"] == LIVE_WINDOW_REPORT_SCHEMA
         assert live_window["status"] == "ready"
+        assert history_summary["schema"] == "locality-live-window-history-summary-v1"
+        assert history_summary["window_count"] == 1
         assert health["status"] == "ok"
     finally:
         server.shutdown()

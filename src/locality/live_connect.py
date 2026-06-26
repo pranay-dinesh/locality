@@ -35,6 +35,7 @@ LIVE_WINDOW_REPORT_SCHEMA = "locality-live-window-report-v1"
 CURRENT_RECOMMENDATION_SCHEMA = "locality-current-recommendation-v1"
 LIVE_CONNECTOR_STATUS_SCHEMA = "locality-live-connector-status-v1"
 LIVE_WINDOW_HISTORY_ROW_SCHEMA = "locality-live-window-history-row-v1"
+LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA = "locality-live-window-history-summary-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
 DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC = 300.0
 DEFAULT_CONNECT_MIN_REQUESTS = 4
@@ -168,6 +169,9 @@ def build_live_connector_handler(
             if path == "/locality/live-window":
                 self._send_json_file(out_dir / "live_window_report.json")
                 return
+            if path == "/locality/history-summary":
+                self._send_json_file(out_dir / "window_history_summary.json")
+                return
             super().do_GET()
 
         def _send_json_file(self, path: Path) -> None:
@@ -218,6 +222,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "status": "/locality/status",
             "recommendation": "/locality/recommendation",
             "live_window": "/locality/live-window",
+            "history_summary": "/locality/history-summary",
         },
         "artifacts": {
             "live_window_report_json": "live_window_report.json",
@@ -225,6 +230,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "current_recommendation_json": "current_recommendation.json",
             "window_history_jsonl": "window_history.jsonl",
             "window_history_tsv": "window_history.tsv",
+            "window_history_summary_json": "window_history_summary.json",
+            "window_history_summary_markdown": "window_history_summary.md",
             "current_window_trace": "current_window/agent_trace.jsonl",
             "autolocality_best_policy": "autolocality/best_policy.json",
         },
@@ -526,6 +533,131 @@ def _record_window_history(
         "".join(json.dumps(row, sort_keys=True) + "\n" for row in rows),
     )
     _write_text_atomic(out_dir / "window_history.tsv", _render_window_history_tsv(rows))
+    history_summary = _summarize_window_history_rows(rows)
+    _write_json_atomic(out_dir / "window_history_summary.json", history_summary)
+    _write_text_atomic(
+        out_dir / "window_history_summary.md",
+        render_window_history_summary_markdown(history_summary),
+    )
+
+
+def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
+    latest = _dict_value(summary.get("latest_window"))
+    stability = _dict_value(summary.get("policy_stability"))
+    latency = _dict_value(summary.get("latency_p95_trend"))
+    repeated_prefix = _dict_value(summary.get("repeated_prefix_trend"))
+    cold_prefix = _dict_value(summary.get("cold_prefix_proxy_trend"))
+    lines = [
+        "# Locality Live Window History",
+        "",
+        f"Status: `{summary['status']}`",
+        f"Windows: {summary['window_count']}",
+        "",
+        "## Latest Window",
+        "",
+        "| Field | Value |",
+        "|---|---:|",
+        f"| Policy | {_format_optional_text(latest.get('policy_label'))} |",
+        f"| Recommendation status | {_format_optional_text(latest.get('recommendation_status'))} |",
+        f"| Requests | {_format_optional_text(latest.get('request_count'))} |",
+        f"| p95 latency ms | {_format_optional_float(latest.get('latency_p95_ms'))} |",
+        f"| Repeated-prefix rate | {_format_optional_ratio(latest.get('repeated_prefix_rate'))} |",
+        f"| Cold-prefix proxy tokens | {_format_optional_text(latest.get('cold_prefix_recompute_proxy_tokens'))} |",
+        "",
+        "## Stability",
+        "",
+        "| Signal | Value |",
+        "|---|---:|",
+        f"| Stability status | {_format_optional_text(stability.get('status'))} |",
+        f"| Policy flips | {_format_optional_text(stability.get('policy_flip_count'))} |",
+        f"| Latest policy streak | {_format_optional_text(stability.get('latest_policy_streak'))} |",
+        f"| Distinct policies | {_format_optional_text(stability.get('distinct_policy_count'))} |",
+        "",
+        "## Trends",
+        "",
+        "| Metric | First | Latest | Delta | Delta % |",
+        "|---|---:|---:|---:|---:|",
+        _trend_markdown_row("p95 latency ms", latency),
+        _trend_markdown_row("repeated-prefix rate", repeated_prefix),
+        _trend_markdown_row("cold-prefix proxy tokens", cold_prefix),
+        "",
+        "## Boundary",
+        "",
+        str(summary["evidence_boundary"]),
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _summarize_window_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    latest = rows[-1] if rows else {}
+    policy_labels = [_string_value(row.get("policy_label")) for row in rows]
+    known_policy_labels = [label for label in policy_labels if label is not None]
+    recommendation_status_counts = _count_strings(
+        _string_value(row.get("recommendation_status")) for row in rows
+    )
+    policy_flip_count = _policy_flip_count(known_policy_labels)
+    latest_policy_streak = _latest_value_streak(known_policy_labels)
+    summary = {
+        "schema": LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
+        "generated_at_utc": datetime.now(tz=UTC).isoformat(),
+        "status": _history_summary_status(
+            rows=rows,
+            known_policy_labels=known_policy_labels,
+            policy_flip_count=policy_flip_count,
+        ),
+        "window_count": len(rows),
+        "latest_window": {
+            key: latest.get(key)
+            for key in (
+                "generated_at_utc",
+                "status",
+                "recommendation_status",
+                "policy_label",
+                "best_baseline_label",
+                "request_count",
+                "routed_gpu_call_count",
+                "worker_count",
+                "latency_p95_ms",
+                "prefill_p95_ms",
+                "decode_p95_ms",
+                "repeated_prefix_rate",
+                "cold_prefix_recompute_proxy_tokens",
+                "snapshot_dir",
+            )
+        },
+        "policy_stability": {
+            "status": _policy_stability_status(
+                known_policy_labels=known_policy_labels,
+                policy_flip_count=policy_flip_count,
+            ),
+            "distinct_policy_count": len(set(known_policy_labels)),
+            "distinct_policy_labels": sorted(set(known_policy_labels)),
+            "policy_flip_count": policy_flip_count,
+            "latest_policy_streak": latest_policy_streak,
+        },
+        "recommendation_status_counts": recommendation_status_counts,
+        "latency_p95_trend": _numeric_trend(rows, "latency_p95_ms"),
+        "prefill_p95_trend": _numeric_trend(rows, "prefill_p95_ms"),
+        "decode_p95_trend": _numeric_trend(rows, "decode_p95_ms"),
+        "repeated_prefix_trend": _numeric_trend(rows, "repeated_prefix_rate"),
+        "cold_prefix_proxy_trend": _numeric_trend(
+            rows,
+            "cold_prefix_recompute_proxy_tokens",
+        ),
+        "artifacts": {
+            "window_history_jsonl": "window_history.jsonl",
+            "window_history_tsv": "window_history.tsv",
+            "window_history_summary_json": "window_history_summary.json",
+            "window_history_summary_markdown": "window_history_summary.md",
+        },
+        "evidence_boundary": (
+            "This summary is derived from proxy-visible live-window artifacts. "
+            "Trend and stability signals are advisory and do not prove engine-internal "
+            "KV-cache behavior without engine instrumentation."
+        ),
+    }
+    return summary
 
 
 def _window_history_row(
@@ -609,6 +741,109 @@ def _render_window_history_tsv(rows: list[dict[str, Any]]) -> str:
     return output.getvalue()
 
 
+def _numeric_trend(rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
+    points: list[float] = []
+    for row in rows:
+        value = _optional_float(row.get(key))
+        if value is not None:
+            points.append(value)
+    if not points:
+        return {
+            "count": 0,
+            "first": None,
+            "latest": None,
+            "delta": None,
+            "delta_pct": None,
+        }
+    first = points[0]
+    latest = points[-1]
+    delta = round(latest - first, 6)
+    return {
+        "count": len(points),
+        "first": first,
+        "latest": latest,
+        "delta": delta,
+        "delta_pct": _ratio_float(delta, first),
+    }
+
+
+def _policy_flip_count(labels: list[str]) -> int:
+    if len(labels) < 2:
+        return 0
+    return sum(
+        1
+        for previous, current in zip(labels, labels[1:])
+        if previous != current
+    )
+
+
+def _latest_value_streak(values: list[str]) -> int:
+    if not values:
+        return 0
+    latest = values[-1]
+    streak = 0
+    for value in reversed(values):
+        if value != latest:
+            break
+        streak += 1
+    return streak
+
+
+def _history_summary_status(
+    *,
+    rows: list[dict[str, Any]],
+    known_policy_labels: list[str],
+    policy_flip_count: int,
+) -> str:
+    if not rows:
+        return "empty"
+    latest_status = _string_value(rows[-1].get("recommendation_status"))
+    if latest_status == "error":
+        return "error"
+    if not known_policy_labels:
+        return "collecting"
+    if policy_flip_count > 0:
+        return "watch"
+    return "stable"
+
+
+def _policy_stability_status(
+    *,
+    known_policy_labels: list[str],
+    policy_flip_count: int,
+) -> str:
+    if not known_policy_labels:
+        return "collecting"
+    if policy_flip_count == 0:
+        return "stable"
+    if policy_flip_count >= max(2, len(known_policy_labels) // 2):
+        return "flapping"
+    return "changed"
+
+
+def _count_strings(values: Iterable[str | None]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for value in values:
+        if value is None:
+            continue
+        counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
+def _string_value(value: Any) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _trend_markdown_row(label: str, trend: dict[str, Any]) -> str:
+    return (
+        f"| {label} | "
+        f"{_format_optional_float(trend.get('first'))} | "
+        f"{_format_optional_float(trend.get('latest'))} | "
+        f"{_format_optional_float(trend.get('delta'))} | "
+        f"{_format_optional_ratio(trend.get('delta_pct'))} |"
+    )
+
+
 def _analysis_loop(
     *,
     stop_event: threading.Event,
@@ -674,6 +909,8 @@ def _build_live_window_report(
         "current_recommendation_json": "current_recommendation.json",
         "window_history_jsonl": "window_history.jsonl",
         "window_history_tsv": "window_history.tsv",
+        "window_history_summary_json": "window_history_summary.json",
+        "window_history_summary_markdown": "window_history_summary.md",
         "current_window_trace": "current_window/agent_trace.jsonl",
     }
     if autotune_report is not None:
@@ -1063,6 +1300,12 @@ def _ratio(numerator: int, denominator: int) -> float | None:
     return round(numerator / denominator, 6)
 
 
+def _ratio_float(numerator: float, denominator: float) -> float | None:
+    if denominator == 0:
+        return None
+    return round(numerator / denominator, 6)
+
+
 def _optional_float(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
@@ -1180,3 +1423,9 @@ def _format_optional_ratio(value: Any) -> str:
     if number is None:
         return "n/a"
     return f"{number:.3f}"
+
+
+def _format_optional_text(value: Any) -> str:
+    if value is None:
+        return "n/a"
+    return str(value)
