@@ -53,6 +53,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.recommendation["policy"]["policy_name"] == "phase-locality-lease"
     assert (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
     assert (artifacts.out_dir / "current_window" / "agent_trace.jsonl").exists()
+    assert not list(artifacts.out_dir.rglob("*.tmp"))
 
     report = json.loads(artifacts.report_json.read_text(encoding="utf-8"))
     assert report["artifacts"]["autolocality_best_policy"] == "autolocality/best_policy.json"

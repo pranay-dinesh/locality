@@ -257,9 +257,9 @@ def write_live_window_artifacts(
     current_window_dir = out_dir / "current_window"
     current_window_dir.mkdir(parents=True, exist_ok=True)
     current_trace_path = current_window_dir / "agent_trace.jsonl"
-    current_trace_path.write_text(
+    _write_text_atomic(
+        current_trace_path,
         "".join(json.dumps(row, sort_keys=True) + "\n" for row in window_rows),
-        encoding="utf-8",
     )
 
     trace_check: dict[str, Any] | None = None
@@ -337,23 +337,14 @@ def write_live_window_artifacts(
     report_json = out_dir / "live_window_report.json"
     report_markdown = out_dir / "live_window_report.md"
     recommendation_json = out_dir / "current_recommendation.json"
-    report_json.write_text(json.dumps(report, indent=2, sort_keys=True), encoding="utf-8")
-    report_markdown.write_text(render_live_window_markdown(report), encoding="utf-8")
-    recommendation_json.write_text(
-        json.dumps(recommendation, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
+    _write_json_atomic(report_json, report)
+    _write_text_atomic(report_markdown, render_live_window_markdown(report))
+    _write_json_atomic(recommendation_json, recommendation)
 
     snapshot_dir = _unique_snapshot_dir(out_dir / "windows", generated_at)
     snapshot_dir.mkdir(parents=True, exist_ok=True)
-    (snapshot_dir / "live_window_report.json").write_text(
-        json.dumps(report, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
-    (snapshot_dir / "current_recommendation.json").write_text(
-        json.dumps(recommendation, indent=2, sort_keys=True),
-        encoding="utf-8",
-    )
+    _write_json_atomic(snapshot_dir / "live_window_report.json", report)
+    _write_json_atomic(snapshot_dir / "current_recommendation.json", recommendation)
     return LiveWindowArtifacts(
         out_dir=out_dir,
         report_json=report_json,
@@ -859,6 +850,17 @@ def _read_json_file(path: Path) -> dict[str, Any] | None:
     except (OSError, json.JSONDecodeError):
         return None
     return payload if isinstance(payload, dict) else None
+
+
+def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
+    _write_text_atomic(path, json.dumps(payload, indent=2, sort_keys=True))
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(f".{path.name}.{time.monotonic_ns()}.tmp")
+    tmp_path.write_text(text, encoding="utf-8")
+    tmp_path.replace(path)
 
 
 def _connector_status(recommendation_status: str, report_status: str) -> str:
