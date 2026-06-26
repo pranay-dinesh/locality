@@ -44,6 +44,11 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         min_requests=3,
         lease_ms_candidates=(250, 500),
         min_prefix_tokens_candidates=(1200, 1600, 2000),
+        provider_context={
+            "provider_label": "modal",
+            "accelerator_label": "h100",
+            "deployment_label": "unit-connect",
+        },
     )
 
     assert artifacts.report_json.exists()
@@ -60,6 +65,9 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.report["validation_readiness"]["claim_readiness"] == (
         "validation-ready"
     )
+    assert artifacts.report["provider_context"]["provider_label"] == "modal"
+    assert artifacts.report["provider_context"]["accelerator_label"] == "h100"
+    assert artifacts.report["provider_context"]["deployment_label"] == "unit-connect"
     assert artifacts.report["prefix_and_cache_signals"][
         "observed_cold_prefix_recompute_proxy_tokens"
     ] >= 0
@@ -598,6 +606,10 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         min_requests=3,
         lease_ms_candidates=(250, 500),
         min_prefix_tokens_candidates=(1200, 1600, 2000),
+        provider_context={
+            "provider_label": "local",
+            "accelerator_label": "test-gpu",
+        },
     )
     config = GatewayConfig(
         upstream_base_url="http://127.0.0.1:1/v1",
@@ -624,6 +636,8 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["status"] == "ready"
         assert status["validation_readiness_status"] == "pass"
         assert status["claim_readiness"] == "validation-ready"
+        assert status["provider_context"]["provider_label"] == "local"
+        assert status["provider_context"]["accelerator_label"] == "test-gpu"
         assert status["validation_handoff_status"] == "ready"
         assert status["validation_handoff_stability_status"] == "warming"
         assert status["stable_enough_for_claim"] is False

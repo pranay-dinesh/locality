@@ -1620,6 +1620,21 @@ def connect_cmd(
         "--metrics",
         help="Optional Prometheus metrics URL from vLLM, SGLang, NIM, or a provider sidecar.",
     ),
+    provider_label: Optional[str] = typer.Option(
+        None,
+        "--provider-label",
+        help="Optional coarse provider label for reports, for example modal, brev, or local.",
+    ),
+    accelerator_label: Optional[str] = typer.Option(
+        None,
+        "--accelerator-label",
+        help="Optional coarse accelerator label for reports, for example h100 or a10g.",
+    ),
+    deployment_label: Optional[str] = typer.Option(
+        None,
+        "--deployment-label",
+        help="Optional sanitized deployment label for grouping connector evidence.",
+    ),
     host: str = typer.Option("127.0.0.1", "--host", help="Connector bind host."),
     port: int = typer.Option(8088, "--port", help="Connector bind port."),
     out: Optional[Path] = typer.Option(
@@ -1782,6 +1797,15 @@ def connect_cmd(
     console.print(f"Live-window artifacts: {run_dir}", soft_wrap=True)
     if metrics_url:
         console.print(f"Metrics: {metrics_url}", soft_wrap=True)
+    provider_context = {
+        key: value
+        for key, value in {
+            "provider_label": provider_label,
+            "accelerator_label": accelerator_label,
+            "deployment_label": deployment_label,
+        }.items()
+        if value
+    }
     run_live_connector_server(
         gateway_config=config,
         host=host,
@@ -1795,6 +1819,7 @@ def connect_cmd(
         lease_ms_candidates=lease_candidates,
         min_prefix_tokens_candidates=prefix_candidates,
         default_lease_ms=DEFAULT_AGENT_LOCALITY_LEASE_MS,
+        provider_context=provider_context,
     )
 
 

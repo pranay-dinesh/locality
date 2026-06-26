@@ -241,6 +241,18 @@ With `--metrics`, it can also record a sanitized inventory of relevant aggregate
 Prometheus metric names from a local vLLM/SGLang/NIM/provider sidecar endpoint.
 The connector intentionally does not store the raw metrics body.
 
+You can also add coarse, operator-supplied provider labels to group evidence
+across local and cloud sandboxes:
+
+```powershell
+.venv\Scripts\locality.exe connect --provider-label modal --accelerator-label h100 --deployment-label staging-proxy
+```
+
+These labels are copied into `provider_context` on the status and live-window
+artifacts. They are for evidence grouping only; they are not provider API
+evidence, tenancy metadata, billing data, or permission to mutate a provider
+deployment.
+
 ## What It Cannot Know Alone
 
 Without engine instrumentation, Locality cannot prove:

@@ -100,6 +100,7 @@ def run_live_connector_server(
     lease_ms_candidates: Iterable[int] = DEFAULT_POLICY_SWEEP_LEASE_MS,
     min_prefix_tokens_candidates: Iterable[int] = DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     default_lease_ms: int = 30_000,
+    provider_context: dict[str, str] | None = None,
 ) -> None:
     """Run the live connector proxy and refresh advisory artifacts in the background."""
 
@@ -115,6 +116,7 @@ def run_live_connector_server(
         lease_ms_candidates=lease_ms_candidates,
         min_prefix_tokens_candidates=min_prefix_tokens_candidates,
         default_lease_ms=default_lease_ms,
+        provider_context=provider_context,
     )
     analyzer_thread = threading.Thread(
         target=_analysis_loop,
@@ -130,6 +132,7 @@ def run_live_connector_server(
             "lease_ms_candidates": tuple(lease_ms_candidates),
             "min_prefix_tokens_candidates": tuple(min_prefix_tokens_candidates),
             "default_lease_ms": default_lease_ms,
+            "provider_context": provider_context,
         },
         daemon=True,
     )
@@ -158,6 +161,7 @@ def run_live_connector_server(
             lease_ms_candidates=lease_ms_candidates,
             min_prefix_tokens_candidates=min_prefix_tokens_candidates,
             default_lease_ms=default_lease_ms,
+            provider_context=provider_context,
         )
 
 
@@ -226,6 +230,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     summary = summary if isinstance(summary, dict) else {}
     readiness = report.get("validation_readiness") if isinstance(report, dict) else None
     readiness = readiness if isinstance(readiness, dict) else {}
+    provider_context = report.get("provider_context") if isinstance(report, dict) else None
+    provider_context = provider_context if isinstance(provider_context, dict) else {}
     handoff_status = (
         str(validation_handoff.get("status"))
         if isinstance(validation_handoff, dict)
@@ -257,6 +263,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
         "request_count": summary.get("request_count", 0),
         "routed_gpu_call_count": summary.get("routed_gpu_call_count", 0),
         "worker_count": summary.get("worker_count", 0),
+        "provider_context": provider_context,
         "validation_readiness_status": readiness.get("required_status", "missing"),
         "claim_readiness": readiness.get("claim_readiness", "missing"),
         "validation_handoff_status": handoff_status,
@@ -315,6 +322,7 @@ def write_live_window_artifacts(
     min_prefix_tokens_candidates: Iterable[int] = DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     default_lease_ms: int = 30_000,
     metrics_timeout_sec: float = DEFAULT_CONNECT_METRICS_TIMEOUT_SEC,
+    provider_context: dict[str, str] | None = None,
 ) -> LiveWindowArtifacts:
     """Write the current live-window report and dry-run recommendation artifacts."""
 
@@ -420,6 +428,7 @@ def write_live_window_artifacts(
         validation_readiness=validation_readiness,
         autotune_report=autotune_report,
         autotune_error=autotune_error,
+        provider_context=provider_context,
     )
 
     report_json = out_dir / "live_window_report.json"
@@ -532,12 +541,16 @@ def render_live_window_markdown(report: dict[str, Any]) -> str:
     latency = report["latency"]
     recommendation = report["current_recommendation"]
     readiness = _dict_value(report.get("validation_readiness"))
+    provider_context = _dict_value(report.get("provider_context"))
     lines = [
         "# Locality Live Window",
         "",
         f"Status: `{report['status']}`",
         f"Generated: `{report['generated_at_utc']}`",
         f"Trace: `{report['trace']['trace_dir']}`",
+        f"Provider: `{_format_optional_text(provider_context.get('provider_label'))}`",
+        f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
+        f"Deployment: `{_format_optional_text(provider_context.get('deployment_label'))}`",
         "",
         "## Recommendation",
         "",
@@ -1660,6 +1673,7 @@ def _analysis_loop(
     lease_ms_candidates: Iterable[int],
     min_prefix_tokens_candidates: Iterable[int],
     default_lease_ms: int,
+    provider_context: dict[str, str] | None,
 ) -> None:
     while not stop_event.wait(max(1.0, analysis_interval_sec)):
         try:
@@ -1673,6 +1687,7 @@ def _analysis_loop(
                 lease_ms_candidates=lease_ms_candidates,
                 min_prefix_tokens_candidates=min_prefix_tokens_candidates,
                 default_lease_ms=default_lease_ms,
+                provider_context=provider_context,
             )
         except Exception:
             # The proxy path must keep serving even if advisory artifact refresh fails.
@@ -1699,6 +1714,7 @@ def _build_live_window_report(
     validation_readiness: dict[str, Any],
     autotune_report: PolicyAutotuneReport | None,
     autotune_error: str | None,
+    provider_context: dict[str, str] | None,
 ) -> dict[str, Any]:
     summary = _summarize_window_rows(window_rows, request_count=request_count)
     status = _report_status(
@@ -1741,6 +1757,7 @@ def _build_live_window_report(
             "window_row_count": len(window_rows),
             "analysis_window_sec": analysis_window_sec,
         },
+        "provider_context": _normalized_provider_context(provider_context),
         "summary": summary,
         "latency": _latency_summary(window_rows),
         "tokens": _token_summary(window_rows),
@@ -2075,6 +2092,29 @@ def _summarize_window_rows(
         ),
         "window_start_time": _min_time(rows),
         "window_end_time": _max_time(rows),
+    }
+
+
+def _normalized_provider_context(provider_context: dict[str, str] | None) -> dict[str, Any]:
+    allowed_keys = (
+        "provider_label",
+        "accelerator_label",
+        "deployment_label",
+    )
+    labels: dict[str, str] = {}
+    if provider_context is not None:
+        for key in allowed_keys:
+            value = provider_context.get(key)
+            if isinstance(value, str) and value.strip():
+                labels[key] = value.strip()
+    return {
+        "configured": bool(labels),
+        **labels,
+        "source_boundary": (
+            "Provider context is operator-supplied coarse labeling for grouping "
+            "connector evidence. It is not provider API evidence, billing data, "
+            "or tenant metadata."
+        ),
     }
 
 
