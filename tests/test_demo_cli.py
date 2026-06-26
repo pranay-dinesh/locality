@@ -27,6 +27,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "connect-check",
         "connect-validate",
         "connect-archive",
+        "connect-archive-check",
         "policy-replay-lab",
         "policy-autotune",
         "autolocality-suite",

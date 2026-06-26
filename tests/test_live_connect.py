@@ -11,7 +11,10 @@ from typer.testing import CliRunner
 
 from locality.agent_gateway import GatewayConfig, GatewayState
 from locality.cli import app
-from locality.live_connect_archive import LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA
+from locality.live_connect_archive import (
+    LIVE_CONNECT_VALIDATION_ARCHIVE_CHECK_SCHEMA,
+    LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA,
+)
 from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
@@ -275,6 +278,33 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert manifest["privacy"]["stored_prompt_text"] is False
     assert manifest["artifact_count"] == len(manifest["artifacts"])
     assert all("C:\\Users\\" not in artifact["path"] for artifact in manifest["artifacts"])
+
+    archive_check_dir = tmp_path / "archive-check"
+    archive_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(archive_path),
+            "--out",
+            str(archive_check_dir),
+            "--strict",
+        ],
+    )
+    assert archive_checked.exit_code == 0, archive_checked.output
+    archive_check = json.loads(
+        (archive_check_dir / "live_connect_archive_check.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert archive_check["schema"] == LIVE_CONNECT_VALIDATION_ARCHIVE_CHECK_SCHEMA
+    assert archive_check["status"] == "pass"
+    passed_archive_checks = {
+        check["name"] for check in archive_check["checks"] if check["status"] == "pass"
+    }
+    assert "manifest_integrity" in passed_archive_checks
+    assert "privacy_scan" in passed_archive_checks
+    assert "payload_consistency" in passed_archive_checks
 
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:

@@ -613,6 +613,11 @@ validation ledger into a single review packet:
 
 The archive is allowlisted; it includes the evidence needed to reproduce the
 claim review and excludes raw request dumps or unrelated sandbox files.
+Recipients can verify the packet without extracting it manually:
+
+```powershell
+.venv\Scripts\locality.exe connect-archive-check --archive reports\locality_live_validation_packet.zip --out reports\locality_live_validation_packet_check --strict
+```
 
 While it is running, inspect the live loop at:
 
@@ -825,6 +830,7 @@ packs, and live validation packets.
 | `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
 | `locality connect-validate` | Join a checked Locality Connect prediction to live comparison evidence. |
 | `locality connect-archive` | Zip a checked Locality Connect validation packet for review. |
+| `locality connect-archive-check` | Verify a live validation packet zip before trusting it. |
 
 ### Policy Lab Commands
 

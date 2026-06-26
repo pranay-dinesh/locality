@@ -73,6 +73,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "connect-check",
     "connect-validate",
     "connect-archive",
+    "connect-archive-check",
     "policy-replay-lab",
     "policy-sweep",
     "policy-discovery-suite",

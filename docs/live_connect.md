@@ -132,6 +132,17 @@ current-window trace, AutoLocality winner, connector check, trace check,
 validation ledger, and validation summary. It deliberately excludes raw request
 dumps and unrelated sandbox files.
 
+Verify a received packet before trusting it:
+
+```powershell
+.venv\Scripts\locality.exe connect-archive-check --archive reports\locality_live_validation_packet.zip --out reports\locality_live_validation_packet_check --strict
+```
+
+The archive check reads the zip safely, validates manifest hashes, checks
+required evidence members, scans for raw-text keys, local paths, and common
+secret patterns, and confirms that the summary, ledger, best policy, connector
+check, and trace check agree.
+
 ## Runtime Inspection
 
 While `connect` is running, Locality exposes read-only inspection endpoints on

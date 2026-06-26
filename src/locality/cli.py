@@ -95,7 +95,11 @@ from locality.live_connect import (
     DEFAULT_CONNECT_MIN_REQUESTS,
     run_live_connector_server,
 )
-from locality.live_connect_archive import create_live_connect_validation_archive
+from locality.live_connect_archive import (
+    LiveConnectArchiveValidationReport,
+    create_live_connect_validation_archive,
+    validate_live_connect_validation_archive,
+)
 from locality.live_connect_check import (
     LiveConnectValidationReport,
     validate_live_connect_run,
@@ -1919,6 +1923,59 @@ def connect_archive_cmd(
     table.add_row("Artifacts", str(archive.artifact_count))
     console.print(table)
     console.print(f"Archive: {archive.archive_path}")
+
+
+@app.command("connect-archive-check")
+def connect_archive_check_cmd(
+    archive: Path = typer.Option(
+        ...,
+        "--archive",
+        help="Locality Connect validation packet .zip produced by connect-archive.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for live_connect_archive_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate a zipped Locality Connect validation packet before trusting it."""
+
+    try:
+        validation = validate_live_connect_validation_archive(
+            archive_path=archive,
+            out_dir=out or archive.parent / f"{archive.stem}_connect_archive_check",
+        )
+    except Exception as exc:
+        console.print(f"[red]Live connect archive check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_live_connect_archive_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_live_connect_archive_validation(
+    validation: LiveConnectArchiveValidationReport,
+) -> None:
+    table = Table(title="Locality Connect Validation Archive Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
 
 
 def _write_connect_validation_summary(

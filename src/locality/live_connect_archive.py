@@ -3,10 +3,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import stat
 import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from locality.live_connect_check import (
@@ -23,8 +24,12 @@ from locality.trace_check import (
 LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA = (
     "locality-live-connect-validation-packet-manifest-v1"
 )
+LIVE_CONNECT_VALIDATION_ARCHIVE_CHECK_SCHEMA = (
+    "locality-live-connect-validation-archive-check-v1"
+)
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 POLICY_VALIDATION_LEDGER_SCHEMA = "locality-policy-validation-ledger-v1"
+MAX_LIVE_CONNECT_VALIDATION_ARCHIVE_BYTES = 50 * 1024 * 1024
 
 _REQUIRED_CONNECT_ARTIFACTS = (
     "live_window_report.json",
@@ -74,6 +79,23 @@ class LiveConnectValidationArchiveResult:
     connect_validation: LiveConnectValidationReport
     trace_validation: TraceValidationReport
     artifact_count: int
+
+
+@dataclass(frozen=True)
+class LiveConnectArchiveCheck:
+    name: str
+    status: Status
+    evidence: str
+    remediation: str
+
+
+@dataclass(frozen=True)
+class LiveConnectArchiveValidationReport:
+    generated_at_utc: str
+    status: Status
+    archive_path: Path
+    checks: tuple[LiveConnectArchiveCheck, ...]
+    outputs: dict[str, Path]
 
 
 @dataclass(frozen=True)
@@ -171,6 +193,141 @@ def create_live_connect_validation_archive(
         trace_validation=trace_validation,
         artifact_count=len(members),
     )
+
+
+def validate_live_connect_validation_archive(
+    *,
+    archive_path: Path,
+    out_dir: Path | None = None,
+    max_uncompressed_bytes: int = MAX_LIVE_CONNECT_VALIDATION_ARCHIVE_BYTES,
+) -> LiveConnectArchiveValidationReport:
+    """Validate a zipped Locality Connect validation packet without extraction."""
+
+    output_dir = out_dir or archive_path.parent / f"{archive_path.stem}_connect_archive_check"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    checks: list[LiveConnectArchiveCheck] = []
+    archive_members: dict[str, bytes] = {}
+    archive_error: str | None = None
+
+    if not archive_path.exists() or not archive_path.is_file():
+        checks.append(
+            _check(
+                "archive_present",
+                "fail",
+                _shareable_path_label(
+                    archive_path,
+                    placeholder="<redacted-live-validation-archive>",
+                ),
+                "Provide a live validation packet produced by `locality connect-archive`.",
+            )
+        )
+    elif not zipfile.is_zipfile(archive_path):
+        checks.append(
+            _check(
+                "archive_present",
+                "fail",
+                "archive is not a zip file",
+                "Use the .zip written by `locality connect-archive`.",
+            )
+        )
+    else:
+        try:
+            archive_members = _read_archive_members(
+                archive_path=archive_path,
+                max_uncompressed_bytes=max_uncompressed_bytes,
+            )
+        except ValueError as exc:
+            archive_error = str(exc)
+        checks.append(
+            _check(
+                "archive_structure",
+                "fail" if archive_error else "pass",
+                archive_error or f"{len(archive_members)} files with safe member paths",
+                "Regenerate the packet with `locality connect-archive`.",
+            )
+        )
+
+    manifest = _archive_manifest_payload(archive_members)
+    checks.extend(
+        [
+            _check_manifest_payload(manifest),
+            _check_required_archive_members(archive_members),
+            _check_archive_manifest_integrity(
+                manifest=manifest,
+                archive_members=archive_members,
+            ),
+            _check_archive_privacy(archive_members),
+            _check_archive_payload_consistency(archive_members),
+        ]
+    )
+    report = LiveConnectArchiveValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=_rollup_status(tuple(checks)),
+        archive_path=archive_path,
+        checks=tuple(checks),
+        outputs={
+            "json": output_dir / "live_connect_archive_check.json",
+            "markdown": output_dir / "live_connect_archive_check.md",
+        },
+    )
+    _write_archive_validation_report(report)
+    return report
+
+
+def live_connect_archive_validation_report_to_dict(
+    report: LiveConnectArchiveValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": LIVE_CONNECT_VALIDATION_ARCHIVE_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "archive_path": _shareable_path_label(
+            report.archive_path,
+            placeholder="<redacted-live-validation-archive>",
+        ),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {
+            key: _shareable_path_label(path, placeholder=f"<redacted-{key}-output>")
+            for key, path in report.outputs.items()
+        },
+    }
+
+
+def render_live_connect_archive_validation_markdown(
+    report: LiveConnectArchiveValidationReport,
+) -> str:
+    lines = [
+        "# Locality Connect Validation Archive Check",
+        "",
+        f"Status: `{report.status}`",
+        "Archive: `"
+        + _shareable_path_label(
+            report.archive_path,
+            placeholder="<redacted-live-validation-archive>",
+        )
+        + "`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
 
 
 def _check_validation_summary(
@@ -303,6 +460,310 @@ def _raise_for_unsafe_archive_members(members: tuple[_ArchiveMember, ...]) -> No
         )
 
 
+def _read_archive_members(
+    *,
+    archive_path: Path,
+    max_uncompressed_bytes: int,
+) -> dict[str, bytes]:
+    total_size = 0
+    members: dict[str, bytes] = {}
+    with zipfile.ZipFile(archive_path) as archive:
+        for info in archive.infolist():
+            member_name = _safe_archive_member_name(info)
+            if info.is_dir():
+                continue
+            total_size += info.file_size
+            if total_size > max_uncompressed_bytes:
+                raise ValueError(
+                    "archive exceeds "
+                    f"{max_uncompressed_bytes} uncompressed bytes"
+                )
+            if member_name in members:
+                raise ValueError(f"archive has duplicate file: {member_name}")
+            members[member_name] = archive.read(info)
+    return members
+
+
+def _safe_archive_member_name(info: zipfile.ZipInfo) -> str:
+    name = info.filename
+    if "\\" in name:
+        raise ValueError(f"archive member must use POSIX paths: {name}")
+    raw_path = PurePosixPath(name)
+    if raw_path.is_absolute():
+        raise ValueError(f"archive member must be relative: {name}")
+    parts = raw_path.parts
+    if not parts or any(part in {"", ".", ".."} or ":" in part for part in parts):
+        raise ValueError(f"archive member has unsafe path: {name}")
+    if stat.S_IFMT(info.external_attr >> 16) == stat.S_IFLNK:
+        raise ValueError(f"archive member must not be a symlink: {name}")
+    return raw_path.as_posix()
+
+
+def _archive_manifest_payload(archive_members: dict[str, bytes]) -> dict[str, Any] | None:
+    raw_manifest = archive_members.get("manifest.json")
+    if raw_manifest is None:
+        return None
+    try:
+        payload = json.loads(raw_manifest.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _check_manifest_payload(
+    manifest: dict[str, Any] | None,
+) -> LiveConnectArchiveCheck:
+    if manifest is None:
+        return _check(
+            "manifest_present",
+            "fail",
+            "missing or unreadable manifest.json",
+            "Regenerate the packet with `locality connect-archive`.",
+        )
+    if manifest.get("schema") != LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA:
+        return _check(
+            "manifest_present",
+            "fail",
+            f"schema={manifest.get('schema')!r}",
+            "Regenerate the packet with the current Locality archive writer.",
+        )
+    return _check(
+        "manifest_present",
+        "pass",
+        "manifest schema matches live validation packet v1",
+        "Manifest is readable.",
+    )
+
+
+def _check_required_archive_members(
+    archive_members: dict[str, bytes],
+) -> LiveConnectArchiveCheck:
+    required = {
+        "manifest.json",
+        *{f"connect/{path}" for path in _REQUIRED_CONNECT_ARTIFACTS},
+        *{f"validation/{path}" for path in _REQUIRED_VALIDATION_ARTIFACTS},
+    }
+    missing = sorted(required - set(archive_members))
+    if missing:
+        return _check(
+            "required_members_present",
+            "fail",
+            "missing: " + ", ".join(missing[:8]),
+            "Regenerate the packet after `connect-validate` completes.",
+        )
+    return _check(
+        "required_members_present",
+        "pass",
+        f"{len(required)} required files present",
+        "All required review artifacts are bundled.",
+    )
+
+
+def _check_archive_manifest_integrity(
+    *,
+    manifest: dict[str, Any] | None,
+    archive_members: dict[str, bytes],
+) -> LiveConnectArchiveCheck:
+    if manifest is None:
+        return _check(
+            "manifest_integrity",
+            "fail",
+            "manifest unavailable",
+            "Regenerate the packet with `locality connect-archive`.",
+        )
+    artifacts = manifest.get("artifacts")
+    if not isinstance(artifacts, list):
+        return _check(
+            "manifest_integrity",
+            "fail",
+            "manifest artifacts are missing",
+            "Regenerate the packet with `locality connect-archive`.",
+        )
+    failures: list[str] = []
+    seen: set[str] = set()
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            failures.append("artifact:not-object")
+            continue
+        path = artifact.get("path")
+        if not isinstance(path, str):
+            failures.append("artifact:path-missing")
+            continue
+        seen.add(path)
+        data = archive_members.get(path)
+        if data is None:
+            failures.append(f"{path}:missing")
+            continue
+        if artifact.get("size_bytes") != len(data):
+            failures.append(f"{path}:size")
+        if artifact.get("sha256") != _sha256_bytes(data):
+            failures.append(f"{path}:sha256")
+    expected_members = set(archive_members) - {"manifest.json"}
+    if seen != expected_members:
+        failures.extend(f"{path}:not-in-manifest" for path in sorted(expected_members - seen))
+        failures.extend(f"{path}:not-in-archive" for path in sorted(seen - expected_members))
+    if manifest.get("artifact_count") != len(artifacts):
+        failures.append("artifact_count")
+    if failures:
+        return _check(
+            "manifest_integrity",
+            "fail",
+            "; ".join(failures[:8]),
+            "Do not trust edited packets; regenerate from the source validation run.",
+        )
+    return _check(
+        "manifest_integrity",
+        "pass",
+        f"{len(artifacts)} manifest hashes match",
+        "Archive contents match manifest hashes.",
+    )
+
+
+def _check_archive_privacy(
+    archive_members: dict[str, bytes],
+) -> LiveConnectArchiveCheck:
+    findings = _unsafe_archive_member_findings(archive_members)
+    if findings:
+        return _check(
+            "privacy_scan",
+            "fail",
+            "; ".join(findings[:5]),
+            "Remove raw text fields, local paths, or secrets and regenerate the packet.",
+        )
+    return _check(
+        "privacy_scan",
+        "pass",
+        "checked archive members for raw-text keys, local paths, and common secret patterns",
+        "No unsafe fields or strings were found.",
+    )
+
+
+def _check_archive_payload_consistency(
+    archive_members: dict[str, bytes],
+) -> LiveConnectArchiveCheck:
+    try:
+        summary = _load_json_bytes(
+            archive_members["validation/live_connect_validation_summary.json"]
+        )
+        ledger = _load_json_bytes(archive_members["validation/policy_validation_ledger.json"])
+        best_policy = _load_json_bytes(archive_members["connect/autolocality/best_policy.json"])
+        connect_check = _load_json_bytes(
+            archive_members["validation/connect_check/live_connect_check.json"]
+        )
+        trace_check = _load_json_bytes(
+            archive_members["validation/trace_check/agent_trace_check.json"]
+        )
+        _check_validation_summary(summary=summary, ledger=ledger, best_policy=best_policy)
+    except (KeyError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        return _check(
+            "payload_consistency",
+            "fail",
+            str(exc),
+            "Regenerate the packet from a completed `connect-validate` output directory.",
+        )
+    failures = []
+    if connect_check.get("schema") != "locality-live-connect-check-v1":
+        failures.append("connect_check.schema")
+    if trace_check.get("schema") != "locality-agent-trace-check-v1":
+        failures.append("trace_check.schema")
+    if connect_check.get("status") == "fail":
+        failures.append("connect_check.status=fail")
+    if trace_check.get("status") == "fail":
+        failures.append("trace_check.status=fail")
+    if failures:
+        return _check(
+            "payload_consistency",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the connector and trace checks before sharing the packet.",
+        )
+    if connect_check.get("status") == "warn" or trace_check.get("status") == "warn":
+        return _check(
+            "payload_consistency",
+            "warn",
+            (
+                f"connect_check={connect_check.get('status')}, "
+                f"trace_check={trace_check.get('status')}"
+            ),
+            "Treat warning packets as smoke evidence until checks pass.",
+        )
+    return _check(
+        "payload_consistency",
+        "pass",
+        "summary, ledger, best policy, connector check, and trace check agree",
+        "Packet payloads are internally consistent.",
+    )
+
+
+def _unsafe_archive_member_findings(archive_members: dict[str, bytes]) -> list[str]:
+    findings: list[str] = []
+    for path, data in archive_members.items():
+        findings.extend(_text_data_findings(path=path, data=data))
+        if path.endswith(".json"):
+            try:
+                payload = _load_json_bytes(data)
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+                findings.append(f"{path}: {exc}")
+                continue
+            findings.extend(_raw_text_and_secret_findings(payload, path=path))
+        elif path.endswith(".jsonl"):
+            findings.extend(_jsonl_data_findings(path=path, data=data))
+    return findings
+
+
+def _text_data_findings(*, path: str, data: bytes) -> list[str]:
+    text = data.decode("utf-8", errors="replace")
+    findings = []
+    for pattern in (*SECRET_PATTERNS, *_LOCAL_PATH_PATTERNS):
+        if re.search(pattern, text):
+            findings.append(f"{path}: unsafe string")
+            break
+    return findings
+
+
+def _jsonl_data_findings(*, path: str, data: bytes) -> list[str]:
+    findings: list[str] = []
+    for line_number, line in enumerate(data.decode("utf-8-sig").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError as exc:
+            findings.append(f"{path}:{line_number}: {exc}")
+            continue
+        findings.extend(
+            _raw_text_and_secret_findings(
+                payload,
+                path=f"{path}:{line_number}",
+            )
+        )
+    return findings
+
+
+def _load_json_bytes(data: bytes) -> dict[str, Any]:
+    payload = json.loads(data.decode("utf-8-sig"))
+    if not isinstance(payload, dict):
+        raise ValueError("JSON artifact must contain an object")
+    return payload
+
+
+def _write_archive_validation_report(
+    report: LiveConnectArchiveValidationReport,
+) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(
+            live_connect_archive_validation_report_to_dict(report),
+            indent=2,
+            sort_keys=True,
+        ),
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_live_connect_archive_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
 def _text_findings(member: _ArchiveMember) -> list[str]:
     text = member.source_path.read_text(encoding="utf-8", errors="replace")
     findings = []
@@ -418,6 +879,32 @@ def _write_archive_bytes(
     archive.writestr(info, data)
 
 
+def _check(
+    name: str,
+    status: Status,
+    evidence: str,
+    remediation: str,
+) -> LiveConnectArchiveCheck:
+    return LiveConnectArchiveCheck(
+        name=name,
+        status=status,
+        evidence=evidence,
+        remediation=remediation,
+    )
+
+
+def _rollup_status(checks: tuple[LiveConnectArchiveCheck, ...]) -> Status:
+    if any(check.status == "fail" for check in checks):
+        return "fail"
+    if any(check.status == "warn" for check in checks):
+        return "warn"
+    return "pass"
+
+
+def _escape_table(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")
+
+
 def _load_json(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise ValueError(f"missing JSON artifact: {path.name}")
@@ -467,3 +954,7 @@ def _sha256_file(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
