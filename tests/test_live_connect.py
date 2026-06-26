@@ -67,6 +67,10 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.validation_handoff["prediction"]["candidate_replay_policy"] == (
         "agent-locality-lease"
     )
+    assert artifacts.validation_handoff["history_stability"]["status"] == "warming"
+    assert artifacts.validation_handoff["history_stability"][
+        "stable_enough_for_claim"
+    ] is False
     assert "agent-locality-compare" in artifacts.validation_handoff["commands"]["compare"]
     assert "policy-validation-ledger" in artifacts.validation_handoff["commands"]["ledger"]
     assert (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
@@ -104,6 +108,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert history_summary["window_count"] == 1
     assert history_summary["latest_window"]["claim_readiness"] == "validation-ready"
     assert history_summary["claim_readiness_counts"] == {"validation-ready": 1}
+    assert history_summary["readiness_stability"]["status"] == "warming"
+    assert history_summary["readiness_stability"]["stable_enough_for_claim"] is False
     assert history_summary["policy_stability"]["policy_flip_count"] == 0
 
     write_live_window_artifacts(
@@ -120,7 +126,14 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     )
     assert history_summary["window_count"] == 2
     assert history_summary["claim_readiness_counts"] == {"validation-ready": 2}
+    assert history_summary["readiness_stability"]["status"] == "stable"
+    assert history_summary["readiness_stability"]["stable_enough_for_claim"] is True
     assert history_summary["policy_stability"]["latest_policy_streak"] == 2
+    validation_handoff = json.loads(
+        (artifacts.out_dir / "validation_handoff.json").read_text(encoding="utf-8")
+    )
+    assert validation_handoff["history_stability"]["status"] == "stable"
+    assert validation_handoff["history_stability"]["stable_enough_for_claim"] is True
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")
@@ -201,6 +214,8 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["validation_readiness_status"] == "pass"
         assert status["claim_readiness"] == "validation-ready"
         assert status["validation_handoff_status"] == "ready"
+        assert status["validation_handoff_stability_status"] == "warming"
+        assert status["stable_enough_for_claim"] is False
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
         assert status["endpoints"]["history_summary"] == "/locality/history-summary"
         assert status["endpoints"]["validation_handoff"] == "/locality/validation-handoff"

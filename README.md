@@ -584,7 +584,8 @@ runs/locality_connect_<timestamp>/autolocality/best_policy.json
 `/locality/status` include `claim_readiness`. Treat `validation-ready` as the
 point where a controlled live comparison is justified, not as proof that a
 policy should be adopted. `window_history.tsv` and
-`window_history_summary.json` keep the same readiness signal across refreshes.
+`window_history_summary.json` keep the same readiness signal across refreshes;
+`validation_handoff.json` adds a stricter stability flag before stronger claims.
 
 While it is running, inspect the live loop at:
 

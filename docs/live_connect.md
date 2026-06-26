@@ -73,7 +73,9 @@ tools do not have to infer claim strength from the recommendation status alone.
 When a window is validation-ready, they name the predicted policy, the live
 probe policy set, the comparison summary to collect, and the
 `policy-validation-ledger` command template. When the window is still thin, they
-list blockers instead of pretending a policy claim is ready.
+list blockers instead of pretending a policy claim is ready. The handoff also
+includes `history_stability`, which requires repeated validation-ready windows
+before labeling the evidence stable enough for stronger claims.
 
 `window_history.jsonl` and `window_history.tsv` record one compact row per
 analysis refresh. Use them to see whether the recommendation is stable across
@@ -84,7 +86,8 @@ crossed from smoke-only to validation-ready.
 
 `window_history_summary.json` and `window_history_summary.md` summarize that
 trail with recommendation stability, policy flip count, latest policy streak,
-claim-readiness counts, and first-to-latest latency/cache proxy trends.
+claim-readiness counts, readiness streaks, and first-to-latest latency/cache
+proxy trends.
 
 ## Runtime Inspection
 
@@ -217,13 +220,18 @@ or recorded validation evidence before making stronger claims.
 
 ## Validation Readiness
 
-The readiness block is a claim-strength gate, not a score. Required checks cover
-trace parsing, minimum request count, multi-worker context, locality signal,
-AutoLocality recommendation status, and the privacy boundary. Optional checks
-currently add aggregate metrics context when `--metrics` is configured.
+The readiness block is a per-window claim-strength gate, not a score. Required
+checks cover trace parsing, minimum request count, multi-worker context,
+locality signal, AutoLocality recommendation status, and the privacy boundary.
+Optional checks currently add aggregate metrics context when `--metrics` is
+configured.
 
 `claim_readiness` has three values:
 
 - `validation-ready`: required checks passed; run a controlled live comparison.
 - `smoke-only`: useful for connector health, but too thin for policy claims.
 - `not-ready`: parsing or AutoLocality failed; fix the reported error first.
+
+`history_stability.stable_enough_for_claim` is stricter: it requires repeated
+validation-ready windows and a stable policy streak before treating the handoff
+as evidence worth packaging into a stronger claim.

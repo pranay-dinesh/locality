@@ -46,6 +46,7 @@ _LIVE_VALIDATION_PROBE_POLICIES = (
     "session-affinity",
     "agent-locality-lease",
 )
+_VALIDATION_STABLE_WINDOW_TARGET = 2
 
 _RELEVANT_PROMETHEUS_NAME_PARTS = (
     "cache",
@@ -226,6 +227,12 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
         and validation_handoff.get("status") is not None
         else "missing"
     )
+    handoff_stability = (
+        validation_handoff.get("history_stability")
+        if isinstance(validation_handoff, dict)
+        else None
+    )
+    handoff_stability = handoff_stability if isinstance(handoff_stability, dict) else {}
     policy = recommendation.get("policy") if isinstance(recommendation, dict) else None
     return {
         "schema": LIVE_CONNECTOR_STATUS_SCHEMA,
@@ -240,6 +247,14 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
         "validation_readiness_status": readiness.get("required_status", "missing"),
         "claim_readiness": readiness.get("claim_readiness", "missing"),
         "validation_handoff_status": handoff_status,
+        "validation_handoff_stability_status": handoff_stability.get(
+            "status",
+            "missing",
+        ),
+        "stable_enough_for_claim": handoff_stability.get(
+            "stable_enough_for_claim",
+            False,
+        ),
         "policy": policy,
         "endpoints": {
             "health": "/health",
@@ -392,31 +407,32 @@ def write_live_window_artifacts(
     recommendation_json = out_dir / "current_recommendation.json"
     validation_handoff_json = out_dir / "validation_handoff.json"
     validation_handoff_markdown = out_dir / "validation_handoff.md"
-    validation_handoff = _build_live_validation_handoff(
-        generated_at=generated_at,
-        report=report,
-        recommendation=recommendation,
-    )
     _write_json_atomic(report_json, report)
     _write_text_atomic(report_markdown, render_live_window_markdown(report))
     _write_json_atomic(recommendation_json, recommendation)
-    _write_json_atomic(validation_handoff_json, validation_handoff)
-    _write_text_atomic(
-        validation_handoff_markdown,
-        render_live_validation_handoff_markdown(validation_handoff),
-    )
 
     snapshot_dir = _unique_snapshot_dir(out_dir / "windows", generated_at)
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     _write_json_atomic(snapshot_dir / "live_window_report.json", report)
     _write_json_atomic(snapshot_dir / "current_recommendation.json", recommendation)
-    _write_json_atomic(snapshot_dir / "validation_handoff.json", validation_handoff)
-    _record_window_history(
+    history_summary = _record_window_history(
         out_dir=out_dir,
         report=report,
         recommendation=recommendation,
         snapshot_dir=snapshot_dir,
     )
+    validation_handoff = _build_live_validation_handoff(
+        generated_at=generated_at,
+        report=report,
+        recommendation=recommendation,
+        history_summary=history_summary,
+    )
+    _write_json_atomic(validation_handoff_json, validation_handoff)
+    _write_text_atomic(
+        validation_handoff_markdown,
+        render_live_validation_handoff_markdown(validation_handoff),
+    )
+    _write_json_atomic(snapshot_dir / "validation_handoff.json", validation_handoff)
     return LiveWindowArtifacts(
         out_dir=out_dir,
         report_json=report_json,
@@ -592,6 +608,7 @@ def _build_live_validation_handoff(
     generated_at: datetime,
     report: dict[str, Any],
     recommendation: dict[str, Any],
+    history_summary: dict[str, Any],
 ) -> dict[str, Any]:
     readiness = _dict_value(report.get("validation_readiness"))
     policy = _dict_value(recommendation.get("policy"))
@@ -638,6 +655,7 @@ def _build_live_validation_handoff(
                 "agent_locality_lease_comparison_summary.json"
             ),
         },
+        "history_stability": _validation_handoff_history_stability(history_summary),
         "commands": _validation_handoff_commands(candidate_supported),
         "blockers": blockers,
         "required_artifacts": {
@@ -672,6 +690,7 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
     prediction = _dict_value(handoff.get("prediction"))
     policy = _dict_value(prediction.get("policy"))
     best_baseline = _dict_value(prediction.get("best_baseline"))
+    history_stability = _dict_value(handoff.get("history_stability"))
     commands = _dict_value(handoff.get("commands"))
     blockers = [
         blocker
@@ -686,6 +705,8 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
         f"Candidate policy: `{_format_optional_text(policy.get('label'))}`",
         f"Candidate replay policy: `{_format_optional_text(prediction.get('candidate_replay_policy'))}`",
         f"Offline best baseline: `{_format_optional_text(best_baseline.get('label'))}`",
+        f"History stability: `{_format_optional_text(history_stability.get('status'))}`",
+        f"Stable enough for claims: `{_format_optional_text(history_stability.get('stable_enough_for_claim'))}`",
         "",
         "## Evidence To Collect",
         "",
@@ -734,6 +755,46 @@ def _validation_handoff_probe_inputs() -> list[dict[str, str]]:
         }
         for policy in _LIVE_VALIDATION_PROBE_POLICIES
     ]
+
+
+def _validation_handoff_history_stability(
+    history_summary: dict[str, Any],
+) -> dict[str, Any]:
+    policy_stability = _dict_value(history_summary.get("policy_stability"))
+    readiness_stability = _dict_value(history_summary.get("readiness_stability"))
+    return {
+        "window_count": history_summary.get("window_count", 0),
+        "policy_stability_status": policy_stability.get("status"),
+        "latest_policy_streak": policy_stability.get("latest_policy_streak"),
+        "readiness_stability_status": readiness_stability.get("status"),
+        "latest_claim_readiness_streak": readiness_stability.get(
+            "latest_claim_readiness_streak"
+        ),
+        "required_window_streak": readiness_stability.get(
+            "required_window_streak",
+            _VALIDATION_STABLE_WINDOW_TARGET,
+        ),
+        "stable_enough_for_claim": readiness_stability.get(
+            "stable_enough_for_claim",
+            False,
+        ),
+        "status": _validation_handoff_history_stability_status(
+            policy_stability=policy_stability,
+            readiness_stability=readiness_stability,
+        ),
+    }
+
+
+def _validation_handoff_history_stability_status(
+    *,
+    policy_stability: dict[str, Any],
+    readiness_stability: dict[str, Any],
+) -> str:
+    if readiness_stability.get("stable_enough_for_claim") is not True:
+        return str(readiness_stability.get("status", "collecting"))
+    if policy_stability.get("status") in {"stable", "collecting"}:
+        return "stable"
+    return "watch"
 
 
 def _validation_handoff_commands(candidate_supported: bool) -> dict[str, str]:
@@ -998,7 +1059,7 @@ def _record_window_history(
     report: dict[str, Any],
     recommendation: dict[str, Any],
     snapshot_dir: Path,
-) -> None:
+) -> dict[str, Any]:
     history_jsonl = out_dir / "window_history.jsonl"
     rows = _read_jsonl(history_jsonl)
     rows.append(
@@ -1019,11 +1080,13 @@ def _record_window_history(
         out_dir / "window_history_summary.md",
         render_window_history_summary_markdown(history_summary),
     )
+    return history_summary
 
 
 def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
     latest = _dict_value(summary.get("latest_window"))
     stability = _dict_value(summary.get("policy_stability"))
+    readiness_stability = _dict_value(summary.get("readiness_stability"))
     latency = _dict_value(summary.get("latency_p95_trend"))
     repeated_prefix = _dict_value(summary.get("repeated_prefix_trend"))
     cold_prefix = _dict_value(summary.get("cold_prefix_proxy_trend"))
@@ -1053,6 +1116,8 @@ def render_window_history_summary_markdown(summary: dict[str, Any]) -> str:
         f"| Stability status | {_format_optional_text(stability.get('status'))} |",
         f"| Policy flips | {_format_optional_text(stability.get('policy_flip_count'))} |",
         f"| Latest policy streak | {_format_optional_text(stability.get('latest_policy_streak'))} |",
+        f"| Latest readiness streak | {_format_optional_text(readiness_stability.get('latest_claim_readiness_streak'))} |",
+        f"| Stable enough for claims | {_format_optional_text(readiness_stability.get('stable_enough_for_claim'))} |",
         f"| Distinct policies | {_format_optional_text(stability.get('distinct_policy_count'))} |",
         "",
         "## Trends",
@@ -1075,11 +1140,18 @@ def _summarize_window_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]
     latest = rows[-1] if rows else {}
     policy_labels = [_string_value(row.get("policy_label")) for row in rows]
     known_policy_labels = [label for label in policy_labels if label is not None]
+    claim_readiness_values = [
+        _string_value(row.get("claim_readiness")) for row in rows
+    ]
+    known_claim_readiness_values = [
+        value for value in claim_readiness_values if value is not None
+    ]
     recommendation_status_counts = _count_strings(
         _string_value(row.get("recommendation_status")) for row in rows
     )
     policy_flip_count = _policy_flip_count(known_policy_labels)
     latest_policy_streak = _latest_value_streak(known_policy_labels)
+    latest_claim_readiness_streak = _latest_value_streak(known_claim_readiness_values)
     summary = {
         "schema": LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
         "generated_at_utc": datetime.now(tz=UTC).isoformat(),
@@ -1119,6 +1191,21 @@ def _summarize_window_history_rows(rows: list[dict[str, Any]]) -> dict[str, Any]
             "distinct_policy_labels": sorted(set(known_policy_labels)),
             "policy_flip_count": policy_flip_count,
             "latest_policy_streak": latest_policy_streak,
+        },
+        "readiness_stability": {
+            "status": _readiness_stability_status(
+                latest_claim_readiness=_string_value(latest.get("claim_readiness")),
+                latest_claim_readiness_streak=latest_claim_readiness_streak,
+            ),
+            "required_window_streak": _VALIDATION_STABLE_WINDOW_TARGET,
+            "latest_claim_readiness_streak": latest_claim_readiness_streak,
+            "validation_ready_window_count": sum(
+                1 for value in known_claim_readiness_values if value == "validation-ready"
+            ),
+            "stable_enough_for_claim": (
+                _string_value(latest.get("claim_readiness")) == "validation-ready"
+                and latest_claim_readiness_streak >= _VALIDATION_STABLE_WINDOW_TARGET
+            ),
         },
         "recommendation_status_counts": recommendation_status_counts,
         "claim_readiness_counts": _count_strings(
@@ -1311,6 +1398,20 @@ def _policy_stability_status(
     if policy_flip_count >= max(2, len(known_policy_labels) // 2):
         return "flapping"
     return "changed"
+
+
+def _readiness_stability_status(
+    *,
+    latest_claim_readiness: str | None,
+    latest_claim_readiness_streak: int,
+) -> str:
+    if latest_claim_readiness is None:
+        return "collecting"
+    if latest_claim_readiness != "validation-ready":
+        return latest_claim_readiness
+    if latest_claim_readiness_streak >= _VALIDATION_STABLE_WINDOW_TARGET:
+        return "stable"
+    return "warming"
 
 
 def _count_strings(values: Iterable[str | None]) -> dict[str, int]:
