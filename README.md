@@ -601,6 +601,9 @@ summary back to the live prediction:
 .venv\Scripts\locality.exe connect-validate --run runs\locality_connect_<timestamp> --validation reports\agent_locality_compare\agent_locality_lease_comparison_summary.json --out reports\locality_live_validation_ledger
 ```
 
+That output includes `connect_check/`, `policy_validation_ledger.json/.md`, and
+`live_connect_validation_summary.json/.md`.
+
 While it is running, inspect the live loop at:
 
 ```text

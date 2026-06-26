@@ -197,6 +197,22 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     )
     assert live_ledger["prediction"]["label"] == "agent-locality-lease@250ms"
     assert live_ledger["verdict"] == "confirmed"
+    live_summary = json.loads(
+        (
+            tmp_path / "connect-ledger" / "live_connect_validation_summary.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert live_summary["schema"] == "locality-live-connect-validation-summary-v1"
+    assert live_summary["status"] == "confirmed"
+    assert live_summary["connect_check"]["status"] == "pass"
+    assert live_summary["connect_run"] == "<redacted-live-connect-run>"
+    assert live_summary["validation_evidence"] == "<redacted-validation-evidence>"
+    assert (
+        tmp_path / "connect-ledger" / "connect_check" / "live_connect_check.json"
+    ).exists()
+    assert (
+        tmp_path / "connect-ledger" / "live_connect_validation_summary.md"
+    ).exists()
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")

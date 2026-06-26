@@ -113,7 +113,9 @@ it back to the live connector prediction:
 
 `connect-validate` runs the connector check first, then feeds
 `autolocality/best_policy.json` into `policy-validation-ledger`. By default it
-requires the history-stability gate to pass.
+requires the history-stability gate to pass. Its output directory contains a
+self-contained `connect_check/`, `policy_validation_ledger.json/.md`, and
+`live_connect_validation_summary.json/.md`.
 
 ## Runtime Inspection
 

@@ -121,7 +121,7 @@ from locality.policy_replay import (
     run_policy_replay_lab,
     run_policy_sweep,
 )
-from locality.policy_validation import run_policy_validation_ledger
+from locality.policy_validation import PolicyValidationLedger, run_policy_validation_ledger
 from locality.telemetry.base import TelemetryProvider
 from locality.telemetry.providers import ProviderSelectionError, select_provider
 from locality.telemetry.storage import connect, create_run, finalize_run, initialize_schema
@@ -178,6 +178,7 @@ DEMO_PROOF_EVIDENCE_RESOURCE = (
 )
 DEFAULT_DEMO_OUT = Path(".locality") / "demo"
 PACKAGE_NAME = "locality"
+LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
 
 def _module_available(name: str) -> bool:
@@ -1815,8 +1816,12 @@ def connect_validate_cmd(
 ) -> None:
     """Join a Locality Connect prediction to live validation evidence."""
 
+    output_dir = out or run / "policy_validation_ledger"
     try:
-        connect_validation = validate_live_connect_run(run_dir=run)
+        connect_validation = validate_live_connect_run(
+            run_dir=run,
+            out_dir=output_dir / "connect_check",
+        )
     except Exception as exc:
         console.print(f"[red]Live connect check failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
@@ -1842,16 +1847,174 @@ def connect_validate_cmd(
         ledger = run_policy_validation_ledger(
             prediction_path=prediction,
             validation_path=validation,
-            out_dir=out or run / "policy_validation_ledger",
+            out_dir=output_dir,
         )
     except Exception as exc:
         console.print(f"[red]Live connect validation failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
+    _write_connect_validation_summary(
+        run=run,
+        validation=validation,
+        connect_validation=connect_validation,
+        ledger=ledger,
+        out_dir=output_dir,
+    )
     console.print(f"Connect check: {connect_validation.status}")
     console.print(f"Verdict: {ledger.verdict}")
     console.print(ledger.reason, soft_wrap=True)
     console.print(f"Report: {ledger.out_dir}")
+
+
+def _write_connect_validation_summary(
+    *,
+    run: Path,
+    validation: Path,
+    connect_validation: LiveConnectValidationReport,
+    ledger: PolicyValidationLedger,
+    out_dir: Path,
+) -> None:
+    payload = _connect_validation_summary_to_dict(
+        run=run,
+        validation=validation,
+        connect_validation=connect_validation,
+        ledger=ledger,
+    )
+    (out_dir / "live_connect_validation_summary.json").write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (out_dir / "live_connect_validation_summary.md").write_text(
+        _render_connect_validation_summary(payload),
+        encoding="utf-8",
+    )
+
+
+def _connect_validation_summary_to_dict(
+    *,
+    run: Path,
+    validation: Path,
+    connect_validation: LiveConnectValidationReport,
+    ledger: PolicyValidationLedger,
+) -> dict[str, Any]:
+    observed = ledger.observed_winner
+    return {
+        "schema": LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA,
+        "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
+        "status": ledger.verdict,
+        "mode": "live-connect-validation-summary",
+        "connect_run": _shareable_path_label(
+            run,
+            placeholder="<redacted-live-connect-run>",
+        ),
+        "validation_evidence": _shareable_path_label(
+            validation,
+            placeholder="<redacted-validation-evidence>",
+        ),
+        "connect_check": {
+            "status": connect_validation.status,
+            "claim_stability_status": _validation_check_status(
+                connect_validation,
+                "claim_stability",
+            ),
+            "raw_text_scan_status": _validation_check_status(
+                connect_validation,
+                "raw_text_and_secret_absent",
+            ),
+        },
+        "prediction": {
+            "policy": ledger.predicted_policy,
+            "lease_ms": ledger.predicted_lease_ms,
+            "label": _validation_policy_label(
+                ledger.predicted_policy,
+                ledger.predicted_lease_ms,
+            ),
+        },
+        "observed_winner": (
+            {
+                "policy": observed.policy,
+                "lease_ms": observed.lease_ms,
+                "label": _validation_policy_label(observed.policy, observed.lease_ms),
+                "locality_hit_ratio": observed.locality_hit_ratio,
+                "warm_ttft_p50_ms": observed.warm_ttft_p50_ms,
+                "worker_distribution_imbalance": observed.worker_distribution_imbalance,
+            }
+            if observed is not None
+            else None
+        ),
+        "verdict": ledger.verdict,
+        "reason": ledger.reason,
+        "artifacts": {
+            "connect_check_json": "connect_check/live_connect_check.json",
+            "connect_check_markdown": "connect_check/live_connect_check.md",
+            "policy_validation_ledger_json": "policy_validation_ledger.json",
+            "policy_validation_ledger_markdown": "policy_validation_ledger.md",
+            "summary_json": "live_connect_validation_summary.json",
+            "summary_markdown": "live_connect_validation_summary.md",
+        },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": (
+                "connector check status, policy labels, aggregate validation metrics, "
+                "and redacted artifact labels only"
+            ),
+        },
+    }
+
+
+def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
+    prediction = cast(dict[str, Any], payload["prediction"])
+    observed = payload.get("observed_winner")
+    observed_label = (
+        cast(dict[str, Any], observed).get("label")
+        if isinstance(observed, dict)
+        else "none"
+    )
+    artifacts = cast(dict[str, str], payload["artifacts"])
+    lines = [
+        "# Locality Live Connect Validation Summary",
+        "",
+        f"Status: `{payload['status']}`",
+        f"Connect check: `{cast(dict[str, Any], payload['connect_check'])['status']}`",
+        f"Predicted winner: `{prediction['label']}`",
+        f"Observed winner: `{observed_label}`",
+        "",
+        str(payload["reason"]),
+        "",
+        "## Artifacts",
+        "",
+    ]
+    for label, path in artifacts.items():
+        lines.append(f"- `{label}`: `{path}`")
+    lines.extend(
+        [
+            "",
+            "## Privacy",
+            "",
+            "This summary stores policy labels, aggregate validation metrics, "
+            "and redacted artifact labels only.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _validation_check_status(
+    validation: LiveConnectValidationReport,
+    name: str,
+) -> str:
+    for check in validation.checks:
+        if check.name == name:
+            return check.status
+    return "missing"
+
+
+def _validation_policy_label(policy: str, lease_ms: int | None) -> str:
+    if policy == "agent-locality-lease" and lease_ms is not None:
+        return f"{policy}@{lease_ms}ms"
+    return policy
 
 
 @app.command("collect", hidden=True)
