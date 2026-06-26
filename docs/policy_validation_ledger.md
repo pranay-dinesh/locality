@@ -39,6 +39,11 @@ The bundled recorded fixture keeps only aggregate routing and latency counters:
 | `round-robin` | 12 | 0 | 0.500 | 44.800 |
 | `session-affinity` | 0 | 8 | 0.750 | 38.700 |
 
+The ledger also writes prediction-minus-baseline deltas for prefix-hit ratio,
+warm TTFT, p95 TTFT, token rate, switches, and worker imbalance. Positive is
+better for prefix hit and token rate; negative is better for latency, switches,
+and imbalance.
+
 ## Input
 
 Prediction input can be:

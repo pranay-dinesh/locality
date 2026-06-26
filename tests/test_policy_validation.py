@@ -52,6 +52,16 @@ def test_policy_validation_ledger_confirms_replay_prediction(tmp_path: Path) -> 
     assert summary["validation_path"] == "<redacted-validation-evidence>"
     assert summary["prediction"]["label"] == "agent-locality-lease@250ms"
     assert summary["observed_winner"]["label"] == "agent-locality-lease@250ms"
+    assert summary["validation_metrics"]["predicted_observation"]["label"] == (
+        "agent-locality-lease@250ms"
+    )
+    deltas = {
+        item["baseline_label"]: item
+        for item in summary["validation_metrics"]["baseline_deltas"]
+    }
+    assert deltas["round-robin"]["locality_hit_ratio_delta"] == 0.25
+    assert deltas["round-robin"]["warm_ttft_p50_ms_delta"] == -9.7
+    assert deltas["session-affinity"]["worker_distribution_imbalance_delta"] == -8
     assert summary["privacy"]["stored_prompt_text"] is False
 
     markdown = (tmp_path / "ledger" / "policy_validation_ledger.md").read_text(
@@ -61,6 +71,7 @@ def test_policy_validation_ledger_confirms_replay_prediction(tmp_path: Path) -> 
     assert "<redacted-prediction-path>" in markdown
     assert "<redacted-validation-evidence>" in markdown
     assert "| agent-locality-lease@250ms | 1 | 0 | 0.750 |" in markdown
+    assert "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | -11 | 0 |" in markdown
 
 
 def test_policy_validation_ledger_cli_writes_report(tmp_path: Path) -> None:

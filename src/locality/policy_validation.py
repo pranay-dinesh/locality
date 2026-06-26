@@ -118,6 +118,7 @@ def policy_validation_ledger_to_dict(ledger: PolicyValidationLedger) -> dict[str
         "verdict": ledger.verdict,
         "reason": ledger.reason,
         "observations": [_observation_to_dict(item) for item in ledger.observations],
+        "validation_metrics": _validation_metric_summary(ledger),
         "privacy": {
             "stored_prompt_text": False,
             "stored_completion_text": False,
@@ -182,6 +183,39 @@ def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> 
             f"{_format_optional_float(observation.ttft_p95_ms)} | "
             f"{_format_optional_float(observation.warm_ttft_p50_ms)} | "
             f"{_format_optional_float(observation.useful_tokens_per_sec)} |"
+        )
+
+    metric_summary = _validation_metric_summary(ledger)
+    metric_deltas = [
+        item
+        for item in _list_value(metric_summary.get("baseline_deltas"))
+        if isinstance(item, dict)
+    ]
+    lines.extend(
+        [
+            "",
+            "## Validation Deltas",
+            "",
+            "Direction: `prediction_minus_baseline`.",
+            "",
+            (
+                "| Baseline | Prefix hit | Warm TTFT | p95 TTFT | Tokens/sec | "
+                "Switches | Imbalance |"
+            ),
+            "|---|---:|---:|---:|---:|---:|---:|",
+        ]
+    )
+    for item in metric_deltas:
+        lines.append(
+            "| {baseline} | {prefix} | {warm} | {ttft} | {tps} | {switches} | {imbalance} |".format(
+                baseline=item.get("baseline_label"),
+                prefix=_format_delta(item.get("locality_hit_ratio_delta")),
+                warm=_format_delta(item.get("warm_ttft_p50_ms_delta")),
+                ttft=_format_delta(item.get("ttft_p95_ms_delta")),
+                tps=_format_delta(item.get("useful_tokens_per_sec_delta")),
+                switches=_format_delta(item.get("session_worker_switch_count_delta")),
+                imbalance=_format_delta(item.get("worker_distribution_imbalance_delta")),
+            )
         )
 
     lines.extend(
@@ -438,6 +472,73 @@ def _matching_observation(
     return policy_only_match
 
 
+def _validation_metric_summary(ledger: PolicyValidationLedger) -> dict[str, Any]:
+    predicted = _matching_observation(
+        ledger.observations,
+        policy=ledger.predicted_policy,
+        lease_ms=ledger.predicted_lease_ms,
+    )
+    return {
+        "delta_direction": "prediction_minus_baseline",
+        "predicted_observation": (
+            _observation_to_dict(predicted) if predicted is not None else None
+        ),
+        "baseline_deltas": (
+            [
+                _observation_delta(predicted=predicted, baseline=baseline)
+                for baseline in ledger.observations
+                if baseline is not predicted
+            ]
+            if predicted is not None
+            else []
+        ),
+    }
+
+
+def _observation_delta(
+    *,
+    predicted: PolicyValidationObservation,
+    baseline: PolicyValidationObservation,
+) -> dict[str, Any]:
+    return {
+        "baseline_label": _observation_label(baseline),
+        "locality_hit_ratio_delta": _optional_number_delta(
+            predicted.locality_hit_ratio,
+            baseline.locality_hit_ratio,
+        ),
+        "warm_ttft_p50_ms_delta": _optional_number_delta(
+            predicted.warm_ttft_p50_ms,
+            baseline.warm_ttft_p50_ms,
+        ),
+        "ttft_p95_ms_delta": _optional_number_delta(
+            predicted.ttft_p95_ms,
+            baseline.ttft_p95_ms,
+        ),
+        "useful_tokens_per_sec_delta": _optional_number_delta(
+            predicted.useful_tokens_per_sec,
+            baseline.useful_tokens_per_sec,
+        ),
+        "session_worker_switch_count_delta": _optional_number_delta(
+            predicted.session_worker_switch_count,
+            baseline.session_worker_switch_count,
+        ),
+        "worker_distribution_imbalance_delta": _optional_number_delta(
+            predicted.worker_distribution_imbalance,
+            baseline.worker_distribution_imbalance,
+        ),
+    }
+
+
+def _optional_number_delta(
+    predicted: float | int | None,
+    baseline: float | int | None,
+) -> float | int | None:
+    if predicted is None or baseline is None:
+        return None
+    delta = predicted - baseline
+    return round(delta, 6) if isinstance(delta, float) else delta
+
+
 def _policy_matches_observation(
     observation: PolicyValidationObservation,
     *,
@@ -604,3 +705,11 @@ def _format_optional_float(value: float | None) -> str:
     if value is None:
         return "n/a"
     return f"{value:.3f}"
+
+
+def _format_delta(value: Any) -> str:
+    if value is None:
+        return "n/a"
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value)
