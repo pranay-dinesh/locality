@@ -148,6 +148,10 @@ prediction-minus-baseline deltas for prefix-hit ratio, warm TTFT, p95 TTFT,
 token rate, switches, and worker imbalance. When the prediction artifact
 carries AutoLocality `context_phase_signals`, the validation summary keeps
 those sanitized phase counters alongside the predicted winner.
+The summary also writes `plan_evaluation`, which checks each primary planned
+metric against every baseline in the planned direction. Ties and missing metrics
+are not counted as wins, so a ledger can be `confirmed` while the plan
+evaluation is still `mixed`.
 
 Create a single review packet after the validation ledger is written:
 
@@ -181,6 +185,8 @@ artifact. It also checks that the archive manifest and validation handoff keep
 the same `provider_context` as the live-window report, and that
 `connect/experiment_plan.json` still matches the copies embedded in the
 recommendation, validation handoff, validation summary, and archive manifest.
+The packet check recomputes `plan_evaluation` from the archived validation
+deltas, so edited summaries cannot overstate a mixed result as a pass.
 
 ## Runtime Inspection
 

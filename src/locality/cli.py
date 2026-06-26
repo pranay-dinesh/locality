@@ -2083,6 +2083,10 @@ def _connect_validation_summary_to_dict(
     observed = ledger.observed_winner
     live_report = _optional_json_object(run / "live_window_report.json")
     experiment_plan = _optional_json_object(run / "experiment_plan.json")
+    validation_metrics = _connect_validation_metric_summary(ledger)
+    experiment_plan_summary = _connect_validation_experiment_plan_summary(
+        experiment_plan
+    )
     return {
         "schema": LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA,
         "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -2097,8 +2101,11 @@ def _connect_validation_summary_to_dict(
             placeholder="<redacted-validation-evidence>",
         ),
         "provider_context": _json_dict_value(live_report.get("provider_context")),
-        "experiment_plan": _connect_validation_experiment_plan_summary(
-            experiment_plan
+        "experiment_plan": experiment_plan_summary,
+        "plan_evaluation": _connect_validation_plan_evaluation(
+            experiment_plan=experiment_plan_summary,
+            validation_metrics=validation_metrics,
+            ledger_verdict=ledger.verdict,
         ),
         "connect_check": {
             "status": connect_validation.status,
@@ -2132,7 +2139,7 @@ def _connect_validation_summary_to_dict(
             if observed is not None
             else None
         ),
-        "validation_metrics": _connect_validation_metric_summary(ledger),
+        "validation_metrics": validation_metrics,
         "verdict": ledger.verdict,
         "reason": ledger.reason,
         "artifacts": {
@@ -2230,6 +2237,134 @@ def _connect_validation_experiment_plan_summary(
     }
 
 
+def _connect_validation_plan_evaluation(
+    *,
+    experiment_plan: dict[str, Any],
+    validation_metrics: dict[str, Any],
+    ledger_verdict: str,
+) -> dict[str, Any]:
+    metric_results = [
+        _plan_metric_result(
+            metric=metric,
+            baseline_deltas=[
+                item
+                for item in _json_list_value(validation_metrics.get("baseline_deltas"))
+                if isinstance(item, dict)
+            ],
+        )
+        for metric in _json_list_value(experiment_plan.get("primary_success_metrics"))
+        if isinstance(metric, dict)
+    ]
+    comparison_statuses = [
+        baseline["status"]
+        for metric in metric_results
+        for baseline in _json_list_value(metric.get("baseline_results"))
+        if isinstance(baseline, dict)
+    ]
+    pass_count = comparison_statuses.count("pass")
+    tie_count = comparison_statuses.count("tie")
+    fail_count = comparison_statuses.count("fail")
+    unknown_count = comparison_statuses.count("unknown")
+    return {
+        "status": _plan_evaluation_status(
+            pass_count=pass_count,
+            tie_count=tie_count,
+            fail_count=fail_count,
+            unknown_count=unknown_count,
+            comparison_count=len(comparison_statuses),
+        ),
+        "ledger_verdict": ledger_verdict,
+        "delta_direction": validation_metrics.get("delta_direction"),
+        "primary_metric_count": len(metric_results),
+        "comparison_count": len(comparison_statuses),
+        "passed_comparison_count": pass_count,
+        "tied_comparison_count": tie_count,
+        "failed_comparison_count": fail_count,
+        "unknown_comparison_count": unknown_count,
+        "metric_results": metric_results,
+        "evidence_boundary": (
+            "Plan evaluation checks primary planned metrics against each validation "
+            "baseline using prediction-minus-baseline deltas. Ties and missing "
+            "metrics are not treated as wins."
+        ),
+    }
+
+
+def _plan_metric_result(
+    *,
+    metric: dict[str, Any],
+    baseline_deltas: list[dict[str, Any]],
+) -> dict[str, Any]:
+    name = str(metric.get("name") or "")
+    direction = str(metric.get("direction") or "")
+    baseline_results = [
+        {
+            "baseline_label": item.get("baseline_label"),
+            "delta": item.get(name),
+            "status": _plan_metric_delta_status(
+                delta=item.get(name),
+                direction=direction,
+            ),
+        }
+        for item in baseline_deltas
+    ]
+    statuses = [
+        str(item["status"]) for item in baseline_results if item.get("status") is not None
+    ]
+    return {
+        "name": name,
+        "direction": direction,
+        "status": _plan_metric_status(statuses),
+        "baseline_results": baseline_results,
+    }
+
+
+def _plan_metric_delta_status(*, delta: Any, direction: str) -> str:
+    number = _summary_number_value(delta)
+    if number is None or direction not in {"increase", "decrease"}:
+        return "unknown"
+    if number == 0:
+        return "tie"
+    if direction == "increase":
+        return "pass" if number > 0 else "fail"
+    return "pass" if number < 0 else "fail"
+
+
+def _plan_metric_status(statuses: list[str]) -> str:
+    if not statuses or all(status == "unknown" for status in statuses):
+        return "unknown"
+    if all(status == "pass" for status in statuses):
+        return "pass"
+    if any(status == "fail" for status in statuses):
+        return "fail" if not any(status == "pass" for status in statuses) else "mixed"
+    return "mixed"
+
+
+def _plan_evaluation_status(
+    *,
+    pass_count: int,
+    tie_count: int,
+    fail_count: int,
+    unknown_count: int,
+    comparison_count: int,
+) -> str:
+    if comparison_count == 0 or unknown_count == comparison_count:
+        return "unknown"
+    if fail_count > 0:
+        return "fail" if pass_count == 0 and tie_count == 0 else "mixed"
+    if tie_count > 0 or unknown_count > 0:
+        return "mixed"
+    return "pass"
+
+
+def _summary_number_value(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
+    return None
+
+
 def _summary_optional_text(value: Any) -> str:
     if value is None:
         return "n/a"
@@ -2240,6 +2375,7 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
     prediction = cast(dict[str, Any], payload["prediction"])
     provider_context = _json_dict_value(payload.get("provider_context"))
     experiment_plan = _json_dict_value(payload.get("experiment_plan"))
+    plan_evaluation = _json_dict_value(payload.get("plan_evaluation"))
     plan_candidate = _json_dict_value(experiment_plan.get("candidate"))
     observed = payload.get("observed_winner")
     observed_label = (
@@ -2287,6 +2423,7 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         f"Deployment: `{_summary_optional_text(provider_context.get('deployment_label'))}`",
         f"Experiment plan: `{_summary_optional_text(experiment_plan.get('plan_id'))}`",
         f"Plan status: `{_summary_optional_text(experiment_plan.get('status'))}`",
+        f"Plan evaluation: `{_summary_optional_text(plan_evaluation.get('status'))}`",
         "",
         str(payload["reason"]),
         "",
@@ -2319,6 +2456,33 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
                 experiment_plan.get("primary_success_metrics")
             )
             if isinstance(item, dict)
+        ],
+        "",
+        "## Plan Evaluation",
+        "",
+        (
+            "Primary metric comparisons: "
+            f"`{_summary_optional_text(plan_evaluation.get('passed_comparison_count'))}` pass, "
+            f"`{_summary_optional_text(plan_evaluation.get('tied_comparison_count'))}` tie, "
+            f"`{_summary_optional_text(plan_evaluation.get('failed_comparison_count'))}` fail, "
+            f"`{_summary_optional_text(plan_evaluation.get('unknown_comparison_count'))}` unknown."
+        ),
+        "",
+        "| Metric | Direction | Status | Baseline | Delta | Result |",
+        "|---|---|---|---|---:|---|",
+        *[
+            "| {metric} | {direction} | {metric_status} | {baseline} | {delta} | {status} |".format(
+                metric=_summary_optional_text(metric.get("name")),
+                direction=_summary_optional_text(metric.get("direction")),
+                metric_status=_summary_optional_text(metric.get("status")),
+                baseline=_summary_optional_text(baseline.get("baseline_label")),
+                delta=_format_summary_metric(baseline.get("delta")),
+                status=_summary_optional_text(baseline.get("status")),
+            )
+            for metric in _json_list_value(plan_evaluation.get("metric_results"))
+            if isinstance(metric, dict)
+            for baseline in _json_list_value(metric.get("baseline_results"))
+            if isinstance(baseline, dict)
         ],
         "",
         *phase_lines,

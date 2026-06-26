@@ -326,6 +326,11 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert {
         item["name"] for item in live_summary["experiment_plan"]["primary_success_metrics"]
     } == {"locality_hit_ratio_delta", "warm_ttft_p50_ms_delta"}
+    assert live_summary["plan_evaluation"]["status"] == "mixed"
+    assert live_summary["plan_evaluation"]["ledger_verdict"] == "confirmed"
+    assert live_summary["plan_evaluation"]["passed_comparison_count"] == 3
+    assert live_summary["plan_evaluation"]["tied_comparison_count"] == 1
+    assert live_summary["plan_evaluation"]["failed_comparison_count"] == 0
     assert live_summary["connect_run"] == "<redacted-live-connect-run>"
     assert live_summary["validation_evidence"] == "<redacted-validation-evidence>"
     assert live_summary["validation_metrics"]["predicted_observation"]["label"] == (
@@ -356,6 +361,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     ).read_text(encoding="utf-8")
     assert "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | -11 | 0 |" in summary_md
     assert "## Experiment Plan" in summary_md
+    assert "## Plan Evaluation" in summary_md
     assert "Prediction Context Phase Signals" in summary_md
     assert "Provider: `modal`" in summary_md
     assert "Locality Live Window History" in (
@@ -408,6 +414,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert manifest["experiment_plan"]["candidate"]["replay_policy"] == (
         "agent-locality-lease"
     )
+    assert manifest["plan_evaluation"]["status"] == "mixed"
     assert manifest["privacy"]["stored_prompt_text"] is False
     assert manifest["artifact_count"] == len(manifest["artifacts"])
     assert all("C:\\Users\\" not in artifact["path"] for artifact in manifest["artifacts"])
@@ -516,6 +523,44 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         if check["status"] == "fail"
     }
     assert "payload_consistency" in failed_control_archive_checks
+
+    tampered_evaluation_archive = tmp_path / "tampered-evaluation-packet.zip"
+    with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
+        tampered_evaluation_archive,
+        "w",
+    ) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "validation/live_connect_validation_summary.json":
+                summary_payload = json.loads(payload.decode("utf-8"))
+                summary_payload["plan_evaluation"]["status"] = "pass"
+                payload = json.dumps(summary_payload, indent=2).encode("utf-8")
+            target.writestr(info, payload)
+    tampered_evaluation_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(tampered_evaluation_archive),
+            "--out",
+            str(tmp_path / "tampered-evaluation-archive-check"),
+            "--strict",
+        ],
+    )
+    assert tampered_evaluation_checked.exit_code == 2, tampered_evaluation_checked.output
+    tampered_evaluation_check = json.loads(
+        (
+            tmp_path
+            / "tampered-evaluation-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    failed_evaluation_archive_checks = {
+        check["name"]
+        for check in tampered_evaluation_check["checks"]
+        if check["status"] == "fail"
+    }
+    assert "payload_consistency" in failed_evaluation_archive_checks
 
     tampered_plan_archive = tmp_path / "tampered-plan-packet.zip"
     with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(

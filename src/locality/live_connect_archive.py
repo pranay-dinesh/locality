@@ -395,6 +395,13 @@ def _check_validation_summary(
         raise ValueError("live validation summary experiment plan is not ready")
     if not _dict_value(summary_plan.get("candidate")):
         raise ValueError("live validation summary experiment plan has no candidate")
+    expected_evaluation = _summary_plan_evaluation(
+        experiment_plan=summary_plan,
+        validation_metrics=_dict_value(summary.get("validation_metrics")),
+        ledger_verdict=str(summary.get("verdict") or summary.get("status") or ""),
+    )
+    if _dict_value(summary.get("plan_evaluation")) != expected_evaluation:
+        raise ValueError("live validation summary plan evaluation is inconsistent")
 
 
 def _best_policy_prediction(best_policy: dict[str, Any]) -> tuple[str, int | None]:
@@ -806,6 +813,10 @@ def _recommendation_payload_failures(
         experiment_plan
     ):
         failures.append("manifest.experiment_plan_mismatch")
+    if _dict_value(manifest.get("plan_evaluation")) != _dict_value(
+        summary.get("plan_evaluation")
+    ):
+        failures.append("manifest.plan_evaluation_mismatch")
     if experiment_plan.get("dry_run_only") is not True:
         failures.append(f"experiment_plan.dry_run_only={experiment_plan.get('dry_run_only')!r}")
     if recommendation.get("status") == "ready":
@@ -904,6 +915,126 @@ def _summary_experiment_plan(plan: dict[str, Any]) -> dict[str, Any]:
             if isinstance(item, dict)
         ],
     }
+
+
+def _summary_plan_evaluation(
+    *,
+    experiment_plan: dict[str, Any],
+    validation_metrics: dict[str, Any],
+    ledger_verdict: str,
+) -> dict[str, Any]:
+    metric_results = [
+        _summary_plan_metric_result(
+            metric=metric,
+            baseline_deltas=[
+                item
+                for item in _list_value(validation_metrics.get("baseline_deltas"))
+                if isinstance(item, dict)
+            ],
+        )
+        for metric in _list_value(experiment_plan.get("primary_success_metrics"))
+        if isinstance(metric, dict)
+    ]
+    comparison_statuses = [
+        baseline["status"]
+        for metric in metric_results
+        for baseline in _list_value(metric.get("baseline_results"))
+        if isinstance(baseline, dict)
+    ]
+    pass_count = comparison_statuses.count("pass")
+    tie_count = comparison_statuses.count("tie")
+    fail_count = comparison_statuses.count("fail")
+    unknown_count = comparison_statuses.count("unknown")
+    return {
+        "status": _summary_plan_evaluation_status(
+            pass_count=pass_count,
+            tie_count=tie_count,
+            fail_count=fail_count,
+            unknown_count=unknown_count,
+            comparison_count=len(comparison_statuses),
+        ),
+        "ledger_verdict": ledger_verdict,
+        "delta_direction": validation_metrics.get("delta_direction"),
+        "primary_metric_count": len(metric_results),
+        "comparison_count": len(comparison_statuses),
+        "passed_comparison_count": pass_count,
+        "tied_comparison_count": tie_count,
+        "failed_comparison_count": fail_count,
+        "unknown_comparison_count": unknown_count,
+        "metric_results": metric_results,
+        "evidence_boundary": (
+            "Plan evaluation checks primary planned metrics against each validation "
+            "baseline using prediction-minus-baseline deltas. Ties and missing "
+            "metrics are not treated as wins."
+        ),
+    }
+
+
+def _summary_plan_metric_result(
+    *,
+    metric: dict[str, Any],
+    baseline_deltas: list[dict[str, Any]],
+) -> dict[str, Any]:
+    name = str(metric.get("name") or "")
+    direction = str(metric.get("direction") or "")
+    baseline_results = [
+        {
+            "baseline_label": item.get("baseline_label"),
+            "delta": item.get(name),
+            "status": _summary_plan_metric_delta_status(
+                delta=item.get(name),
+                direction=direction,
+            ),
+        }
+        for item in baseline_deltas
+    ]
+    statuses = [
+        str(item["status"]) for item in baseline_results if item.get("status") is not None
+    ]
+    return {
+        "name": name,
+        "direction": direction,
+        "status": _summary_plan_metric_status(statuses),
+        "baseline_results": baseline_results,
+    }
+
+
+def _summary_plan_metric_delta_status(*, delta: Any, direction: str) -> str:
+    number = _number_value(delta)
+    if number is None or direction not in {"increase", "decrease"}:
+        return "unknown"
+    if number == 0:
+        return "tie"
+    if direction == "increase":
+        return "pass" if number > 0 else "fail"
+    return "pass" if number < 0 else "fail"
+
+
+def _summary_plan_metric_status(statuses: list[str]) -> str:
+    if not statuses or all(status == "unknown" for status in statuses):
+        return "unknown"
+    if all(status == "pass" for status in statuses):
+        return "pass"
+    if any(status == "fail" for status in statuses):
+        return "fail" if not any(status == "pass" for status in statuses) else "mixed"
+    return "mixed"
+
+
+def _summary_plan_evaluation_status(
+    *,
+    pass_count: int,
+    tie_count: int,
+    fail_count: int,
+    unknown_count: int,
+    comparison_count: int,
+) -> str:
+    if comparison_count == 0 or unknown_count == comparison_count:
+        return "unknown"
+    if fail_count > 0:
+        return "fail" if pass_count == 0 and tie_count == 0 else "mixed"
+    if tie_count > 0 or unknown_count > 0:
+        return "mixed"
+    return "pass"
 
 
 def _unsafe_archive_member_findings(archive_members: dict[str, bytes]) -> list[str]:
@@ -1054,6 +1185,7 @@ def _archive_manifest(
         "verdict": ledger.get("verdict"),
         "provider_context": _dict_value(live_report.get("provider_context")),
         "experiment_plan": _summary_experiment_plan(experiment_plan),
+        "plan_evaluation": _dict_value(summary.get("plan_evaluation")),
         "connect_check_status": connect_validation.status,
         "trace_check_status": trace_validation.status,
         "artifact_count": len(members),
@@ -1164,6 +1296,14 @@ def _optional_int(value: Any) -> int | None:
         return None
     if isinstance(value, int):
         return value
+    return None
+
+
+def _number_value(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int | float):
+        return float(value)
     return None
 
 
