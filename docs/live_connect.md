@@ -112,7 +112,9 @@ claims. The check also scans the shareable JSON artifacts for raw-text field
 names, local paths, and common secret patterns instead of trusting privacy flags
 alone. It also verifies that `current_recommendation.json` keeps
 `connector_control.runtime_mutation_allowed=false` and carries the compact
-optimization hypothesis expected for its recommendation status.
+optimization hypothesis expected for its recommendation status. The validator
+also checks that `provider_context` labels match between the live-window report
+and validation handoff, so a packet cannot silently mix provider/GPU context.
 
 After collecting the comparison summary named in `validation_handoff.json`, join
 it back to the live connector prediction:
@@ -159,7 +161,8 @@ across `best_policy.json`, `policy_validation_ledger.json`, and
 winner with another phase/waste rationale. The packet check also verifies that
 `connect/current_recommendation.json` still matches the copy embedded in
 `live_window_report.json` and has not been edited into a mutating control
-artifact.
+artifact. It also checks that the archive manifest and validation handoff keep
+the same `provider_context` as the live-window report.
 
 ## Runtime Inspection
 

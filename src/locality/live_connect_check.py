@@ -100,6 +100,7 @@ def validate_live_connect_run(
         ),
         _check_recommendation_consistency(live_report, recommendation),
         _check_readiness_consistency(live_report, recommendation, handoff),
+        _check_provider_context_consistency(live_report, handoff),
         _check_history_consistency(history, history_rows, history_rows_error),
         _check_handoff_commands(handoff),
         _check_claim_stability(handoff),
@@ -457,6 +458,32 @@ def _check_readiness_consistency(
         "pass",
         f"claim_readiness={values['report']}",
         "Readiness is consistent across live artifacts.",
+    )
+
+
+def _check_provider_context_consistency(
+    live_report: Any,
+    handoff: Any,
+) -> LiveConnectCheck:
+    report_context = _dict_value(_dict_value(live_report).get("provider_context"))
+    handoff_context = _dict_value(_dict_value(handoff).get("provider_context"))
+    if report_context != handoff_context:
+        return _check(
+            "provider_context_consistency",
+            "fail",
+            (
+                "live_report.provider_context does not match "
+                "validation_handoff.provider_context"
+            ),
+            "Regenerate live connector artifacts from one refresh.",
+        )
+    label = report_context.get("provider_label") or "n/a"
+    accelerator = report_context.get("accelerator_label") or "n/a"
+    return _check(
+        "provider_context_consistency",
+        "pass",
+        f"provider={label}, accelerator={accelerator}",
+        "Provider context labels are consistent across live artifacts.",
     )
 
 

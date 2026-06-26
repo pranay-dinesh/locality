@@ -246,6 +246,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "claim_stability" in passed_names
     assert "connector_control_boundary" in passed_names
     assert "optimization_hypothesis_present" in passed_names
+    assert "provider_context_consistency" in passed_names
     validation_fixture = (
         repo_root
         / "data"
@@ -469,6 +470,44 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     }
     assert "payload_consistency" in failed_control_archive_checks
 
+    tampered_provider_archive = tmp_path / "tampered-provider-packet.zip"
+    with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
+        tampered_provider_archive,
+        "w",
+    ) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "connect/validation_handoff.json":
+                handoff_payload = json.loads(payload.decode("utf-8"))
+                handoff_payload["provider_context"]["provider_label"] = "local"
+                payload = json.dumps(handoff_payload, indent=2).encode("utf-8")
+            target.writestr(info, payload)
+    tampered_provider_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(tampered_provider_archive),
+            "--out",
+            str(tmp_path / "tampered-provider-archive-check"),
+            "--strict",
+        ],
+    )
+    assert tampered_provider_checked.exit_code == 2, tampered_provider_checked.output
+    tampered_provider_check = json.loads(
+        (
+            tmp_path
+            / "tampered-provider-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    failed_provider_archive_checks = {
+        check["name"]
+        for check in tampered_provider_check["checks"]
+        if check["status"] == "fail"
+    }
+    assert "payload_consistency" in failed_provider_archive_checks
+
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:
     trace_dir = tmp_path / "packet"
@@ -600,6 +639,46 @@ def test_live_connect_check_fails_mutating_recommendation_control(tmp_path: Path
         check["name"] for check in connect_check["checks"] if check["status"] == "fail"
     }
     assert "connector_control_boundary" in failed_names
+
+
+def test_live_connect_check_fails_provider_context_mismatch(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"
+    trace_dir = tmp_path / "packet"
+    trace_dir.mkdir()
+    (trace_dir / "agent_trace.jsonl").write_text(
+        fixture.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    artifacts = write_live_window_artifacts(
+        trace_dir=trace_dir,
+        out_dir=tmp_path / "connect",
+        analysis_window_sec=None,
+        min_requests=3,
+        provider_context={
+            "provider_label": "modal",
+            "accelerator_label": "h100",
+            "deployment_label": "unit-connect",
+        },
+    )
+    handoff_path = artifacts.out_dir / "validation_handoff.json"
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+    handoff["provider_context"]["provider_label"] = "local"
+    handoff_path.write_text(
+        json.dumps(handoff, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    checked = CliRunner().invoke(app, ["connect-check", "--run", str(artifacts.out_dir)])
+
+    assert checked.exit_code == 2, checked.output
+    connect_check = json.loads(
+        (artifacts.out_dir / "live_connect_check.json").read_text(encoding="utf-8")
+    )
+    failed_names = {
+        check["name"] for check in connect_check["checks"] if check["status"] == "fail"
+    }
+    assert "provider_context_consistency" in failed_names
 
 
 def test_live_connect_check_fails_local_path_provider_context(tmp_path: Path) -> None:

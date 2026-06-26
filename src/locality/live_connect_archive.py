@@ -693,6 +693,8 @@ def _check_archive_payload_consistency(
         recommendation = _load_json_bytes(
             archive_members["connect/current_recommendation.json"]
         )
+        handoff = _load_json_bytes(archive_members["connect/validation_handoff.json"])
+        manifest = _load_json_bytes(archive_members["manifest.json"])
         connect_check = _load_json_bytes(
             archive_members["validation/connect_check/live_connect_check.json"]
         )
@@ -720,6 +722,8 @@ def _check_archive_payload_consistency(
         _recommendation_payload_failures(
             live_report=live_report,
             recommendation=recommendation,
+            handoff=handoff,
+            manifest=manifest,
         )
     )
     if failures:
@@ -742,7 +746,10 @@ def _check_archive_payload_consistency(
     return _check(
         "payload_consistency",
         "pass",
-        "summary, ledger, best policy, connector check, and trace check agree",
+        (
+            "summary, ledger, best policy, connector check, trace check, "
+            "recommendation, and provider context agree"
+        ),
         "Packet payloads are internally consistent.",
     )
 
@@ -751,6 +758,8 @@ def _recommendation_payload_failures(
     *,
     live_report: dict[str, Any],
     recommendation: dict[str, Any],
+    handoff: dict[str, Any],
+    manifest: dict[str, Any],
 ) -> list[str]:
     failures: list[str] = []
     report_recommendation = _dict_value(live_report.get("current_recommendation"))
@@ -777,6 +786,11 @@ def _recommendation_payload_failures(
             failures.append("optimization_hypothesis.primary_signals=missing")
     elif hypothesis.get("status") != "unavailable":
         failures.append(f"optimization_hypothesis.status={hypothesis.get('status')!r}")
+    live_provider = _dict_value(live_report.get("provider_context"))
+    if _dict_value(handoff.get("provider_context")) != live_provider:
+        failures.append("validation_handoff.provider_context_mismatch")
+    if _dict_value(manifest.get("provider_context")) != live_provider:
+        failures.append("manifest.provider_context_mismatch")
     return failures
 
 
