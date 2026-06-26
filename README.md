@@ -389,6 +389,11 @@ It can:
 - write deterministic JSON/Markdown reports plus AutoLocality
   `results.tsv`, `progress.json`, and `best_policy.json` artifacts.
 
+AutoLocality artifacts include `context_phase_signals` so the winner is tied to
+sanitized phase shifts, phase-entry prefix tokens, cache-hot follow-up tokens,
+prefill/decode proxy rows, response-cache opportunities, and compaction
+opportunity tokens.
+
 This is the fastest way to test whether a trace contains useful locality
 signal.
 

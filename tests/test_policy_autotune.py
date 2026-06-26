@@ -31,6 +31,12 @@ def test_policy_autotune_discovers_phase_locality_parameters(tmp_path: Path) -> 
     assert report.winner.locality_retention_ratio == 1.0
     assert report.recommendation["policy_name"] == "phase-locality-lease"
     assert report.recommendation["preferred_policy"] == "agent-locality-lease"
+    assert report.context_phase_signals["phase_count"] == 2
+    assert report.context_phase_signals["phase_shift_count"] == 1
+    assert report.context_phase_signals["phase_entry_prefix_tokens"] == 3600
+    assert report.context_phase_signals["cache_hot_followup_prefix_tokens"] == 9000
+    assert report.context_phase_signals["prefill_bound_proxy_row_count"] == 6
+    assert report.context_phase_signals["response_cache_saved_tokens_proxy"] == 2324
 
     summary = json.loads((out_dir / "policy_autotune_report.json").read_text(encoding="utf-8"))
     assert summary["schema"] == "locality-policy-autotune-v1"
@@ -39,12 +45,15 @@ def test_policy_autotune_discovers_phase_locality_parameters(tmp_path: Path) -> 
     assert summary["winner_baseline_deltas"]["best_baseline"][
         "estimated_locality_cache_value_tokens_delta"
     ] == 0
+    assert summary["context_phase_signals"]["phase_count"] == 2
+    assert summary["context_phase_signals"]["phase_shift_count"] == 1
     assert summary["artifacts"]["results_tsv"] == "results.tsv"
     assert summary["privacy"]["stored_prompt_text"] is False
 
     markdown = (out_dir / "policy_autotune_report.md").read_text(encoding="utf-8")
     assert "**Winner:** `phase-locality-lease@250ms/min_prefix=1600`" in markdown
     assert "AutoLocality Offline Experiment" in markdown
+    assert "Context Phase Signals" in markdown
     assert "Machine-Readable Artifacts" in markdown
 
     progress = json.loads((out_dir / "progress.json").read_text(encoding="utf-8"))
@@ -52,6 +61,7 @@ def test_policy_autotune_discovers_phase_locality_parameters(tmp_path: Path) -> 
     assert progress["status"] == "complete"
     assert progress["search_space"]["candidate_count"] == len(report.candidates)
     assert progress["winner_label"] == "phase-locality-lease@250ms/min_prefix=1600"
+    assert progress["context_phase_signals"]["cache_hot_followup_prefix_tokens"] == 9000
 
     best_policy = json.loads((out_dir / "best_policy.json").read_text(encoding="utf-8"))
     assert best_policy["schema"] == "locality-autolocality-best-policy-v1"
@@ -59,6 +69,7 @@ def test_policy_autotune_discovers_phase_locality_parameters(tmp_path: Path) -> 
     assert best_policy["validation_required"] is True
     assert best_policy["policy"]["label"] == "phase-locality-lease@250ms/min_prefix=1600"
     assert "prefix-aware-load-fallback" in best_policy["baseline_deltas"]
+    assert best_policy["context_phase_signals"]["compaction_opportunity_tokens"] == 420
 
     with (out_dir / "results.tsv").open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle, delimiter="\t"))
