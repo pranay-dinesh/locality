@@ -213,6 +213,40 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
     assert not (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
 
 
+def test_live_connect_check_fails_raw_text_artifact(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"
+    trace_dir = tmp_path / "packet"
+    trace_dir.mkdir()
+    (trace_dir / "agent_trace.jsonl").write_text(
+        fixture.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    artifacts = write_live_window_artifacts(
+        trace_dir=trace_dir,
+        out_dir=tmp_path / "connect",
+        analysis_window_sec=None,
+        min_requests=3,
+        lease_ms_candidates=(250, 500),
+        min_prefix_tokens_candidates=(1200, 1600, 2000),
+    )
+    handoff_path = artifacts.out_dir / "validation_handoff.json"
+    handoff = json.loads(handoff_path.read_text(encoding="utf-8"))
+    handoff["prompt"] = "raw private text"
+    handoff_path.write_text(json.dumps(handoff, indent=2), encoding="utf-8")
+
+    checked = CliRunner().invoke(app, ["connect-check", "--run", str(artifacts.out_dir)])
+
+    assert checked.exit_code == 2, checked.output
+    connect_check = json.loads(
+        (artifacts.out_dir / "live_connect_check.json").read_text(encoding="utf-8")
+    )
+    failed_names = {
+        check["name"] for check in connect_check["checks"] if check["status"] == "fail"
+    }
+    assert "raw_text_and_secret_absent" in failed_names
+
+
 def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[1]
     fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"

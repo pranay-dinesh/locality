@@ -101,7 +101,8 @@ Validate a completed run before sharing it or treating its handoff as evidence:
 The check writes `live_connect_check.json` and `live_connect_check.md`. A single
 ready window can still warn under `--strict`; repeat the window until
 `history_stability.stable_enough_for_claim` is true before making stronger
-claims.
+claims. The check also scans the shareable JSON artifacts for raw-text field
+names and common secret patterns instead of trusting privacy flags alone.
 
 ## Runtime Inspection
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -12,6 +13,7 @@ from locality.live_connect import (
     LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
 )
+from locality.trace_check import RAW_TEXT_KEYS, SECRET_PATTERNS
 
 LIVE_CONNECT_CHECK_SCHEMA = "locality-live-connect-check-v1"
 Status = Literal["pass", "warn", "fail"]
@@ -81,6 +83,14 @@ def validate_live_connect_run(
         ),
         _check_dry_run_boundary(live_report, recommendation, handoff),
         _check_privacy_boundary(live_report, handoff),
+        _check_raw_text_and_secret_absence(
+            {
+                "live_window_report.json": live_report,
+                "current_recommendation.json": recommendation,
+                "validation_handoff.json": handoff,
+                "window_history_summary.json": history,
+            }
+        ),
         _check_recommendation_consistency(live_report, recommendation),
         _check_readiness_consistency(live_report, recommendation, handoff),
         _check_history_consistency(history, history_rows, history_rows_error),
@@ -280,6 +290,32 @@ def _check_privacy_boundary(live_report: Any, handoff: Any) -> LiveConnectCheck:
     )
 
 
+def _check_raw_text_and_secret_absence(
+    artifacts: dict[str, Any],
+) -> LiveConnectCheck:
+    findings: list[str] = []
+    for artifact_name, payload in artifacts.items():
+        findings.extend(
+            _raw_text_and_secret_findings(
+                payload,
+                path=artifact_name,
+            )
+        )
+    if findings:
+        return _check(
+            "raw_text_and_secret_absent",
+            "fail",
+            "; ".join(findings[:5]),
+            "Remove raw text fields or secrets and regenerate the connector artifacts.",
+        )
+    return _check(
+        "raw_text_and_secret_absent",
+        "pass",
+        "checked live report, recommendation, handoff, and history summary",
+        "No raw text fields or common secret patterns were found.",
+    )
+
+
 def _check_recommendation_consistency(
     live_report: Any,
     recommendation: Any,
@@ -417,6 +453,25 @@ def _check_claim_stability(handoff: Any) -> LiveConnectCheck:
     )
 
 
+def _raw_text_and_secret_findings(value: Any, *, path: str) -> list[str]:
+    findings: list[str] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            key_path = f"{path}.{key}"
+            if key in RAW_TEXT_KEYS and not _allowed_structural_text_key(key, item):
+                findings.append(f"{key_path}: raw-text field")
+            findings.extend(_raw_text_and_secret_findings(item, path=key_path))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            findings.extend(_raw_text_and_secret_findings(item, path=f"{path}[{index}]"))
+    elif isinstance(value, str):
+        for pattern in SECRET_PATTERNS:
+            if re.search(pattern, value):
+                findings.append(f"{path}: secret-like string")
+                break
+    return findings
+
+
 def _write_live_connect_validation_report(
     report: LiveConnectValidationReport,
 ) -> None:
@@ -499,6 +554,10 @@ def _optional_int(value: Any) -> int | None:
 
 def _escape_table(value: str) -> str:
     return value.replace("|", "\\|").replace("\n", " ")
+
+
+def _allowed_structural_text_key(key: str, value: Any) -> bool:
+    return key == "outputs" and isinstance(value, dict)
 
 
 def _shareable_path_label(path: Path, *, placeholder: str) -> str:
