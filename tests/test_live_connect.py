@@ -18,6 +18,7 @@ from locality.live_connect_archive import (
 from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
+    LIVE_CONNECTOR_CONTRACT_SCHEMA,
     LIVE_CONNECTOR_STATUS_SCHEMA,
     LIVE_EXPERIMENT_PLAN_SCHEMA,
     LIVE_RUNTIME_CONTROL_STATE_SCHEMA,
@@ -62,6 +63,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.experiment_plan_markdown.exists()
     assert artifacts.runtime_control_state_json.exists()
     assert artifacts.runtime_control_state_markdown.exists()
+    assert artifacts.connector_contract_json.exists()
+    assert artifacts.connector_contract_markdown.exists()
     assert artifacts.validation_handoff_json.exists()
     assert artifacts.validation_handoff_markdown.exists()
     assert artifacts.snapshot_dir.exists()
@@ -151,6 +154,20 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         "stable_enough_for_claim"
     ] is False
     assert "history_not_stable" in artifacts.runtime_control_state["risk_flags"]
+    assert artifacts.connector_contract["schema"] == LIVE_CONNECTOR_CONTRACT_SCHEMA
+    assert artifacts.connector_contract["status"] == "stabilizing"
+    assert artifacts.connector_contract["runtime_mutation_allowed"] is False
+    assert artifacts.connector_contract["current_state"]["state"] == "stabilizing"
+    assert artifacts.connector_contract["current_state"]["allowed_next_action"] == (
+        "continue_observing_until_stable"
+    )
+    assert artifacts.connector_contract["wrapper_behavior"]["primary_action"] == (
+        "continue_observing_until_stable"
+    )
+    assert artifacts.connector_contract["provider_context"]["provider_label"] == "modal"
+    assert artifacts.connector_contract["polling_contract"]["control_state_endpoint"] == (
+        "/locality/control-state"
+    )
     assert artifacts.validation_handoff["schema"] == LIVE_VALIDATION_HANDOFF_SCHEMA
     assert artifacts.validation_handoff["status"] == "ready"
     assert artifacts.validation_handoff["claim_readiness"] == "validation-ready"
@@ -192,11 +209,15 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert (artifacts.out_dir / "current_window" / "agent_trace.jsonl").exists()
     assert (artifacts.out_dir / "experiment_plan.json").exists()
     assert (artifacts.out_dir / "runtime_control_state.json").exists()
+    assert (artifacts.out_dir / "connector_contract.json").exists()
     assert "Locality Live Experiment Plan" in artifacts.experiment_plan_markdown.read_text(
         encoding="utf-8"
     )
     assert "Locality Runtime Control State" in (
         artifacts.runtime_control_state_markdown.read_text(encoding="utf-8")
+    )
+    assert "Locality Connector Contract" in (
+        artifacts.connector_contract_markdown.read_text(encoding="utf-8")
     )
     assert (artifacts.out_dir / "window_history.jsonl").exists()
     assert (artifacts.out_dir / "window_history.tsv").exists()
@@ -210,6 +231,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert report["artifacts"]["runtime_control_state_json"] == (
         "runtime_control_state.json"
     )
+    assert report["artifacts"]["connector_contract_json"] == "connector_contract.json"
     assert report["artifacts"]["validation_handoff_json"] == "validation_handoff.json"
     assert report["artifacts"]["window_history_jsonl"] == "window_history.jsonl"
     assert report["artifacts"]["window_history_summary_json"] == "window_history_summary.json"
@@ -294,6 +316,16 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert runtime_control_state["validation_handoff"][
         "stable_enough_for_claim"
     ] is True
+    connector_contract = json.loads(
+        (artifacts.out_dir / "connector_contract.json").read_text(encoding="utf-8")
+    )
+    assert connector_contract["status"] == "validation-ready"
+    assert connector_contract["current_state"]["allowed_next_action"] == (
+        "collect_controlled_validation"
+    )
+    assert connector_contract["wrapper_behavior"]["primary_action"] == (
+        "run_policy_comparison"
+    )
     checked = CliRunner().invoke(
         app,
         ["connect-check", "--run", str(artifacts.out_dir), "--strict"],
@@ -397,6 +429,15 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         "mixed"
     )
     assert "mixed_validation" in runtime_control_state["risk_flags"]
+    connector_contract = json.loads(
+        (artifacts.out_dir / "connector_contract.json").read_text(encoding="utf-8")
+    )
+    assert connector_contract["status"] == "hold"
+    assert connector_contract["current_state"]["allowed_next_action"] == (
+        "collect_followup_validation"
+    )
+    assert connector_contract["wrapper_behavior"]["mode"] == "evidence-hold"
+    assert connector_contract["wrapper_behavior"]["promotion_allowed"] is False
     status_after_validation = read_live_connector_status(artifacts.out_dir)
     assert status_after_validation["validation_history_status"] == "mixed"
     assert status_after_validation["runtime_control_state_status"] == "hold"
@@ -406,6 +447,10 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert status_after_validation["runtime_control_state"][
         "validation_applies_to_current_plan"
     ] is True
+    assert status_after_validation["connector_contract_status"] == "hold"
+    assert status_after_validation["connector_contract"]["primary_action"] == (
+        "collect_followup_validation"
+    )
     assert status_after_validation["latest_validation"]["plan_evaluation_status"] == (
         "mixed"
     )
@@ -471,6 +516,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
             "connect/current_recommendation.json",
             "connect/experiment_plan.json",
             "connect/runtime_control_state.json",
+            "connect/connector_contract.json",
             "connect/validation_handoff.json",
             "connect/validation_history_summary.json",
             "connect/current_window/agent_trace.jsonl",
@@ -1033,6 +1079,28 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         json.dumps(control_state, indent=2, sort_keys=True),
         encoding="utf-8",
     )
+    connector_contract_path = out_dir / "connector_contract.json"
+    connector_contract = json.loads(connector_contract_path.read_text(encoding="utf-8"))
+    connector_contract["status"] = "hold"
+    connector_contract["current_state"] = {
+        **connector_contract["current_state"],
+        "state": "hold",
+        "allowed_next_action": "collect_followup_validation",
+        "risk_flags": ["mixed_validation", "promotion_blocked"],
+        "validation_history": control_state["validation_history"],
+    }
+    connector_contract["wrapper_behavior"] = {
+        **connector_contract["wrapper_behavior"],
+        "mode": "evidence-hold",
+        "primary_action": "collect_followup_validation",
+        "allowed_next_action": "collect_followup_validation",
+        "traffic_posture": "do_not_promote_candidate",
+        "promotion_allowed": False,
+    }
+    connector_contract_path.write_text(
+        json.dumps(connector_contract, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
     config = GatewayConfig(
         upstream_base_url="http://127.0.0.1:1/v1",
         trace_dir=trace_dir,
@@ -1051,6 +1119,7 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         recommendation = get_json(server.server_port, "/locality/recommendation")
         experiment_plan = get_json(server.server_port, "/locality/experiment-plan")
         runtime_control_state = get_json(server.server_port, "/locality/control-state")
+        connector_contract = get_json(server.server_port, "/locality/connector-contract")
         live_window = get_json(server.server_port, "/locality/live-window")
         history_summary = get_json(server.server_port, "/locality/history-summary")
         validation_history = get_json(server.server_port, "/locality/validation-history")
@@ -1069,6 +1138,9 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
         assert status["endpoints"]["experiment_plan"] == "/locality/experiment-plan"
         assert status["endpoints"]["control_state"] == "/locality/control-state"
+        assert status["endpoints"]["connector_contract"] == (
+            "/locality/connector-contract"
+        )
         assert status["endpoints"]["history_summary"] == "/locality/history-summary"
         assert status["endpoints"]["validation_history"] == "/locality/validation-history"
         assert status["endpoints"]["validation_handoff"] == "/locality/validation-handoff"
@@ -1077,6 +1149,9 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["artifacts"]["experiment_plan_json"] == "experiment_plan.json"
         assert status["artifacts"]["runtime_control_state_json"] == (
             "runtime_control_state.json"
+        )
+        assert status["artifacts"]["connector_contract_json"] == (
+            "connector_contract.json"
         )
         assert status["artifacts"]["window_history_summary_json"] == (
             "window_history_summary.json"
@@ -1104,6 +1179,10 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert status["runtime_control_state"][
             "validation_applies_to_current_plan"
         ] is True
+        assert status["connector_contract_status"] == "hold"
+        assert status["connector_contract"]["primary_action"] == (
+            "collect_followup_validation"
+        )
         assert status["latest_validation"]["plan_evaluation_status"] == "mixed"
         assert status["latest_validation"]["validation_count"] == 1
         assert status["connector_control"]["runtime_mutation_allowed"] is False
@@ -1119,6 +1198,9 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert runtime_control_state["allowed_next_action"] == (
             "collect_followup_validation"
         )
+        assert connector_contract["schema"] == LIVE_CONNECTOR_CONTRACT_SCHEMA
+        assert connector_contract["status"] == "hold"
+        assert connector_contract["wrapper_behavior"]["mode"] == "evidence-hold"
         assert recommendation["validation_readiness"]["claim_readiness"] == (
             "validation-ready"
         )

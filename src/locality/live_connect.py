@@ -39,6 +39,7 @@ LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA = "locality-live-window-history-summary-v1"
 LIVE_VALIDATION_HISTORY_ROW_SCHEMA = "locality-live-validation-history-row-v1"
 LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA = "locality-live-validation-history-summary-v1"
 LIVE_RUNTIME_CONTROL_STATE_SCHEMA = "locality-live-runtime-control-state-v1"
+LIVE_CONNECTOR_CONTRACT_SCHEMA = "locality-live-connector-contract-v1"
 LIVE_VALIDATION_HANDOFF_SCHEMA = "locality-live-validation-handoff-v1"
 LIVE_EXPERIMENT_PLAN_SCHEMA = "locality-live-experiment-plan-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
@@ -86,6 +87,8 @@ class LiveWindowArtifacts:
     experiment_plan_markdown: Path
     runtime_control_state_json: Path
     runtime_control_state_markdown: Path
+    connector_contract_json: Path
+    connector_contract_markdown: Path
     validation_handoff_json: Path
     validation_handoff_markdown: Path
     snapshot_dir: Path
@@ -93,6 +96,7 @@ class LiveWindowArtifacts:
     recommendation: dict[str, Any]
     experiment_plan: dict[str, Any]
     runtime_control_state: dict[str, Any]
+    connector_contract: dict[str, Any]
     validation_handoff: dict[str, Any]
 
 
@@ -201,6 +205,9 @@ def build_live_connector_handler(
             if path == "/locality/control-state":
                 self._send_json_file(out_dir / "runtime_control_state.json")
                 return
+            if path == "/locality/connector-contract":
+                self._send_json_file(out_dir / "connector_contract.json")
+                return
             if path == "/locality/live-window":
                 self._send_json_file(out_dir / "live_window_report.json")
                 return
@@ -235,6 +242,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     recommendation = _read_json_file(out_dir / "current_recommendation.json")
     experiment_plan = _read_json_file(out_dir / "experiment_plan.json")
     runtime_control_state = _read_json_file(out_dir / "runtime_control_state.json")
+    connector_contract = _read_json_file(out_dir / "connector_contract.json")
     report = _read_json_file(out_dir / "live_window_report.json")
     validation_handoff = _read_json_file(out_dir / "validation_handoff.json")
     validation_history = _read_json_file(out_dir / "validation_history_summary.json")
@@ -317,6 +325,13 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
         "runtime_control_state": _status_runtime_control_state(
             runtime_control_state
         ),
+        "connector_contract_status": (
+            str(connector_contract.get("status"))
+            if isinstance(connector_contract, dict)
+            and connector_contract.get("status") is not None
+            else "missing"
+        ),
+        "connector_contract": _status_connector_contract(connector_contract),
         "validation_history_status": (
             str(validation_history.get("status"))
             if isinstance(validation_history, dict)
@@ -333,6 +348,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "recommendation": "/locality/recommendation",
             "experiment_plan": "/locality/experiment-plan",
             "control_state": "/locality/control-state",
+            "connector_contract": "/locality/connector-contract",
             "live_window": "/locality/live-window",
             "history_summary": "/locality/history-summary",
             "validation_history": "/locality/validation-history",
@@ -346,6 +362,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "experiment_plan_markdown": "experiment_plan.md",
             "runtime_control_state_json": "runtime_control_state.json",
             "runtime_control_state_markdown": "runtime_control_state.md",
+            "connector_contract_json": "connector_contract.json",
+            "connector_contract_markdown": "connector_contract.md",
             "validation_handoff_json": "validation_handoff.json",
             "validation_handoff_markdown": "validation_handoff.md",
             "window_history_jsonl": "window_history.jsonl",
@@ -500,6 +518,8 @@ def write_live_window_artifacts(
     experiment_plan_markdown = out_dir / "experiment_plan.md"
     runtime_control_state_json = out_dir / "runtime_control_state.json"
     runtime_control_state_markdown = out_dir / "runtime_control_state.md"
+    connector_contract_json = out_dir / "connector_contract.json"
+    connector_contract_markdown = out_dir / "connector_contract.md"
     validation_handoff_json = out_dir / "validation_handoff.json"
     validation_handoff_markdown = out_dir / "validation_handoff.md"
     _write_json_atomic(report_json, report)
@@ -547,6 +567,17 @@ def write_live_window_artifacts(
         snapshot_dir / "runtime_control_state.json",
         runtime_control_state,
     )
+    connector_contract = _write_live_connector_contract(
+        out_dir=out_dir,
+        generated_at=generated_at,
+        report=report,
+        recommendation=recommendation,
+        experiment_plan=experiment_plan,
+        runtime_control_state=runtime_control_state,
+        validation_handoff=validation_handoff,
+        validation_history=_read_json_file(out_dir / "validation_history_summary.json"),
+    )
+    _write_json_atomic(snapshot_dir / "connector_contract.json", connector_contract)
     return LiveWindowArtifacts(
         out_dir=out_dir,
         report_json=report_json,
@@ -556,6 +587,8 @@ def write_live_window_artifacts(
         experiment_plan_markdown=experiment_plan_markdown,
         runtime_control_state_json=runtime_control_state_json,
         runtime_control_state_markdown=runtime_control_state_markdown,
+        connector_contract_json=connector_contract_json,
+        connector_contract_markdown=connector_contract_markdown,
         validation_handoff_json=validation_handoff_json,
         validation_handoff_markdown=validation_handoff_markdown,
         snapshot_dir=snapshot_dir,
@@ -563,6 +596,7 @@ def write_live_window_artifacts(
         recommendation=recommendation,
         experiment_plan=experiment_plan,
         runtime_control_state=runtime_control_state,
+        connector_contract=connector_contract,
         validation_handoff=validation_handoff,
     )
 
@@ -1408,6 +1442,11 @@ def record_live_validation_history(
         generated_at=datetime.now(tz=UTC),
         validation_history=history_summary,
     )
+    _write_live_connector_contract(
+        out_dir=run_dir,
+        generated_at=datetime.now(tz=UTC),
+        validation_history=history_summary,
+    )
     return history_summary
 
 
@@ -1439,6 +1478,322 @@ def _write_live_runtime_control_state(
         render_live_runtime_control_state_markdown(state),
     )
     return state
+
+
+def _write_live_connector_contract(
+    *,
+    out_dir: Path,
+    generated_at: datetime,
+    report: dict[str, Any] | None = None,
+    recommendation: dict[str, Any] | None = None,
+    experiment_plan: dict[str, Any] | None = None,
+    runtime_control_state: dict[str, Any] | None = None,
+    validation_handoff: dict[str, Any] | None = None,
+    validation_history: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    contract = _build_live_connector_contract(
+        generated_at=generated_at,
+        report=report or _read_json_file(out_dir / "live_window_report.json"),
+        recommendation=recommendation
+        or _read_json_file(out_dir / "current_recommendation.json"),
+        experiment_plan=experiment_plan
+        or _read_json_file(out_dir / "experiment_plan.json"),
+        runtime_control_state=runtime_control_state
+        or _read_json_file(out_dir / "runtime_control_state.json"),
+        validation_handoff=validation_handoff
+        or _read_json_file(out_dir / "validation_handoff.json"),
+        validation_history=validation_history
+        or _read_json_file(out_dir / "validation_history_summary.json"),
+    )
+    _write_json_atomic(out_dir / "connector_contract.json", contract)
+    _write_text_atomic(
+        out_dir / "connector_contract.md",
+        render_live_connector_contract_markdown(contract),
+    )
+    return contract
+
+
+def _build_live_connector_contract(
+    *,
+    generated_at: datetime,
+    report: Any,
+    recommendation: Any,
+    experiment_plan: Any,
+    runtime_control_state: Any,
+    validation_handoff: Any,
+    validation_history: Any,
+) -> dict[str, Any]:
+    report_payload = _dict_value(report)
+    recommendation_payload = _dict_value(recommendation)
+    plan = _dict_value(experiment_plan)
+    state = _dict_value(runtime_control_state)
+    handoff = _dict_value(validation_handoff)
+    history = _dict_value(validation_history)
+    provider_context = _dict_value(report_payload.get("provider_context")) or _dict_value(
+        plan.get("provider_context")
+    )
+    state_name = _string_value(state.get("state")) or "missing"
+    allowed_next_action = _string_value(state.get("allowed_next_action")) or "missing"
+    return {
+        "schema": LIVE_CONNECTOR_CONTRACT_SCHEMA,
+        "generated_at_utc": generated_at.isoformat(),
+        "status": state_name,
+        "mode": "provider-sandbox-contract",
+        "dry_run_only": True,
+        "runtime_mutation_allowed": False,
+        "provider_context": provider_context,
+        "polling_contract": {
+            "base_path": "/locality",
+            "health_endpoint": "/health",
+            "status_endpoint": "/locality/status",
+            "control_state_endpoint": "/locality/control-state",
+            "connector_contract_endpoint": "/locality/connector-contract",
+            "recommended_primary_endpoint": "/locality/control-state",
+            "polling_body_contains_raw_text": False,
+            "polling_body_contains_kv_tensors": False,
+        },
+        "current_state": {
+            "state": state_name,
+            "allowed_next_action": allowed_next_action,
+            "reason": state.get("reason"),
+            "risk_flags": [
+                item for item in _list_value(state.get("risk_flags")) if isinstance(item, str)
+            ],
+            "candidate": _dict_value(state.get("candidate")),
+            "validation_history": _dict_value(state.get("validation_history")),
+        },
+        "wrapper_behavior": _connector_contract_wrapper_behavior(
+            state_name=state_name,
+            allowed_next_action=allowed_next_action,
+        ),
+        "state_machine": _connector_contract_state_machine(),
+        "evidence_sources": {
+            "recommendation_status": recommendation_payload.get("status", "missing"),
+            "experiment_plan_status": plan.get("status", "missing"),
+            "validation_handoff_status": handoff.get("status", "missing"),
+            "validation_history_status": history.get("status", "missing"),
+            "runtime_control_state_status": state_name,
+        },
+        "required_artifacts": {
+            "status": "runtime_control_state.json",
+            "contract": "connector_contract.json",
+            "recommendation": "current_recommendation.json",
+            "experiment_plan": "experiment_plan.json",
+            "validation_handoff": "validation_handoff.json",
+            "validation_history": "validation_history_summary.json",
+        },
+        "command_templates": {
+            "check_run": "locality connect-check --run <connect-run> --strict",
+            "validate_prediction": (
+                "locality connect-validate --run <connect-run> --validation "
+                "<comparison-summary> --out reports\\locality_live_validation_ledger"
+            ),
+            "archive_packet": (
+                "locality connect-archive --run <connect-run> --validation-dir "
+                "reports\\locality_live_validation_ledger --out "
+                "reports\\locality_live_validation_packet.zip"
+            ),
+        },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "stored_kv_tensors": False,
+            "report_fields": (
+                "endpoint names, allowed actions, policy labels, readiness states, "
+                "provider labels, risk flags, and artifact names only"
+            ),
+        },
+        "control_boundary": (
+            "This contract is for an external sandbox wrapper that polls Locality "
+            "and coordinates evidence collection. It does not authorize automatic "
+            "provider scheduler changes, billing claims, or production promotion."
+        ),
+        "evidence_boundary": (
+            "The contract is derived from Locality connector artifacts. Exact KV-cache "
+            "hits, eviction reasons, and GPU scheduler events still require engine "
+            "instrumentation or controlled validation evidence."
+        ),
+    }
+
+
+def render_live_connector_contract_markdown(contract: dict[str, Any]) -> str:
+    state = _dict_value(contract.get("current_state"))
+    behavior = _dict_value(contract.get("wrapper_behavior"))
+    polling = _dict_value(contract.get("polling_contract"))
+    provider_context = _dict_value(contract.get("provider_context"))
+    evidence = _dict_value(contract.get("evidence_sources"))
+    lines = [
+        "# Locality Connector Contract",
+        "",
+        f"Status: `{contract['status']}`",
+        f"Allowed next action: `{_format_optional_text(state.get('allowed_next_action'))}`",
+        f"Runtime mutation allowed: `{contract['runtime_mutation_allowed']}`",
+        "",
+        "## Wrapper Behavior",
+        "",
+        f"Mode: `{_format_optional_text(behavior.get('mode'))}`",
+        f"Primary action: `{_format_optional_text(behavior.get('primary_action'))}`",
+        f"Traffic posture: `{_format_optional_text(behavior.get('traffic_posture'))}`",
+        f"Promotion allowed: `{_format_optional_text(behavior.get('promotion_allowed'))}`",
+        f"Rollback recommended: `{_format_optional_text(behavior.get('rollback_recommended'))}`",
+        "",
+        "## Polling",
+        "",
+        "| Endpoint | Path |",
+        "|---|---|",
+        f"| Health | `{_format_optional_text(polling.get('health_endpoint'))}` |",
+        f"| Status | `{_format_optional_text(polling.get('status_endpoint'))}` |",
+        f"| Control state | `{_format_optional_text(polling.get('control_state_endpoint'))}` |",
+        f"| Contract | `{_format_optional_text(polling.get('connector_contract_endpoint'))}` |",
+        "",
+        "## Evidence",
+        "",
+        "| Source | Status |",
+        "|---|---:|",
+        f"| Recommendation | {_format_optional_text(evidence.get('recommendation_status'))} |",
+        f"| Experiment plan | {_format_optional_text(evidence.get('experiment_plan_status'))} |",
+        f"| Validation handoff | {_format_optional_text(evidence.get('validation_handoff_status'))} |",
+        f"| Validation history | {_format_optional_text(evidence.get('validation_history_status'))} |",
+        f"| Runtime state | {_format_optional_text(evidence.get('runtime_control_state_status'))} |",
+        "",
+        "## Provider Context",
+        "",
+        f"Provider: `{_format_optional_text(provider_context.get('provider_label'))}`",
+        f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
+        f"Deployment: `{_format_optional_text(provider_context.get('deployment_label'))}`",
+        "",
+    ]
+    risks = [item for item in _list_value(state.get("risk_flags")) if isinstance(item, str)]
+    if risks:
+        lines.extend(["## Risk Flags", ""])
+        lines.extend(f"- `{risk}`" for risk in risks)
+        lines.append("")
+    lines.extend(["## Boundary", "", str(contract["control_boundary"]), ""])
+    return "\n".join(lines)
+
+
+def _connector_contract_wrapper_behavior(
+    *,
+    state_name: str,
+    allowed_next_action: str,
+) -> dict[str, Any]:
+    if state_name == "validation-ready":
+        return {
+            "mode": "controlled-validation",
+            "primary_action": "run_policy_comparison",
+            "allowed_next_action": allowed_next_action,
+            "traffic_posture": "keep_current_runtime_policy",
+            "promotion_allowed": False,
+            "operator_review_candidate": False,
+            "rollback_recommended": False,
+        }
+    if state_name == "hold":
+        return {
+            "mode": "evidence-hold",
+            "primary_action": "collect_followup_validation",
+            "allowed_next_action": allowed_next_action,
+            "traffic_posture": "do_not_promote_candidate",
+            "promotion_allowed": False,
+            "operator_review_candidate": False,
+            "rollback_recommended": False,
+        }
+    if state_name == "validated":
+        return {
+            "mode": "operator-review",
+            "primary_action": "prepare_review_packet",
+            "allowed_next_action": allowed_next_action,
+            "traffic_posture": "keep_current_runtime_policy_until_review",
+            "promotion_allowed": False,
+            "operator_review_candidate": True,
+            "rollback_recommended": False,
+        }
+    if state_name == "rollback-required":
+        return {
+            "mode": "candidate-revert",
+            "primary_action": "revert_external_candidate",
+            "allowed_next_action": allowed_next_action,
+            "traffic_posture": "return_to_validated_baseline",
+            "promotion_allowed": False,
+            "operator_review_candidate": False,
+            "rollback_recommended": True,
+        }
+    if state_name == "blocked":
+        return {
+            "mode": "blocked",
+            "primary_action": "fix_window",
+            "allowed_next_action": allowed_next_action,
+            "traffic_posture": "do_not_collect_policy_claim",
+            "promotion_allowed": False,
+            "operator_review_candidate": False,
+            "rollback_recommended": False,
+        }
+    if state_name == "stabilizing":
+        return {
+            "mode": "stabilize-evidence",
+            "primary_action": "continue_observing_until_stable",
+            "allowed_next_action": allowed_next_action,
+            "traffic_posture": "observe_only",
+            "promotion_allowed": False,
+            "operator_review_candidate": False,
+            "rollback_recommended": False,
+        }
+    return {
+        "mode": "observe",
+        "primary_action": "continue_observing",
+        "allowed_next_action": allowed_next_action,
+        "traffic_posture": "observe_only",
+        "promotion_allowed": False,
+        "operator_review_candidate": False,
+        "rollback_recommended": False,
+    }
+
+
+def _connector_contract_state_machine() -> list[dict[str, Any]]:
+    return [
+        {
+            "state": "observing",
+            "allowed_next_action": "continue_observing",
+            "wrapper_action": "poll control state and keep collecting proxy evidence",
+            "production_promotion_allowed": False,
+        },
+        {
+            "state": "stabilizing",
+            "allowed_next_action": "continue_observing_until_stable",
+            "wrapper_action": "wait for stable validation-ready windows",
+            "production_promotion_allowed": False,
+        },
+        {
+            "state": "validation-ready",
+            "allowed_next_action": "collect_controlled_validation",
+            "wrapper_action": "run the controlled comparison from validation_handoff.json",
+            "production_promotion_allowed": False,
+        },
+        {
+            "state": "hold",
+            "allowed_next_action": "collect_followup_validation",
+            "wrapper_action": "block promotion and repeat validation",
+            "production_promotion_allowed": False,
+        },
+        {
+            "state": "validated",
+            "allowed_next_action": "prepare_operator_review",
+            "wrapper_action": "prepare a review packet; do not auto-mutate production",
+            "production_promotion_allowed": False,
+        },
+        {
+            "state": "rollback-required",
+            "allowed_next_action": "revert_external_candidate",
+            "wrapper_action": "revert an externally applied sandbox candidate",
+            "production_promotion_allowed": False,
+        },
+        {
+            "state": "blocked",
+            "allowed_next_action": "fix_window",
+            "wrapper_action": "fix trace, provider labels, or probe support",
+            "production_promotion_allowed": False,
+        },
+    ]
 
 
 def _build_live_runtime_control_state(
@@ -2469,6 +2824,8 @@ def _build_live_window_report(
         "experiment_plan_markdown": "experiment_plan.md",
         "runtime_control_state_json": "runtime_control_state.json",
         "runtime_control_state_markdown": "runtime_control_state.md",
+        "connector_contract_json": "connector_contract.json",
+        "connector_contract_markdown": "connector_contract.md",
         "validation_handoff_json": "validation_handoff.json",
         "validation_handoff_markdown": "validation_handoff.md",
         "window_history_jsonl": "window_history.jsonl",
@@ -3175,6 +3532,25 @@ def _status_runtime_control_state(value: Any) -> dict[str, Any]:
         ),
         "latest_plan_evaluation": validation.get("latest_plan_evaluation"),
         "risk_flags": state.get("risk_flags", []),
+    }
+
+
+def _status_connector_contract(value: Any) -> dict[str, Any]:
+    contract = _dict_value(value)
+    if not contract:
+        return {}
+    behavior = _dict_value(contract.get("wrapper_behavior"))
+    current_state = _dict_value(contract.get("current_state"))
+    return {
+        "status": contract.get("status"),
+        "mode": contract.get("mode"),
+        "runtime_mutation_allowed": contract.get("runtime_mutation_allowed"),
+        "state": current_state.get("state"),
+        "allowed_next_action": current_state.get("allowed_next_action"),
+        "wrapper_mode": behavior.get("mode"),
+        "primary_action": behavior.get("primary_action"),
+        "promotion_allowed": behavior.get("promotion_allowed"),
+        "rollback_recommended": behavior.get("rollback_recommended"),
     }
 
 

@@ -594,6 +594,7 @@ runs/locality_connect_<timestamp>/live_window_report.md
 runs/locality_connect_<timestamp>/current_recommendation.json
 runs/locality_connect_<timestamp>/experiment_plan.md
 runs/locality_connect_<timestamp>/runtime_control_state.md
+runs/locality_connect_<timestamp>/connector_contract.md
 runs/locality_connect_<timestamp>/validation_handoff.md
 runs/locality_connect_<timestamp>/window_history.tsv
 runs/locality_connect_<timestamp>/window_history_summary.md
@@ -612,8 +613,11 @@ baselines, success metrics, promotion gate, and guardrails for the next
 controlled run. `runtime_control_state.json` is the external-wrapper polling
 contract: it summarizes whether the sandbox should keep observing, collect a
 controlled comparison, hold for follow-up validation, prepare operator review,
-or revert an externally applied candidate. `validation_handoff.json` adds a
-stricter stability flag before stronger claims.
+or revert an externally applied candidate. `connector_contract.json` is the
+provider-sandbox integration contract: it names the endpoints, wrapper action
+mapping, required artifacts, and command templates a Modal/Brev/local wrapper
+would poll without Locality becoming an automatic production scheduler.
+`validation_handoff.json` adds a stricter stability flag before stronger claims.
 `live_window_report.json` also includes `context_phase_signals`: sanitized
 phase-shift, phase-entry prefix-token, cache-hot follow-up, prefill/decode proxy,
 response-cache, and compaction opportunity counters for reviewing where agent
@@ -663,6 +667,7 @@ http://127.0.0.1:8088/locality/status
 http://127.0.0.1:8088/locality/recommendation
 http://127.0.0.1:8088/locality/experiment-plan
 http://127.0.0.1:8088/locality/control-state
+http://127.0.0.1:8088/locality/connector-contract
 http://127.0.0.1:8088/locality/live-window
 http://127.0.0.1:8088/locality/history-summary
 http://127.0.0.1:8088/locality/validation-history
