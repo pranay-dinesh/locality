@@ -132,7 +132,12 @@ patterns:
 .venv\Scripts\locality.exe trace-check --trace data\agent_trace_examples\policy_replay_lab
 ```
 
-Use `--strict` here too when trace warnings should fail CI.
+`trace-check` also reports `context_phase_evidence`: sanitized inferred context
+phases, same-session phase shifts, cache-hot follow-up prefix tokens,
+prefill/decode proxy rows, response-cache duplicate tokens, and compaction
+opportunity tokens. Treat this as a preflight for AutoLocality policy discovery,
+not proof of exact engine KV-cache events. Use `--strict` here too when trace
+warnings should fail CI.
 
 Then generate the same kind of policy pack directly:
 

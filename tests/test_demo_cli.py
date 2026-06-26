@@ -872,6 +872,13 @@ def test_trace_check_passes_sanitized_trace(tmp_path) -> None:
     check = json.loads((out / "agent_trace_check.json").read_text(encoding="utf-8"))
     assert check["schema"] == "locality-agent-trace-check-v1"
     assert check["status"] == "pass"
+    checks_by_name = {item["name"]: item for item in check["checks"]}
+    phase_check = checks_by_name["context_phase_evidence"]
+    assert phase_check["status"] == "pass"
+    assert "phases=2" in phase_check["evidence"]
+    assert "phase_shifts=1" in phase_check["evidence"]
+    assert "cache_hot_prefix_tokens=9000" in phase_check["evidence"]
+    assert "compaction_opportunity_tokens=420" in phase_check["evidence"]
 
 
 def test_trace_check_accepts_utf8_bom_json(tmp_path) -> None:
@@ -962,6 +969,7 @@ def test_trace_check_warns_for_weak_routing_signal(tmp_path) -> None:
     check = json.loads((tmp_path / "agent_trace_check.json").read_text(encoding="utf-8"))
     warned_names = {item["name"] for item in check["checks"] if item["status"] == "warn"}
     assert "routing_context_present" in warned_names
+    assert "context_phase_evidence" in warned_names
     strict_result = CliRunner().invoke(app, ["trace-check", "--trace", str(trace), "--strict"])
     assert strict_result.exit_code == 2, strict_result.output
     assert "Status: warn" in strict_result.output

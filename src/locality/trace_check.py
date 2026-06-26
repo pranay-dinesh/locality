@@ -7,7 +7,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+from locality.policy_autotune import _autotune_context_phase_signals
 from locality.policy_replay import (
+    ReplayRequest,
     _shareable_path_label,
     infer_replay_workers,
     load_replay_requests,
@@ -102,6 +104,7 @@ def validate_agent_trace(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     raw_events, raw_error = _read_raw_events(resolved_trace_path)
+    requests: list[ReplayRequest]
     try:
         requests, skipped_non_llm_count = load_replay_requests(resolved_trace_path)
         load_error = None
@@ -118,6 +121,7 @@ def validate_agent_trace(
         _check_secret_patterns(raw_events, raw_error),
         _check_routing_context(requests, load_error),
         _check_locality_signal(requests, load_error),
+        _check_context_phase_evidence(requests, load_error),
     ]
     status = _rollup_status(checks)
     report = TraceValidationReport(
@@ -328,6 +332,66 @@ def _check_locality_signal(requests: list[Any], load_error: str | None) -> Trace
         f"{signal_count}/{len(requests)} rows, {prefix_token_total} cacheable prefix tokens",
         "Trace has reusable-prefix or related locality signals.",
     )
+
+
+def _check_context_phase_evidence(
+    requests: list[ReplayRequest],
+    load_error: str | None,
+) -> TraceCheck:
+    if load_error is not None:
+        return _check("context_phase_evidence", "fail", load_error, "Fix trace parsing first.")
+    if not requests:
+        return _check("context_phase_evidence", "fail", "0 requests", "Add LLM rows.")
+    signals = _autotune_context_phase_signals(requests)
+    evidence = _summarize_context_phase_signals(signals)
+    opportunity_count = _context_phase_opportunity_count(signals)
+    if opportunity_count <= 0:
+        return _check(
+            "context_phase_evidence",
+            "warn",
+            evidence,
+            (
+                "Add sanitized prefix hashes, cache hit/miss flags, duplicate flags, "
+                "compaction counters, or multi-step phase rows for AutoLocality discovery."
+            ),
+        )
+    return _check(
+        "context_phase_evidence",
+        "pass",
+        evidence,
+        "Trace has reviewable context-phase, prefix-cache, or decode/prefill waste signals.",
+    )
+
+
+def _summarize_context_phase_signals(signals: dict[str, Any]) -> str:
+    return (
+        f"phases={_int_signal(signals, 'phase_count')}, "
+        f"phase_shifts={_int_signal(signals, 'phase_shift_count')}, "
+        f"cache_hot_prefix_tokens={_int_signal(signals, 'cache_hot_followup_prefix_tokens')}, "
+        f"prefill_proxy_rows={_int_signal(signals, 'prefill_bound_proxy_row_count')}, "
+        f"decode_proxy_rows={_int_signal(signals, 'decode_bound_proxy_row_count')}, "
+        f"response_cache_saved_tokens={_int_signal(signals, 'response_cache_saved_tokens_proxy')}, "
+        f"response_cache_missed_tokens={_int_signal(signals, 'response_cache_missed_duplicate_tokens_proxy')}, "
+        f"compaction_opportunity_tokens={_int_signal(signals, 'compaction_opportunity_tokens')}"
+    )
+
+
+def _context_phase_opportunity_count(signals: dict[str, Any]) -> int:
+    numeric_keys = (
+        "cache_hot_followup_prefix_tokens",
+        "phase_shift_count",
+        "prefill_bound_proxy_row_count",
+        "decode_bound_proxy_row_count",
+        "response_cache_saved_tokens_proxy",
+        "response_cache_missed_duplicate_tokens_proxy",
+        "compaction_opportunity_tokens",
+    )
+    return sum(1 for key in numeric_keys if _int_signal(signals, key) > 0)
+
+
+def _int_signal(signals: dict[str, Any], key: str) -> int:
+    value = signals.get(key)
+    return value if isinstance(value, int) else 0
 
 
 def _read_raw_events(trace_path: Path) -> tuple[list[Any] | None, str | None]:

@@ -165,6 +165,12 @@ Preflight it first:
 .venv\Scripts\locality.exe trace-check --trace <sanitized_trace_dir_or_file>
 ```
 
+Look for `context_phase_evidence` in the check output. A strong trace has
+sanitized prefix/cache, phase-shift, prefill/decode, response-cache, or
+compaction counters that make AutoLocality policy discovery worth running. A
+warning means the trace may still be private and replayable, but it is probably
+too thin to justify routing or KV-cache conclusions.
+
 Then generate and validate a report-only policy pack:
 
 ```powershell
