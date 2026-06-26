@@ -207,12 +207,26 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert live_summary["connect_check"]["status"] == "pass"
     assert live_summary["connect_run"] == "<redacted-live-connect-run>"
     assert live_summary["validation_evidence"] == "<redacted-validation-evidence>"
+    assert live_summary["validation_metrics"]["predicted_observation"]["label"] == (
+        "agent-locality-lease@250ms"
+    )
+    deltas = {
+        item["baseline_label"]: item
+        for item in live_summary["validation_metrics"]["baseline_deltas"]
+    }
+    assert deltas["round-robin"]["locality_hit_ratio_delta"] == 0.25
+    assert deltas["round-robin"]["warm_ttft_p50_ms_delta"] == -9.7
+    assert deltas["session-affinity"]["worker_distribution_imbalance_delta"] == -8
     assert (
         tmp_path / "connect-ledger" / "connect_check" / "live_connect_check.json"
     ).exists()
     assert (
         tmp_path / "connect-ledger" / "live_connect_validation_summary.md"
     ).exists()
+    summary_md = (
+        tmp_path / "connect-ledger" / "live_connect_validation_summary.md"
+    ).read_text(encoding="utf-8")
+    assert "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | -11 | 0 |" in summary_md
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")

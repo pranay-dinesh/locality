@@ -121,7 +121,11 @@ from locality.policy_replay import (
     run_policy_replay_lab,
     run_policy_sweep,
 )
-from locality.policy_validation import PolicyValidationLedger, run_policy_validation_ledger
+from locality.policy_validation import (
+    PolicyValidationLedger,
+    PolicyValidationObservation,
+    run_policy_validation_ledger,
+)
 from locality.telemetry.base import TelemetryProvider
 from locality.telemetry.providers import ProviderSelectionError, select_provider
 from locality.telemetry.storage import connect, create_run, finalize_run, initialize_schema
@@ -1942,6 +1946,7 @@ def _connect_validation_summary_to_dict(
             if observed is not None
             else None
         ),
+        "validation_metrics": _connect_validation_metric_summary(ledger),
         "verdict": ledger.verdict,
         "reason": ledger.reason,
         "artifacts": {
@@ -1973,6 +1978,12 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         else "none"
     )
     artifacts = cast(dict[str, str], payload["artifacts"])
+    metrics = cast(dict[str, Any], payload.get("validation_metrics", {}))
+    metric_deltas = [
+        item
+        for item in metrics.get("baseline_deltas", [])
+        if isinstance(item, dict)
+    ]
     lines = [
         "# Locality Live Connect Validation Summary",
         "",
@@ -1982,6 +1993,32 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         f"Observed winner: `{observed_label}`",
         "",
         str(payload["reason"]),
+        "",
+        "## Validation Deltas",
+        "",
+        "Direction: `prediction_minus_baseline`.",
+        "",
+        (
+            "| Baseline | Prefix hit | Warm TTFT | p95 TTFT | Tokens/sec | "
+            "Switches | Imbalance |"
+        ),
+        "|---|---:|---:|---:|---:|---:|---:|",
+        *[
+            "| {baseline} | {prefix} | {warm} | {ttft} | {tps} | {switches} | {imbalance} |".format(
+                baseline=item.get("baseline_label"),
+                prefix=_format_summary_metric(item.get("locality_hit_ratio_delta")),
+                warm=_format_summary_metric(item.get("warm_ttft_p50_ms_delta")),
+                ttft=_format_summary_metric(item.get("ttft_p95_ms_delta")),
+                tps=_format_summary_metric(item.get("useful_tokens_per_sec_delta")),
+                switches=_format_summary_metric(
+                    item.get("session_worker_switch_count_delta")
+                ),
+                imbalance=_format_summary_metric(
+                    item.get("worker_distribution_imbalance_delta")
+                ),
+            )
+            for item in metric_deltas
+        ],
         "",
         "## Artifacts",
         "",
@@ -1999,6 +2036,117 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         ]
     )
     return "\n".join(lines)
+
+
+def _connect_validation_metric_summary(
+    ledger: PolicyValidationLedger,
+) -> dict[str, Any]:
+    predicted = _matching_validation_observation(
+        ledger.observations,
+        policy=ledger.predicted_policy,
+        lease_ms=ledger.predicted_lease_ms,
+    )
+    return {
+        "delta_direction": "prediction_minus_baseline",
+        "predicted_observation": (
+            _validation_observation_summary(predicted)
+            if predicted is not None
+            else None
+        ),
+        "baseline_deltas": (
+            [
+                _validation_observation_delta(predicted=predicted, baseline=baseline)
+                for baseline in ledger.observations
+                if baseline is not predicted
+            ]
+            if predicted is not None
+            else []
+        ),
+    }
+
+
+def _validation_observation_summary(
+    observation: PolicyValidationObservation,
+) -> dict[str, Any]:
+    return {
+        "label": _validation_policy_label(observation.policy, observation.lease_ms),
+        "policy": observation.policy,
+        "lease_ms": observation.lease_ms,
+        "locality_hit_ratio": observation.locality_hit_ratio,
+        "warm_ttft_p50_ms": observation.warm_ttft_p50_ms,
+        "ttft_p95_ms": observation.ttft_p95_ms,
+        "useful_tokens_per_sec": observation.useful_tokens_per_sec,
+        "session_worker_switch_count": observation.session_worker_switch_count,
+        "worker_distribution_imbalance": observation.worker_distribution_imbalance,
+    }
+
+
+def _validation_observation_delta(
+    *,
+    predicted: PolicyValidationObservation,
+    baseline: PolicyValidationObservation,
+) -> dict[str, Any]:
+    return {
+        "baseline_label": _validation_policy_label(baseline.policy, baseline.lease_ms),
+        "locality_hit_ratio_delta": _optional_number_delta(
+            predicted.locality_hit_ratio,
+            baseline.locality_hit_ratio,
+        ),
+        "warm_ttft_p50_ms_delta": _optional_number_delta(
+            predicted.warm_ttft_p50_ms,
+            baseline.warm_ttft_p50_ms,
+        ),
+        "ttft_p95_ms_delta": _optional_number_delta(
+            predicted.ttft_p95_ms,
+            baseline.ttft_p95_ms,
+        ),
+        "useful_tokens_per_sec_delta": _optional_number_delta(
+            predicted.useful_tokens_per_sec,
+            baseline.useful_tokens_per_sec,
+        ),
+        "session_worker_switch_count_delta": _optional_number_delta(
+            predicted.session_worker_switch_count,
+            baseline.session_worker_switch_count,
+        ),
+        "worker_distribution_imbalance_delta": _optional_number_delta(
+            predicted.worker_distribution_imbalance,
+            baseline.worker_distribution_imbalance,
+        ),
+    }
+
+
+def _matching_validation_observation(
+    observations: tuple[PolicyValidationObservation, ...],
+    *,
+    policy: str,
+    lease_ms: int | None,
+) -> PolicyValidationObservation | None:
+    policy_only_match: PolicyValidationObservation | None = None
+    for observation in observations:
+        if observation.policy != policy:
+            continue
+        if lease_ms is None or observation.lease_ms == lease_ms:
+            return observation
+        policy_only_match = observation
+    return policy_only_match
+
+
+def _optional_number_delta(
+    predicted: float | int | None,
+    baseline: float | int | None,
+) -> float | int | None:
+    if predicted is None or baseline is None:
+        return None
+    delta = predicted - baseline
+    return round(delta, 6) if isinstance(delta, float) else delta
+
+
+def _format_summary_metric(value: Any) -> str:
+    if value is None:
+        return "n/a"
+    if isinstance(value, float):
+        return f"{value:.3f}"
+    return str(value)
 
 
 def _validation_check_status(

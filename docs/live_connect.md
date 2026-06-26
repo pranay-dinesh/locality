@@ -115,7 +115,9 @@ it back to the live connector prediction:
 `autolocality/best_policy.json` into `policy-validation-ledger`. By default it
 requires the history-stability gate to pass. Its output directory contains a
 self-contained `connect_check/`, `policy_validation_ledger.json/.md`, and
-`live_connect_validation_summary.json/.md`.
+`live_connect_validation_summary.json/.md`. The summary includes
+prediction-minus-baseline deltas for prefix-hit ratio, warm TTFT, p95 TTFT,
+token rate, switches, and worker imbalance.
 
 ## Runtime Inspection
 
