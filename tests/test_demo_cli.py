@@ -304,6 +304,9 @@ def test_policy_pack_writes_trace_policy_pack(tmp_path) -> None:
     passed_names = {item["name"] for item in check["checks"] if item["status"] == "pass"}
     assert "manifest_integrity" in passed_names
     assert "local_path_privacy" in passed_names
+    assert "source_context_phase_evidence" in passed_names
+    pack_checks_by_name = {item["name"]: item for item in check["checks"]}
+    assert "phase_shifts=1" in pack_checks_by_name["source_context_phase_evidence"]["evidence"]
 
 
 def test_policy_pack_carries_packet_probe_summary(tmp_path) -> None:
@@ -466,7 +469,9 @@ def test_policy_pack_warns_for_single_worker_trace(tmp_path) -> None:
     assert pack_check["status"] == "warn"
     assert "not recommending a routing change" in report
     warned_names = {item["name"] for item in pack_check["checks"] if item["status"] == "warn"}
+    passed_names = {item["name"] for item in pack_check["checks"] if item["status"] == "pass"}
     assert "source_trace_check" in warned_names
+    assert "source_context_phase_evidence" in passed_names
     non_strict_check = CliRunner().invoke(app, ["policy-pack-check", "--pack", str(out)])
     assert non_strict_check.exit_code == 0, non_strict_check.output
     assert "Status: warn" in non_strict_check.output

@@ -151,6 +151,11 @@ Before sharing the pack or using it to plan a live validation run, check it:
 .venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack
 ```
 
+The pack check keeps the source trace phase evidence visible as
+`source_context_phase_evidence`, so a reviewer can tell whether the policy
+recommendation is backed by phase/prefix/decode waste signals or only by a thin
+replayable trace.
+
 For CI or partner handoff gates, add `--strict` so warnings fail non-zero:
 
 ```powershell

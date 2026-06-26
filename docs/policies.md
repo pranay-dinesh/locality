@@ -153,7 +153,11 @@ The pack is not a production config. It is an evidence-backed starting point
 for what to try first on a self-hosted OpenAI-compatible backend.
 `manifest.json` records SHA-256 hashes for generated pack artifacts, and
 `locality policy-pack-check` verifies those hashes before the pack is shared or
-used as validation input.
+used as validation input. The check also surfaces
+`source_context_phase_evidence` from the bundled trace preflight, so reviewers
+can see whether the source trace actually contains phase shifts, cache-hot
+prefix follow-ups, prefill/decode proxy rows, response-cache duplicate tokens,
+or compaction opportunity tokens before trusting the recommended policy.
 
 Use `--strict` when a CI job or partner handoff should fail on warnings as well
 as hard failures. A single-worker smoke packet can still be useful evidence, but

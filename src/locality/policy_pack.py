@@ -118,6 +118,7 @@ def validate_policy_pack(
     checks.extend(
         [
             _check_source_trace_check(pack_dir, policy),
+            _check_source_context_phase_evidence(pack_dir, policy),
             _check_replay_csv(pack_dir, policy),
             _check_report_claim_boundaries(pack_dir, policy),
             _check_local_path_privacy(pack_dir, policy),
@@ -649,6 +650,82 @@ def _check_source_trace_check(pack_dir: Path, policy: Any) -> PolicyPackCheck:
         _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
         "Source trace preflight passed.",
     )
+
+
+def _check_source_context_phase_evidence(pack_dir: Path, policy: Any) -> PolicyPackCheck:
+    if not isinstance(policy, dict):
+        return _check("source_context_phase_evidence", "fail", "policy unreadable", "Fix policy.yaml.")
+    evidence = _mapping(policy.get("evidence"))
+    trace_check_path = _resolve_pack_artifact(pack_dir, evidence.get("trace_check_json"))
+    if trace_check_path is None:
+        return _check(
+            "source_context_phase_evidence",
+            "fail",
+            "missing trace_check_json reference",
+            "Regenerate the pack with `locality policy-pack`.",
+        )
+    trace_check, error = _load_json(trace_check_path)
+    if error is not None:
+        return _check(
+            "source_context_phase_evidence",
+            "fail",
+            _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
+            error,
+        )
+    if not isinstance(trace_check, dict):
+        return _check(
+            "source_context_phase_evidence",
+            "fail",
+            _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
+            "Trace check artifact must be a JSON object.",
+        )
+    phase_check = _trace_check_by_name(trace_check, "context_phase_evidence")
+    if phase_check is None:
+        return _check(
+            "source_context_phase_evidence",
+            "warn",
+            _shareable_pack_path_label(pack_dir=pack_dir, path=trace_check_path),
+            "Regenerate the pack to include context-phase preflight evidence.",
+        )
+    status = str(phase_check.get("status"))
+    evidence_text = str(phase_check.get("evidence") or "no context-phase evidence")
+    if status == "pass":
+        return _check(
+            "source_context_phase_evidence",
+            "pass",
+            evidence_text,
+            "Pack includes source trace phase/prefix waste evidence.",
+        )
+    if status == "warn":
+        return _check(
+            "source_context_phase_evidence",
+            "warn",
+            evidence_text,
+            "Gather stronger phase, prefix-cache, prefill/decode, or compaction evidence.",
+        )
+    if status == "fail":
+        return _check(
+            "source_context_phase_evidence",
+            "fail",
+            evidence_text,
+            "Fix source trace parsing before trusting context-phase evidence.",
+        )
+    return _check(
+        "source_context_phase_evidence",
+        "fail",
+        f"status={status!r}",
+        "Regenerate the trace check artifact.",
+    )
+
+
+def _trace_check_by_name(trace_check: dict[str, Any], name: str) -> dict[str, Any] | None:
+    checks = trace_check.get("checks")
+    if not isinstance(checks, list):
+        return None
+    for check in checks:
+        if isinstance(check, dict) and check.get("name") == name:
+            return check
+    return None
 
 
 def _check_replay_csv(pack_dir: Path, policy: Any) -> PolicyPackCheck:
