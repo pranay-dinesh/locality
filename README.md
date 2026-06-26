@@ -44,18 +44,20 @@ The latest checked-in skewed-agent Modal/vLLM proof:
 
 | Policy | Worker split | Session switches | p95 latency | Duration |
 |---|---:|---:|---:|---:|
-| `round-robin` | 11 / 10 | 16 | 1116.619 ms | 16.723 s |
-| `session-affinity` | 15 / 6 | 0 | 628.866 ms | 10.689 s |
-| `agent-locality-lease` | 9 / 12 | 1 | 572.188 ms | 10.873 s |
+| `round-robin` | 11 / 10 | 16 | 633.004 ms | 11.138 s |
+| `session-affinity` | 15 / 6 | 0 | 830.100 ms | 14.283 s |
+| `agent-locality-lease` | 9 / 12 | 1 | 617.199 ms | 10.662 s |
 
 Interpretation:
 
 - vs static affinity, leases reduced worker request imbalance by `66.7%`,
-  estimated prefill-token imbalance by `66.7%`, and p95 latency by `9.0%`;
+  estimated prefill-token imbalance by `66.7%`, p95 latency by `25.6%`, and
+  duration by `25.4%`;
 - vs round-robin, leases reduced session worker switches by `93.8%` and cold
-  prefix recompute by `40.0%`;
+  prefix recompute by `40.0%`, with p95 latency down `2.5%`;
 - tradeoff: leases accepted `20.0%` more cold-prefix recompute than static
-  affinity and ran `1.7%` longer wall-clock than static affinity in this run.
+  affinity and retained `6.25%` less worker-local prefix cache value than static
+  affinity in this run.
 
 This proof starts two vLLM worker processes in one Modal L4 container. Treat it
 as worker-local prefix-cache routing evidence, not a physical multi-GPU

@@ -1,14 +1,14 @@
 {
   "agent_locality_min_prefix_tokens": 1600,
   "caveat": "This Modal runner starts two vLLM worker processes in one L4 container. Treat results as worker-local prefix-cache routing evidence, not a claim about physical multi-GPU placement.",
-  "evidence_member": "data\\agent_trace_examples\\agent_locality_skewed_proof\\agent_locality_lease_comparison_summary.json",
-  "evidence_path": "data\\agent_trace_examples\\agent_locality_skewed_proof\\agent_locality_lease_comparison_summary.json",
+  "evidence_member": "data/agent_trace_examples/agent_locality_skewed_proof/agent_locality_lease_comparison_summary.json",
+  "evidence_path": "data/agent_trace_examples/agent_locality_skewed_proof/agent_locality_lease_comparison_summary.json",
   "key_deltas": {
     "lease_vs_round_robin": {
       "duration_sec": {
-        "baseline": 16.723,
-        "candidate": 10.873,
-        "delta_pct": -34.98176164563775
+        "baseline": 11.138,
+        "candidate": 10.662,
+        "delta_pct": -4.273657748249229
       },
       "estimated_cold_prefix_recompute_tokens": {
         "baseline": 26730,
@@ -33,9 +33,9 @@
     },
     "lease_vs_session_affinity": {
       "duration_sec": {
-        "baseline": 10.689,
-        "candidate": 10.873,
-        "delta_pct": 1.721395827486194
+        "baseline": 14.283,
+        "candidate": 10.662,
+        "delta_pct": -25.35181684520058
       },
       "estimated_cold_prefix_recompute_tokens": {
         "baseline": 13365,
@@ -43,9 +43,9 @@
         "delta_pct": 20.0
       },
       "estimated_prefill_token_imbalance": {
-        "baseline": 25851,
-        "candidate": 8619,
-        "delta_pct": -66.65893002204943
+        "baseline": 25857,
+        "candidate": 8622,
+        "delta_pct": -66.65506439262096
       },
       "estimated_worker_prefix_cache_value_tokens": {
         "baseline": 42768,
@@ -53,9 +53,9 @@
         "delta_pct": -6.25
       },
       "latency_p95_ms": {
-        "baseline": 628.866,
-        "candidate": 572.188,
-        "delta_pct": -9.012730852041612
+        "baseline": 830.1,
+        "candidate": 617.199,
+        "delta_pct": -25.647632815323462
       },
       "max_worker_request_share": {
         "baseline": 0.7142857142857143,
@@ -73,159 +73,154 @@
   "model": "Qwen/Qwen2.5-1.5B-Instruct",
   "observations": [
     {
-      "duration_sec": 16.723,
+      "duration_sec": 11.138,
       "estimated_cold_prefix_recompute_tokens": 26730,
-      "estimated_prefill_token_imbalance": 2875,
+      "estimated_prefill_token_imbalance": 2871,
       "estimated_worker_prefix_cache_value_tokens": 29403,
       "expected_worker_prefix_hit_ratio": 0.5238095238095238,
-      "latency_p50_ms": 571.086,
-      "latency_p95_ms": 1116.619,
+      "latency_p50_ms": 415.895,
+      "latency_p95_ms": 633.004,
       "max_worker_request_share": 0.5238095238095238,
-      "output_tokens": 868,
+      "output_tokens": 461,
       "policy": "round-robin",
       "session_kind_by_session": {
-        "sess-60efc62f809d": "normal-agent",
-        "sess-bb0487399c71": "normal-agent",
-        "sess-be533f74d555": "whale-agent",
-        "sess-c74518315fe2": "normal-agent",
-        "sess-e20798ae4810": "normal-agent"
+        "sess-13b5717e2d12": "normal-agent",
+        "sess-3342074914b3": "normal-agent",
+        "sess-6359b255a38f": "whale-agent",
+        "sess-86d4ce995d8c": "normal-agent",
+        "sess-debf22e89165": "normal-agent"
       },
       "session_upstream_sequences": {
-        "sess-60efc62f809d": [
+        "sess-13b5717e2d12": [
           "worker-01",
           "worker-00",
           "worker-01"
         ],
-        "sess-bb0487399c71": [
-          "worker-00",
-          "worker-01",
-          "worker-00"
-        ],
-        "sess-be533f74d555": [
-          "worker-00",
-          "worker-01",
-          "worker-00",
-          "worker-01",
-          "worker-00",
-          "worker-01",
-          "worker-00",
-          "worker-01",
-          "worker-00"
-        ],
-        "sess-c74518315fe2": [
-          "worker-00",
-          "worker-01",
-          "worker-00"
-        ],
-        "sess-e20798ae4810": [
+        "sess-3342074914b3": [
           "worker-01",
           "worker-00",
           "worker-01"
+        ],
+        "sess-6359b255a38f": [
+          "worker-00",
+          "worker-01",
+          "worker-00",
+          "worker-01",
+          "worker-00",
+          "worker-01",
+          "worker-00",
+          "worker-01",
+          "worker-00"
+        ],
+        "sess-86d4ce995d8c": [
+          "worker-00",
+          "worker-01",
+          "worker-00"
+        ],
+        "sess-debf22e89165": [
+          "worker-00",
+          "worker-01",
+          "worker-00"
         ]
       },
       "session_worker_switch_count": 16,
-      "ttft_p50_ms": 37.221,
-      "ttft_p95_ms": 240.223,
+      "ttft_p50_ms": 36.778,
+      "ttft_p95_ms": 241.187,
       "upstream_counts": {
         "worker-00": 11,
         "worker-01": 10
       },
-      "useful_tokens_per_sec": 51.90456257848472,
-      "warm_ttft_p50_ms": 36.417,
+      "useful_tokens_per_sec": 41.389836595439036,
+      "warm_ttft_p50_ms": 35.217,
       "worker_request_imbalance": 1
     },
     {
-      "duration_sec": 10.689,
+      "duration_sec": 14.283,
       "estimated_cold_prefix_recompute_tokens": 13365,
-      "estimated_prefill_token_imbalance": 25851,
+      "estimated_prefill_token_imbalance": 25857,
       "estimated_worker_prefix_cache_value_tokens": 42768,
       "expected_worker_prefix_hit_ratio": 0.7619047619047619,
-      "latency_p50_ms": 389.567,
-      "latency_p95_ms": 628.866,
+      "latency_p50_ms": 595.393,
+      "latency_p95_ms": 830.1,
       "max_worker_request_share": 0.7142857142857143,
-      "output_tokens": 540,
+      "output_tokens": 806,
       "policy": "session-affinity",
       "session_kind_by_session": {
-        "sess-4510a1dfc93b": "normal-agent",
-        "sess-4ab321e03608": "normal-agent",
-        "sess-7e7702335ca3": "normal-agent",
-        "sess-974ccdfce8b4": "whale-agent",
-        "sess-decb9c2649bf": "normal-agent"
+        "sess-1117e0d6b1eb": "whale-agent",
+        "sess-763e99263963": "normal-agent",
+        "sess-a1f7e9fc43af": "normal-agent",
+        "sess-d660e6b8aa34": "normal-agent",
+        "sess-e2c6d7773305": "normal-agent"
       },
       "session_upstream_sequences": {
-        "sess-4510a1dfc93b": [
+        "sess-1117e0d6b1eb": [
+          "worker-00",
+          "worker-00",
+          "worker-00",
+          "worker-00",
+          "worker-00",
+          "worker-00",
           "worker-00",
           "worker-00",
           "worker-00"
         ],
-        "sess-4ab321e03608": [
+        "sess-763e99263963": [
           "worker-01",
           "worker-01",
           "worker-01"
         ],
-        "sess-7e7702335ca3": [
+        "sess-a1f7e9fc43af": [
+          "worker-00",
+          "worker-00",
+          "worker-00"
+        ],
+        "sess-d660e6b8aa34": [
+          "worker-00",
+          "worker-00",
+          "worker-00"
+        ],
+        "sess-e2c6d7773305": [
           "worker-01",
           "worker-01",
           "worker-01"
-        ],
-        "sess-974ccdfce8b4": [
-          "worker-00",
-          "worker-00",
-          "worker-00",
-          "worker-00",
-          "worker-00",
-          "worker-00",
-          "worker-00",
-          "worker-00",
-          "worker-00"
-        ],
-        "sess-decb9c2649bf": [
-          "worker-00",
-          "worker-00",
-          "worker-00"
         ]
       },
       "session_worker_switch_count": 0,
-      "ttft_p50_ms": 37.042,
-      "ttft_p95_ms": 244.589,
+      "ttft_p50_ms": 35.75,
+      "ttft_p95_ms": 229.411,
       "upstream_counts": {
         "worker-00": 15,
         "worker-01": 6
       },
-      "useful_tokens_per_sec": 50.51922537187763,
-      "warm_ttft_p50_ms": 36.4515,
+      "useful_tokens_per_sec": 56.43072183714906,
+      "warm_ttft_p50_ms": 35.707,
       "worker_request_imbalance": 9
     },
     {
-      "duration_sec": 10.873,
+      "duration_sec": 10.662,
       "estimated_cold_prefix_recompute_tokens": 16038,
-      "estimated_prefill_token_imbalance": 8619,
+      "estimated_prefill_token_imbalance": 8622,
       "estimated_worker_prefix_cache_value_tokens": 40095,
       "expected_worker_prefix_hit_ratio": 0.7142857142857143,
-      "latency_p50_ms": 385.78,
-      "latency_p95_ms": 572.188,
+      "latency_p50_ms": 413.224,
+      "latency_p95_ms": 617.199,
       "max_worker_request_share": 0.5714285714285714,
-      "output_tokens": 543,
+      "output_tokens": 527,
       "policy": "agent-locality-lease",
       "session_kind_by_session": {
-        "sess-06f1e33b1b64": "normal-agent",
-        "sess-64e1c06408ef": "normal-agent",
-        "sess-977fc1ea7a4e": "whale-agent",
-        "sess-c41dc40df0c2": "normal-agent",
-        "sess-ffc2035b87c6": "normal-agent"
+        "sess-4b7033ffa8b1": "normal-agent",
+        "sess-800d68c991cf": "whale-agent",
+        "sess-d8c70e594af4": "normal-agent",
+        "sess-f459daca99d0": "normal-agent",
+        "sess-f9737d0e06c6": "normal-agent"
       },
       "session_upstream_sequences": {
-        "sess-06f1e33b1b64": [
-          "worker-01",
-          "worker-01",
-          "worker-01"
-        ],
-        "sess-64e1c06408ef": [
+        "sess-4b7033ffa8b1": [
           "worker-00",
           "worker-00",
           "worker-00"
         ],
-        "sess-977fc1ea7a4e": [
+        "sess-800d68c991cf": [
           "worker-00",
           "worker-00",
           "worker-00",
@@ -236,26 +231,31 @@
           "worker-01",
           "worker-01"
         ],
-        "sess-c41dc40df0c2": [
+        "sess-d8c70e594af4": [
+          "worker-01",
+          "worker-01",
+          "worker-01"
+        ],
+        "sess-f459daca99d0": [
           "worker-00",
           "worker-00",
           "worker-00"
         ],
-        "sess-ffc2035b87c6": [
+        "sess-f9737d0e06c6": [
           "worker-01",
           "worker-01",
           "worker-01"
         ]
       },
       "session_worker_switch_count": 1,
-      "ttft_p50_ms": 36.518,
-      "ttft_p95_ms": 233.763,
+      "ttft_p50_ms": 36.505,
+      "ttft_p95_ms": 238.51,
       "upstream_counts": {
         "worker-00": 9,
         "worker-01": 12
       },
-      "useful_tokens_per_sec": 49.9402188908305,
-      "warm_ttft_p50_ms": 35.855,
+      "useful_tokens_per_sec": 49.427874695179135,
+      "warm_ttft_p50_ms": 36.072,
       "worker_request_imbalance": 3
     }
   ],
@@ -274,18 +274,18 @@
     "lease_ms": 250,
     "min_prefix_tokens": 1600,
     "observed": {
-      "lease_latency_p95_ms": 572.188,
+      "lease_latency_p95_ms": 617.199,
       "lease_switches": 1,
       "lease_worker_request_imbalance": 3,
       "round_robin_switches": 16,
-      "session_affinity_latency_p95_ms": 628.866,
+      "session_affinity_latency_p95_ms": 830.1,
       "session_affinity_worker_request_imbalance": 9
     },
     "policy": "agent-locality-lease",
     "policy_label": "phase-locality-lease@250ms/min_prefix=1600",
     "why": "Balances reusable prefix locality against worker imbalance: fewer switches than round-robin and less whale-agent stickiness than static session affinity."
   },
-  "run_url": "https://modal.com/apps/lootcopper/main/ap-xOnUGTul5DbaYwsDuBzoY0",
+  "run_url": "https://modal.com/apps/lootcopper/main/ap-XvHxNRSWHyU3lus2gfEEce",
   "schema": "locality-agent-locality-skewed-proof-v1",
   "sessions": 5,
   "static_context_repetitions": 48,
