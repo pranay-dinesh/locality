@@ -593,6 +593,7 @@ Main outputs:
 runs/locality_connect_<timestamp>/live_window_report.md
 runs/locality_connect_<timestamp>/current_recommendation.json
 runs/locality_connect_<timestamp>/experiment_plan.md
+runs/locality_connect_<timestamp>/runtime_control_state.md
 runs/locality_connect_<timestamp>/validation_handoff.md
 runs/locality_connect_<timestamp>/window_history.tsv
 runs/locality_connect_<timestamp>/window_history_summary.md
@@ -608,8 +609,11 @@ policy should be adopted. `window_history.tsv` and
 `window_history_summary.json` keep the same readiness signal across refreshes;
 `experiment_plan.json` names the candidate, round-robin/session-affinity
 baselines, success metrics, promotion gate, and guardrails for the next
-controlled run. `validation_handoff.json` adds a stricter stability flag before
-stronger claims.
+controlled run. `runtime_control_state.json` is the external-wrapper polling
+contract: it summarizes whether the sandbox should keep observing, collect a
+controlled comparison, hold for follow-up validation, prepare operator review,
+or revert an externally applied candidate. `validation_handoff.json` adds a
+stricter stability flag before stronger claims.
 `live_window_report.json` also includes `context_phase_signals`: sanitized
 phase-shift, phase-entry prefix-token, cache-hot follow-up, prefill/decode proxy,
 response-cache, and compaction opportunity counters for reviewing where agent
@@ -658,6 +662,7 @@ While it is running, inspect the live loop at:
 http://127.0.0.1:8088/locality/status
 http://127.0.0.1:8088/locality/recommendation
 http://127.0.0.1:8088/locality/experiment-plan
+http://127.0.0.1:8088/locality/control-state
 http://127.0.0.1:8088/locality/live-window
 http://127.0.0.1:8088/locality/history-summary
 http://127.0.0.1:8088/locality/validation-history

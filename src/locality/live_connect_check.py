@@ -10,6 +10,7 @@ from typing import Any, Literal
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_EXPERIMENT_PLAN_SCHEMA,
+    LIVE_RUNTIME_CONTROL_STATE_SCHEMA,
     LIVE_VALIDATION_HANDOFF_SCHEMA,
     LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
@@ -30,6 +31,8 @@ _REQUIRED_ARTIFACTS = (
     "current_recommendation.json",
     "experiment_plan.json",
     "experiment_plan.md",
+    "runtime_control_state.json",
+    "runtime_control_state.md",
     "validation_handoff.json",
     "validation_handoff.md",
     "window_history.jsonl",
@@ -74,6 +77,9 @@ def validate_live_connect_run(
         run_dir / "current_recommendation.json"
     )
     experiment_plan, experiment_plan_error = _load_json(run_dir / "experiment_plan.json")
+    runtime_control_state, runtime_control_state_error = _load_json(
+        run_dir / "runtime_control_state.json"
+    )
     handoff, handoff_error = _load_json(run_dir / "validation_handoff.json")
     history, history_error = _load_json(run_dir / "window_history_summary.json")
     history_rows, history_rows_error = _read_jsonl(run_dir / "window_history.jsonl")
@@ -87,28 +93,47 @@ def validate_live_connect_run(
             recommendation_error,
             experiment_plan,
             experiment_plan_error,
+            runtime_control_state,
+            runtime_control_state_error,
             handoff,
             handoff_error,
             history,
             history_error,
         ),
-        _check_dry_run_boundary(live_report, recommendation, experiment_plan, handoff),
-        _check_connector_control_boundary(recommendation),
+        _check_dry_run_boundary(
+            live_report,
+            recommendation,
+            experiment_plan,
+            runtime_control_state,
+            handoff,
+        ),
+        _check_connector_control_boundary(recommendation, runtime_control_state),
         _check_optimization_hypothesis(recommendation),
         _check_experiment_plan(recommendation, experiment_plan, handoff),
-        _check_privacy_boundary(live_report, experiment_plan, handoff),
+        _check_privacy_boundary(
+            live_report,
+            experiment_plan,
+            runtime_control_state,
+            handoff,
+        ),
         _check_raw_text_and_secret_absence(
             {
                 "live_window_report.json": live_report,
                 "current_recommendation.json": recommendation,
                 "experiment_plan.json": experiment_plan,
+                "runtime_control_state.json": runtime_control_state,
                 "validation_handoff.json": handoff,
                 "window_history_summary.json": history,
             }
         ),
         _check_recommendation_consistency(live_report, recommendation),
         _check_readiness_consistency(live_report, recommendation, handoff),
-        _check_provider_context_consistency(live_report, experiment_plan, handoff),
+        _check_provider_context_consistency(
+            live_report,
+            experiment_plan,
+            runtime_control_state,
+            handoff,
+        ),
         _check_history_consistency(history, history_rows, history_rows_error),
         _check_handoff_commands(handoff),
         _check_claim_stability(handoff),
@@ -208,6 +233,8 @@ def _check_artifact_schemas(
     recommendation_error: str | None,
     experiment_plan: Any,
     experiment_plan_error: str | None,
+    runtime_control_state: Any,
+    runtime_control_state_error: str | None,
     handoff: Any,
     handoff_error: str | None,
     history: Any,
@@ -227,6 +254,12 @@ def _check_artifact_schemas(
             experiment_plan,
             experiment_plan_error,
             LIVE_EXPERIMENT_PLAN_SCHEMA,
+        ),
+        (
+            "runtime_control_state",
+            runtime_control_state,
+            runtime_control_state_error,
+            LIVE_RUNTIME_CONTROL_STATE_SCHEMA,
         ),
         (
             "validation_handoff",
@@ -256,7 +289,10 @@ def _check_artifact_schemas(
     return _check(
         "artifact_schemas",
         "pass",
-        "live report, recommendation, experiment plan, handoff, and history schemas match",
+        (
+            "live report, recommendation, experiment plan, runtime control, "
+            "handoff, and history schemas match"
+        ),
         "Artifact schemas are valid.",
     )
 
@@ -265,6 +301,7 @@ def _check_dry_run_boundary(
     live_report: Any,
     recommendation: Any,
     experiment_plan: Any,
+    runtime_control_state: Any,
     handoff: Any,
 ) -> LiveConnectCheck:
     failures = []
@@ -272,6 +309,7 @@ def _check_dry_run_boundary(
         ("live_window_report", live_report),
         ("current_recommendation", recommendation),
         ("experiment_plan", experiment_plan),
+        ("runtime_control_state", runtime_control_state),
         ("validation_handoff", handoff),
     ):
         if _dict_value(payload).get("dry_run_only") is not True:
@@ -291,12 +329,21 @@ def _check_dry_run_boundary(
     )
 
 
-def _check_connector_control_boundary(recommendation: Any) -> LiveConnectCheck:
+def _check_connector_control_boundary(
+    recommendation: Any,
+    runtime_control_state: Any,
+) -> LiveConnectCheck:
     control = _dict_value(_dict_value(recommendation).get("connector_control"))
+    runtime_state = _dict_value(runtime_control_state)
     failures = []
     if control.get("runtime_mutation_allowed") is not False:
         failures.append(
             f"runtime_mutation_allowed={control.get('runtime_mutation_allowed')!r}"
+        )
+    if runtime_state.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            "runtime_control_state.runtime_mutation_allowed="
+            f"{runtime_state.get('runtime_mutation_allowed')!r}"
         )
     allowed_next_action = control.get("allowed_next_action")
     if allowed_next_action not in {
@@ -305,10 +352,37 @@ def _check_connector_control_boundary(recommendation: Any) -> LiveConnectCheck:
         "fix_window",
     }:
         failures.append(f"allowed_next_action={allowed_next_action!r}")
+    runtime_allowed_next_action = runtime_state.get("allowed_next_action")
+    if runtime_allowed_next_action not in {
+        "continue_observing",
+        "continue_observing_until_stable",
+        "collect_controlled_validation",
+        "collect_followup_validation",
+        "prepare_operator_review",
+        "revert_external_candidate",
+        "fix_window",
+    }:
+        failures.append(
+            f"runtime_control_state.allowed_next_action={runtime_allowed_next_action!r}"
+        )
+    if runtime_state.get("state") not in {
+        "observing",
+        "stabilizing",
+        "validation-ready",
+        "hold",
+        "validated",
+        "rollback-required",
+        "blocked",
+    }:
+        failures.append(f"runtime_control_state.state={runtime_state.get('state')!r}")
     if not isinstance(control.get("control_boundary"), str) or not control.get(
         "control_boundary"
     ):
         failures.append("control_boundary=missing")
+    if not isinstance(runtime_state.get("control_boundary"), str) or not runtime_state.get(
+        "control_boundary"
+    ):
+        failures.append("runtime_control_state.control_boundary=missing")
     if failures:
         return _check(
             "connector_control_boundary",
@@ -319,7 +393,10 @@ def _check_connector_control_boundary(recommendation: Any) -> LiveConnectCheck:
     return _check(
         "connector_control_boundary",
         "pass",
-        f"allowed_next_action={allowed_next_action}",
+        (
+            f"allowed_next_action={allowed_next_action}, "
+            f"runtime_state={runtime_state.get('state')}"
+        ),
         "Connector control boundary is explicit and non-mutating.",
     )
 
@@ -440,16 +517,22 @@ def _check_experiment_plan(
 def _check_privacy_boundary(
     live_report: Any,
     experiment_plan: Any,
+    runtime_control_state: Any,
     handoff: Any,
 ) -> LiveConnectCheck:
     failures = []
     for label, payload in (
         ("live_window_report", live_report),
         ("experiment_plan", experiment_plan),
+        ("runtime_control_state", runtime_control_state),
         ("validation_handoff", handoff),
     ):
         privacy = _dict_value(_dict_value(payload).get("privacy"))
-        for key in ("stored_prompt_text", "stored_completion_text", "stored_tool_output"):
+        for key in (
+            "stored_prompt_text",
+            "stored_completion_text",
+            "stored_tool_output",
+        ):
             if privacy.get(key) is not False:
                 failures.append(f"{label}.{key}={privacy.get(key)!r}")
     if failures:
@@ -488,7 +571,10 @@ def _check_raw_text_and_secret_absence(
     return _check(
         "raw_text_and_secret_absent",
         "pass",
-        "checked live report, recommendation, experiment plan, handoff, and history summary",
+        (
+            "checked live report, recommendation, experiment plan, runtime control, "
+            "handoff, and history summary"
+        ),
         "No raw text fields, local paths, or common secret patterns were found.",
     )
 
@@ -550,18 +636,26 @@ def _check_readiness_consistency(
 def _check_provider_context_consistency(
     live_report: Any,
     experiment_plan: Any,
+    runtime_control_state: Any,
     handoff: Any,
 ) -> LiveConnectCheck:
     report_context = _dict_value(_dict_value(live_report).get("provider_context"))
     plan_context = _dict_value(_dict_value(experiment_plan).get("provider_context"))
+    control_context = _dict_value(
+        _dict_value(runtime_control_state).get("provider_context")
+    )
     handoff_context = _dict_value(_dict_value(handoff).get("provider_context"))
-    if report_context != plan_context or report_context != handoff_context:
+    if (
+        report_context != plan_context
+        or report_context != control_context
+        or report_context != handoff_context
+    ):
         return _check(
             "provider_context_consistency",
             "fail",
             (
                 "live_report.provider_context does not match experiment_plan "
-                "and validation_handoff provider_context"
+                "runtime_control_state, and validation_handoff provider_context"
             ),
             "Regenerate live connector artifacts from one refresh.",
         )

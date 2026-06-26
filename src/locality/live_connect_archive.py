@@ -37,6 +37,8 @@ _REQUIRED_CONNECT_ARTIFACTS = (
     "current_recommendation.json",
     "experiment_plan.json",
     "experiment_plan.md",
+    "runtime_control_state.json",
+    "runtime_control_state.md",
     "validation_handoff.json",
     "validation_handoff.md",
     "window_history.jsonl",
@@ -723,6 +725,9 @@ def _check_archive_payload_consistency(
             archive_members["connect/current_recommendation.json"]
         )
         experiment_plan = _load_json_bytes(archive_members["connect/experiment_plan.json"])
+        runtime_control_state = _load_json_bytes(
+            archive_members["connect/runtime_control_state.json"]
+        )
         handoff = _load_json_bytes(archive_members["connect/validation_handoff.json"])
         manifest = _load_json_bytes(archive_members["manifest.json"])
         connect_check = _load_json_bytes(
@@ -759,6 +764,7 @@ def _check_archive_payload_consistency(
             live_report=live_report,
             recommendation=recommendation,
             experiment_plan=experiment_plan,
+            runtime_control_state=runtime_control_state,
             handoff=handoff,
             manifest=manifest,
         )
@@ -785,7 +791,8 @@ def _check_archive_payload_consistency(
         "pass",
         (
             "summary, ledger, best policy, connector check, trace check, "
-            "recommendation, experiment plan, and provider context agree"
+            "recommendation, experiment plan, runtime control, and provider "
+            "context agree"
         ),
         "Packet payloads are internally consistent.",
     )
@@ -797,6 +804,7 @@ def _recommendation_payload_failures(
     live_report: dict[str, Any],
     recommendation: dict[str, Any],
     experiment_plan: dict[str, Any],
+    runtime_control_state: dict[str, Any],
     handoff: dict[str, Any],
     manifest: dict[str, Any],
 ) -> list[str]:
@@ -809,6 +817,9 @@ def _recommendation_payload_failures(
         failures.append("experiment_plan_mismatch")
     if _dict_value(handoff.get("experiment_plan")) != experiment_plan:
         failures.append("validation_handoff.experiment_plan_mismatch")
+    state_plan = _dict_value(runtime_control_state.get("experiment_plan"))
+    if state_plan.get("plan_id") != experiment_plan.get("plan_id"):
+        failures.append("runtime_control_state.experiment_plan_mismatch")
     if _dict_value(summary.get("experiment_plan")) != _summary_experiment_plan(
         experiment_plan
     ):
@@ -823,6 +834,11 @@ def _recommendation_payload_failures(
         failures.append("manifest.plan_evaluation_mismatch")
     if experiment_plan.get("dry_run_only") is not True:
         failures.append(f"experiment_plan.dry_run_only={experiment_plan.get('dry_run_only')!r}")
+    if runtime_control_state.get("dry_run_only") is not True:
+        failures.append(
+            "runtime_control_state.dry_run_only="
+            f"{runtime_control_state.get('dry_run_only')!r}"
+        )
     if recommendation.get("status") == "ready":
         if experiment_plan.get("status") != "ready":
             failures.append(f"experiment_plan.status={experiment_plan.get('status')!r}")
@@ -838,12 +854,30 @@ def _recommendation_payload_failures(
         failures.append(
             f"runtime_mutation_allowed={control.get('runtime_mutation_allowed')!r}"
         )
+    if runtime_control_state.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            "runtime_control_state.runtime_mutation_allowed="
+            f"{runtime_control_state.get('runtime_mutation_allowed')!r}"
+        )
     if control.get("allowed_next_action") not in {
         "continue_observing",
         "collect_controlled_validation",
         "fix_window",
     }:
         failures.append(f"allowed_next_action={control.get('allowed_next_action')!r}")
+    if runtime_control_state.get("allowed_next_action") not in {
+        "continue_observing",
+        "continue_observing_until_stable",
+        "collect_controlled_validation",
+        "collect_followup_validation",
+        "prepare_operator_review",
+        "revert_external_candidate",
+        "fix_window",
+    }:
+        failures.append(
+            "runtime_control_state.allowed_next_action="
+            f"{runtime_control_state.get('allowed_next_action')!r}"
+        )
     hypothesis = _dict_value(recommendation.get("optimization_hypothesis"))
     if not hypothesis:
         failures.append("optimization_hypothesis=missing")
@@ -859,6 +893,8 @@ def _recommendation_payload_failures(
         failures.append("experiment_plan.provider_context_mismatch")
     if _dict_value(handoff.get("provider_context")) != live_provider:
         failures.append("validation_handoff.provider_context_mismatch")
+    if _dict_value(runtime_control_state.get("provider_context")) != live_provider:
+        failures.append("runtime_control_state.provider_context_mismatch")
     if _dict_value(manifest.get("provider_context")) != live_provider:
         failures.append("manifest.provider_context_mismatch")
     return failures

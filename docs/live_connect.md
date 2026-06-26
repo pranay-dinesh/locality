@@ -43,6 +43,8 @@ runs/locality_connect_<timestamp>/
   current_recommendation.json
   experiment_plan.json
   experiment_plan.md
+  runtime_control_state.json
+  runtime_control_state.md
   validation_handoff.json
   validation_handoff.md
   window_history.jsonl
@@ -64,6 +66,7 @@ runs/locality_connect_<timestamp>/
       live_window_report.json
       current_recommendation.json
       experiment_plan.json
+      runtime_control_state.json
       validation_handoff.json
 ```
 
@@ -81,6 +84,15 @@ TTFT, token rate, switches, and worker imbalance, plus guardrails for dry-run
 control, privacy, provider-context consistency, and history stability. A plan is
 `ready` only when the live window can support a controlled validation run; thin
 or unsupported windows carry blockers instead.
+
+`runtime_control_state.json` and `runtime_control_state.md` are the external
+wrapper polling contract. They collapse the latest recommendation, experiment
+plan, validation handoff, and validation history into one conservative state
+such as `observing`, `stabilizing`, `validation-ready`, `hold`, `validated`, or
+`rollback-required`. The allowed next action tells a sandbox whether to keep
+observing, collect a controlled comparison, hold for follow-up validation, or
+revert an externally applied candidate. Locality still does not mutate provider
+state from this artifact.
 
 `live_window_report.json` also includes a `validation_readiness` block. It
 separates smoke-test windows from windows that have enough sanitized,
@@ -208,6 +220,7 @@ GET /health
 GET /locality/status
 GET /locality/recommendation
 GET /locality/experiment-plan
+GET /locality/control-state
 GET /locality/live-window
 GET /locality/history-summary
 GET /locality/validation-history
@@ -231,6 +244,11 @@ GET /locality/validation-handoff
     "plan_type": "controlled_live_policy_comparison",
     "trial_arm_count": 3
   },
+  "runtime_control_state_status": "hold",
+  "runtime_control_state": {
+    "state": "hold",
+    "allowed_next_action": "collect_followup_validation"
+  },
   "validation_history_status": "mixed",
   "latest_validation": {
     "verdict": "confirmed",
@@ -246,6 +264,7 @@ GET /locality/validation-handoff
 
 `/locality/recommendation` serves `current_recommendation.json`.
 `/locality/experiment-plan` serves `experiment_plan.json`.
+`/locality/control-state` serves `runtime_control_state.json`.
 `/locality/live-window` serves `live_window_report.json`.
 `/locality/history-summary` serves `window_history_summary.json`.
 `/locality/validation-history` serves `validation_history_summary.json` once
@@ -263,6 +282,7 @@ The status response also links the history artifacts:
     "window_history_jsonl": "window_history.jsonl",
     "window_history_tsv": "window_history.tsv",
     "window_history_summary_json": "window_history_summary.json",
+    "runtime_control_state_json": "runtime_control_state.json",
     "validation_history_jsonl": "validation_history.jsonl",
     "validation_history_summary_json": "validation_history_summary.json"
   }

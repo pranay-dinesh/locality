@@ -38,6 +38,7 @@ LIVE_WINDOW_HISTORY_ROW_SCHEMA = "locality-live-window-history-row-v1"
 LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA = "locality-live-window-history-summary-v1"
 LIVE_VALIDATION_HISTORY_ROW_SCHEMA = "locality-live-validation-history-row-v1"
 LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA = "locality-live-validation-history-summary-v1"
+LIVE_RUNTIME_CONTROL_STATE_SCHEMA = "locality-live-runtime-control-state-v1"
 LIVE_VALIDATION_HANDOFF_SCHEMA = "locality-live-validation-handoff-v1"
 LIVE_EXPERIMENT_PLAN_SCHEMA = "locality-live-experiment-plan-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
@@ -83,12 +84,15 @@ class LiveWindowArtifacts:
     recommendation_json: Path
     experiment_plan_json: Path
     experiment_plan_markdown: Path
+    runtime_control_state_json: Path
+    runtime_control_state_markdown: Path
     validation_handoff_json: Path
     validation_handoff_markdown: Path
     snapshot_dir: Path
     report: dict[str, Any]
     recommendation: dict[str, Any]
     experiment_plan: dict[str, Any]
+    runtime_control_state: dict[str, Any]
     validation_handoff: dict[str, Any]
 
 
@@ -194,6 +198,9 @@ def build_live_connector_handler(
             if path == "/locality/experiment-plan":
                 self._send_json_file(out_dir / "experiment_plan.json")
                 return
+            if path == "/locality/control-state":
+                self._send_json_file(out_dir / "runtime_control_state.json")
+                return
             if path == "/locality/live-window":
                 self._send_json_file(out_dir / "live_window_report.json")
                 return
@@ -227,6 +234,7 @@ def build_live_connector_handler(
 def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     recommendation = _read_json_file(out_dir / "current_recommendation.json")
     experiment_plan = _read_json_file(out_dir / "experiment_plan.json")
+    runtime_control_state = _read_json_file(out_dir / "runtime_control_state.json")
     report = _read_json_file(out_dir / "live_window_report.json")
     validation_handoff = _read_json_file(out_dir / "validation_handoff.json")
     validation_history = _read_json_file(out_dir / "validation_history_summary.json")
@@ -300,6 +308,15 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             else "missing"
         ),
         "experiment_plan": _status_experiment_plan(experiment_plan),
+        "runtime_control_state_status": (
+            str(runtime_control_state.get("state"))
+            if isinstance(runtime_control_state, dict)
+            and runtime_control_state.get("state") is not None
+            else "missing"
+        ),
+        "runtime_control_state": _status_runtime_control_state(
+            runtime_control_state
+        ),
         "validation_history_status": (
             str(validation_history.get("status"))
             if isinstance(validation_history, dict)
@@ -315,6 +332,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "status": "/locality/status",
             "recommendation": "/locality/recommendation",
             "experiment_plan": "/locality/experiment-plan",
+            "control_state": "/locality/control-state",
             "live_window": "/locality/live-window",
             "history_summary": "/locality/history-summary",
             "validation_history": "/locality/validation-history",
@@ -326,6 +344,8 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "current_recommendation_json": "current_recommendation.json",
             "experiment_plan_json": "experiment_plan.json",
             "experiment_plan_markdown": "experiment_plan.md",
+            "runtime_control_state_json": "runtime_control_state.json",
+            "runtime_control_state_markdown": "runtime_control_state.md",
             "validation_handoff_json": "validation_handoff.json",
             "validation_handoff_markdown": "validation_handoff.md",
             "window_history_jsonl": "window_history.jsonl",
@@ -478,6 +498,8 @@ def write_live_window_artifacts(
     recommendation_json = out_dir / "current_recommendation.json"
     experiment_plan_json = out_dir / "experiment_plan.json"
     experiment_plan_markdown = out_dir / "experiment_plan.md"
+    runtime_control_state_json = out_dir / "runtime_control_state.json"
+    runtime_control_state_markdown = out_dir / "runtime_control_state.md"
     validation_handoff_json = out_dir / "validation_handoff.json"
     validation_handoff_markdown = out_dir / "validation_handoff.md"
     _write_json_atomic(report_json, report)
@@ -512,6 +534,19 @@ def write_live_window_artifacts(
         render_live_validation_handoff_markdown(validation_handoff),
     )
     _write_json_atomic(snapshot_dir / "validation_handoff.json", validation_handoff)
+    runtime_control_state = _write_live_runtime_control_state(
+        out_dir=out_dir,
+        generated_at=generated_at,
+        report=report,
+        recommendation=recommendation,
+        experiment_plan=experiment_plan,
+        validation_handoff=validation_handoff,
+        validation_history=_read_json_file(out_dir / "validation_history_summary.json"),
+    )
+    _write_json_atomic(
+        snapshot_dir / "runtime_control_state.json",
+        runtime_control_state,
+    )
     return LiveWindowArtifacts(
         out_dir=out_dir,
         report_json=report_json,
@@ -519,12 +554,15 @@ def write_live_window_artifacts(
         recommendation_json=recommendation_json,
         experiment_plan_json=experiment_plan_json,
         experiment_plan_markdown=experiment_plan_markdown,
+        runtime_control_state_json=runtime_control_state_json,
+        runtime_control_state_markdown=runtime_control_state_markdown,
         validation_handoff_json=validation_handoff_json,
         validation_handoff_markdown=validation_handoff_markdown,
         snapshot_dir=snapshot_dir,
         report=report,
         recommendation=recommendation,
         experiment_plan=experiment_plan,
+        runtime_control_state=runtime_control_state,
         validation_handoff=validation_handoff,
     )
 
@@ -1365,7 +1403,405 @@ def record_live_validation_history(
         run_dir / "validation_history_summary.md",
         render_validation_history_summary_markdown(history_summary),
     )
+    _write_live_runtime_control_state(
+        out_dir=run_dir,
+        generated_at=datetime.now(tz=UTC),
+        validation_history=history_summary,
+    )
     return history_summary
+
+
+def _write_live_runtime_control_state(
+    *,
+    out_dir: Path,
+    generated_at: datetime,
+    report: dict[str, Any] | None = None,
+    recommendation: dict[str, Any] | None = None,
+    experiment_plan: dict[str, Any] | None = None,
+    validation_handoff: dict[str, Any] | None = None,
+    validation_history: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    state = _build_live_runtime_control_state(
+        generated_at=generated_at,
+        report=report or _read_json_file(out_dir / "live_window_report.json"),
+        recommendation=recommendation
+        or _read_json_file(out_dir / "current_recommendation.json"),
+        experiment_plan=experiment_plan
+        or _read_json_file(out_dir / "experiment_plan.json"),
+        validation_handoff=validation_handoff
+        or _read_json_file(out_dir / "validation_handoff.json"),
+        validation_history=validation_history
+        or _read_json_file(out_dir / "validation_history_summary.json"),
+    )
+    _write_json_atomic(out_dir / "runtime_control_state.json", state)
+    _write_text_atomic(
+        out_dir / "runtime_control_state.md",
+        render_live_runtime_control_state_markdown(state),
+    )
+    return state
+
+
+def _build_live_runtime_control_state(
+    *,
+    generated_at: datetime,
+    report: Any,
+    recommendation: Any,
+    experiment_plan: Any,
+    validation_handoff: Any,
+    validation_history: Any,
+) -> dict[str, Any]:
+    report_payload = _dict_value(report)
+    recommendation_payload = _dict_value(recommendation)
+    plan = _dict_value(experiment_plan)
+    handoff = _dict_value(validation_handoff)
+    history = _dict_value(validation_history)
+    latest_validation = _dict_value(history.get("latest_validation"))
+    validation_applies = _runtime_validation_applies_to_plan(
+        experiment_plan=plan,
+        latest_validation=latest_validation,
+    )
+    decision = _runtime_control_decision(
+        recommendation=recommendation_payload,
+        experiment_plan=plan,
+        validation_handoff=handoff,
+        validation_history=history,
+        latest_validation=latest_validation,
+    )
+    policy = _dict_value(recommendation_payload.get("policy"))
+    candidate = _dict_value(plan.get("candidate")) or _runtime_control_candidate(policy)
+    readiness = _dict_value(report_payload.get("validation_readiness")) or _dict_value(
+        recommendation_payload.get("validation_readiness")
+    )
+    provider_context = _dict_value(report_payload.get("provider_context")) or _dict_value(
+        plan.get("provider_context")
+    )
+    return {
+        "schema": LIVE_RUNTIME_CONTROL_STATE_SCHEMA,
+        "generated_at_utc": generated_at.isoformat(),
+        "mode": "external-connector-control-state",
+        "dry_run_only": True,
+        "runtime_mutation_allowed": False,
+        "state": decision["state"],
+        "allowed_next_action": decision["allowed_next_action"],
+        "reason": decision["reason"],
+        "candidate": {
+            "label": candidate.get("label"),
+            "replay_policy": candidate.get("replay_policy"),
+            "lease_ms": candidate.get("lease_ms"),
+            "min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        },
+        "recommendation": {
+            "status": recommendation_payload.get("status", "missing"),
+            "claim_readiness": readiness.get("claim_readiness", "missing"),
+            "policy_label": policy.get("label"),
+        },
+        "experiment_plan": {
+            "status": plan.get("status", "missing"),
+            "plan_id": plan.get("plan_id"),
+            "plan_type": plan.get("plan_type"),
+            "trial_arm_count": len(_list_value(plan.get("trial_arms"))),
+        },
+        "validation_handoff": {
+            "status": handoff.get("status", "missing"),
+            "stable_enough_for_claim": _dict_value(
+                handoff.get("history_stability")
+            ).get("stable_enough_for_claim", False),
+            "history_stability_status": _dict_value(
+                handoff.get("history_stability")
+            ).get("status", "missing"),
+        },
+        "validation_history": {
+            "status": history.get("status", "missing"),
+            "validation_count": history.get("validation_count", 0),
+            "applies_to_current_plan": validation_applies,
+            "latest_plan_evaluation": latest_validation.get(
+                "plan_evaluation_status"
+            ),
+            "latest_verdict": latest_validation.get("verdict"),
+            "observed_winner_label": latest_validation.get("observed_winner_label"),
+            "passed_comparison_count": latest_validation.get(
+                "passed_comparison_count"
+            ),
+            "tied_comparison_count": latest_validation.get("tied_comparison_count"),
+            "failed_comparison_count": latest_validation.get("failed_comparison_count"),
+        },
+        "provider_context": provider_context,
+        "required_artifacts": _runtime_control_required_artifacts(decision["state"]),
+        "risk_flags": decision["risk_flags"],
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": (
+                "policy labels, readiness states, validation counts, provider labels, "
+                "risk flags, and artifact names only"
+            ),
+        },
+        "control_boundary": (
+            "This object is a polling contract for external Locality wrappers. It "
+            "never authorizes automatic provider mutation; production changes still "
+            "require the named validation artifacts and human/operator review."
+        ),
+        "evidence_boundary": (
+            "Control state is derived from proxy-visible connector artifacts and "
+            "compact validation history. It is not engine-internal KV-cache truth or "
+            "a provider billing-efficiency guarantee."
+        ),
+    }
+
+
+def render_live_runtime_control_state_markdown(state: dict[str, Any]) -> str:
+    candidate = _dict_value(state.get("candidate"))
+    recommendation = _dict_value(state.get("recommendation"))
+    plan = _dict_value(state.get("experiment_plan"))
+    handoff = _dict_value(state.get("validation_handoff"))
+    validation = _dict_value(state.get("validation_history"))
+    provider_context = _dict_value(state.get("provider_context"))
+    lines = [
+        "# Locality Runtime Control State",
+        "",
+        f"State: `{state['state']}`",
+        f"Allowed next action: `{state['allowed_next_action']}`",
+        f"Runtime mutation allowed: `{state['runtime_mutation_allowed']}`",
+        "",
+        str(state["reason"]),
+        "",
+        "## Candidate",
+        "",
+        "| Field | Value |",
+        "|---|---:|",
+        f"| Label | {_format_optional_text(candidate.get('label'))} |",
+        f"| Replay policy | {_format_optional_text(candidate.get('replay_policy'))} |",
+        f"| Lease ms | {_format_optional_text(candidate.get('lease_ms'))} |",
+        f"| Min prefix tokens | {_format_optional_text(candidate.get('min_prefix_tokens'))} |",
+        "",
+        "## Evidence State",
+        "",
+        "| Signal | Value |",
+        "|---|---:|",
+        f"| Recommendation | {_format_optional_text(recommendation.get('status'))} |",
+        f"| Claim readiness | {_format_optional_text(recommendation.get('claim_readiness'))} |",
+        f"| Experiment plan | {_format_optional_text(plan.get('status'))} |",
+        f"| Handoff | {_format_optional_text(handoff.get('status'))} |",
+        f"| History stability | {_format_optional_text(handoff.get('history_stability_status'))} |",
+        f"| Stable enough for claim | {_format_optional_text(handoff.get('stable_enough_for_claim'))} |",
+        f"| Validation history | {_format_optional_text(validation.get('status'))} |",
+        f"| Validation applies to current plan | {_format_optional_text(validation.get('applies_to_current_plan'))} |",
+        f"| Latest validation | {_format_optional_text(validation.get('latest_plan_evaluation'))} |",
+        f"| Observed winner | {_format_optional_text(validation.get('observed_winner_label'))} |",
+        "",
+        "## Provider Context",
+        "",
+        f"Provider: `{_format_optional_text(provider_context.get('provider_label'))}`",
+        f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
+        f"Deployment: `{_format_optional_text(provider_context.get('deployment_label'))}`",
+        "",
+    ]
+    risk_flags = [
+        flag for flag in _list_value(state.get("risk_flags")) if isinstance(flag, str)
+    ]
+    if risk_flags:
+        lines.extend(["## Risk Flags", ""])
+        lines.extend(f"- `{flag}`" for flag in risk_flags)
+        lines.append("")
+    lines.extend(["## Boundary", "", str(state["control_boundary"]), ""])
+    return "\n".join(lines)
+
+
+def _runtime_control_decision(
+    *,
+    recommendation: dict[str, Any],
+    experiment_plan: dict[str, Any],
+    validation_handoff: dict[str, Any],
+    validation_history: dict[str, Any],
+    latest_validation: dict[str, Any],
+) -> dict[str, Any]:
+    recommendation_status = str(recommendation.get("status", "missing"))
+    plan_status = str(experiment_plan.get("status", "missing"))
+    handoff_status = str(validation_handoff.get("status", "missing"))
+    history_status = str(validation_history.get("status", "missing"))
+    validation_applies = _runtime_validation_applies_to_plan(
+        experiment_plan=experiment_plan,
+        latest_validation=latest_validation,
+    )
+    stale_validation = bool(latest_validation) and not validation_applies
+    latest_plan_evaluation = _string_value(
+        latest_validation.get("plan_evaluation_status")
+    )
+    if stale_validation:
+        history_status = "stale"
+        latest_plan_evaluation = None
+    stable_enough = (
+        _dict_value(validation_handoff.get("history_stability")).get(
+            "stable_enough_for_claim"
+        )
+        is True
+    )
+    if latest_plan_evaluation == "pass" and history_status == "validated":
+        return _runtime_decision_with_stale_flag(
+            {
+                "state": "validated",
+                "allowed_next_action": "prepare_operator_review",
+                "reason": (
+                    "Latest controlled validation passed the experiment plan. "
+                    "Prepare a review packet before any external wrapper applies "
+                    "the candidate."
+                ),
+                "risk_flags": ["human_review_required"],
+            },
+            stale_validation=stale_validation,
+        )
+    if latest_plan_evaluation == "fail" or history_status == "failed":
+        return _runtime_decision_with_stale_flag(
+            {
+                "state": "rollback-required",
+                "allowed_next_action": "revert_external_candidate",
+                "reason": (
+                    "Latest controlled validation failed the experiment plan. If an "
+                    "external sandbox applied the candidate, revert to a validated "
+                    "baseline and collect fresh evidence."
+                ),
+                "risk_flags": [
+                    "candidate_failed_validation",
+                    "external_revert_required",
+                ],
+            },
+            stale_validation=stale_validation,
+        )
+    if latest_plan_evaluation == "mixed" or history_status == "mixed":
+        return _runtime_decision_with_stale_flag(
+            {
+                "state": "hold",
+                "allowed_next_action": "collect_followup_validation",
+                "reason": (
+                    "Latest validation was mixed. Keep the candidate out of "
+                    "production promotion and run a follow-up comparison with the "
+                    "same plan."
+                ),
+                "risk_flags": ["mixed_validation", "promotion_blocked"],
+            },
+            stale_validation=stale_validation,
+        )
+    if recommendation_status == "error" or plan_status == "blocked" or handoff_status == "blocked":
+        return _runtime_decision_with_stale_flag(
+            {
+                "state": "blocked",
+                "allowed_next_action": "fix_window",
+                "reason": (
+                    "The current connector window is blocked or errored. Fix the "
+                    "trace, provider labels, or probe support before validation."
+                ),
+                "risk_flags": ["connector_window_blocked"],
+            },
+            stale_validation=stale_validation,
+        )
+    if (
+        recommendation_status == "ready"
+        and plan_status == "ready"
+        and handoff_status == "ready"
+        and stable_enough
+    ):
+        return _runtime_decision_with_stale_flag(
+            {
+                "state": "validation-ready",
+                "allowed_next_action": "collect_controlled_validation",
+                "reason": (
+                    "Recommendation, experiment plan, and handoff are ready across a "
+                    "stable-enough window history. Collect the controlled live "
+                    "comparison."
+                ),
+                "risk_flags": ["validation_required"],
+            },
+            stale_validation=stale_validation,
+        )
+    if recommendation_status == "ready" and plan_status == "ready":
+        return _runtime_decision_with_stale_flag(
+            {
+                "state": "stabilizing",
+                "allowed_next_action": "continue_observing_until_stable",
+                "reason": (
+                    "A candidate exists, but the connector has not yet seen enough "
+                    "stable live windows for a stronger validation handoff."
+                ),
+                "risk_flags": ["history_not_stable"],
+            },
+            stale_validation=stale_validation,
+        )
+    return _runtime_decision_with_stale_flag(
+        {
+            "state": "observing",
+            "allowed_next_action": "continue_observing",
+            "reason": "Collect more live-window evidence before choosing a candidate.",
+            "risk_flags": ["insufficient_live_evidence"],
+        },
+        stale_validation=stale_validation,
+    )
+
+
+def _runtime_decision_with_stale_flag(
+    decision: dict[str, Any],
+    *,
+    stale_validation: bool,
+) -> dict[str, Any]:
+    if not stale_validation:
+        return decision
+    risk_flags = [
+        flag for flag in _list_value(decision.get("risk_flags")) if isinstance(flag, str)
+    ]
+    if "stale_validation_history" not in risk_flags:
+        risk_flags.append("stale_validation_history")
+    return {**decision, "risk_flags": risk_flags}
+
+
+def _runtime_validation_applies_to_plan(
+    *,
+    experiment_plan: dict[str, Any],
+    latest_validation: dict[str, Any],
+) -> bool:
+    if not latest_validation:
+        return False
+    if latest_validation.get("plan_id") != experiment_plan.get("plan_id"):
+        return False
+    candidate = _dict_value(experiment_plan.get("candidate"))
+    latest_policy = _string_value(latest_validation.get("candidate_replay_policy"))
+    if latest_policy is None:
+        return True
+    return latest_policy == candidate.get("replay_policy")
+
+
+def _runtime_control_candidate(policy: dict[str, Any]) -> dict[str, Any]:
+    if not policy:
+        return {}
+    return {
+        "label": policy.get("label"),
+        "replay_policy": _candidate_replay_policy(policy),
+        "lease_ms": policy.get("lease_ms"),
+        "min_prefix_tokens": policy.get("min_prefix_tokens"),
+    }
+
+
+def _runtime_control_required_artifacts(state: str) -> list[str]:
+    base = [
+        "live_window_report.json",
+        "current_recommendation.json",
+        "experiment_plan.json",
+        "validation_handoff.json",
+        "window_history_summary.json",
+    ]
+    if state in {"validated", "hold", "rollback-required"}:
+        return [
+            *base,
+            "validation_history_summary.json",
+            "live_connect_validation_summary.json",
+            "policy_validation_ledger.json",
+        ]
+    if state in {"validation-ready", "stabilizing"}:
+        return [
+            *base,
+            "autolocality/best_policy.json",
+            "reports/agent_locality_compare/agent_locality_lease_comparison_summary.json",
+        ]
+    return base
 
 
 def render_validation_history_summary_markdown(summary: dict[str, Any]) -> str:
@@ -2031,6 +2467,8 @@ def _build_live_window_report(
         "current_recommendation_json": "current_recommendation.json",
         "experiment_plan_json": "experiment_plan.json",
         "experiment_plan_markdown": "experiment_plan.md",
+        "runtime_control_state_json": "runtime_control_state.json",
+        "runtime_control_state_markdown": "runtime_control_state.md",
         "validation_handoff_json": "validation_handoff.json",
         "validation_handoff_markdown": "validation_handoff.md",
         "window_history_jsonl": "window_history.jsonl",
@@ -2712,6 +3150,31 @@ def _status_latest_validation(value: Any) -> dict[str, Any]:
         "tied_comparison_count": latest.get("tied_comparison_count"),
         "failed_comparison_count": latest.get("failed_comparison_count"),
         "validation_count": history.get("validation_count"),
+    }
+
+
+def _status_runtime_control_state(value: Any) -> dict[str, Any]:
+    state = _dict_value(value)
+    if not state:
+        return {}
+    candidate = _dict_value(state.get("candidate"))
+    validation = _dict_value(state.get("validation_history"))
+    return {
+        "state": state.get("state"),
+        "allowed_next_action": state.get("allowed_next_action"),
+        "runtime_mutation_allowed": state.get("runtime_mutation_allowed"),
+        "candidate": {
+            "label": candidate.get("label"),
+            "replay_policy": candidate.get("replay_policy"),
+            "lease_ms": candidate.get("lease_ms"),
+            "min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        },
+        "validation_history_status": validation.get("status"),
+        "validation_applies_to_current_plan": validation.get(
+            "applies_to_current_plan"
+        ),
+        "latest_plan_evaluation": validation.get("latest_plan_evaluation"),
+        "risk_flags": state.get("risk_flags", []),
     }
 
 
