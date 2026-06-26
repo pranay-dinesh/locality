@@ -17,6 +17,11 @@ from locality.trace_check import RAW_TEXT_KEYS, SECRET_PATTERNS
 
 LIVE_CONNECT_CHECK_SCHEMA = "locality-live-connect-check-v1"
 Status = Literal["pass", "warn", "fail"]
+LOCAL_PATH_PRIVACY_PATTERNS = (
+    r"\b[A-Za-z]:[\\/][^\s`'\")]+",
+    r"(?<![A-Za-z0-9_.-])\\\\[^\\/\s`'\"]+[\\/][^\s`'\"]+",
+    r"(?<!:)\/(?:Users|home|tmp|private\/var|var\/folders)\/[^\s`'\")]+",
+)
 
 _REQUIRED_ARTIFACTS = (
     "live_window_report.json",
@@ -397,7 +402,7 @@ def _check_raw_text_and_secret_absence(
         "raw_text_and_secret_absent",
         "pass",
         "checked live report, recommendation, handoff, and history summary",
-        "No raw text fields or common secret patterns were found.",
+        "No raw text fields, local paths, or common secret patterns were found.",
     )
 
 
@@ -550,6 +555,10 @@ def _raw_text_and_secret_findings(value: Any, *, path: str) -> list[str]:
         for index, item in enumerate(value):
             findings.extend(_raw_text_and_secret_findings(item, path=f"{path}[{index}]"))
     elif isinstance(value, str):
+        for pattern in LOCAL_PATH_PRIVACY_PATTERNS:
+            if re.search(pattern, value):
+                findings.append(f"{path}: local-path-like string")
+                return findings
         for pattern in SECRET_PATTERNS:
             if re.search(pattern, value):
                 findings.append(f"{path}: secret-like string")
