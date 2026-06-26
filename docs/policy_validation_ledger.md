@@ -44,6 +44,11 @@ warm TTFT, p95 TTFT, token rate, switches, and worker imbalance. Positive is
 better for prefix hit and token rate; negative is better for latency, switches,
 and imbalance.
 
+When the prediction comes from AutoLocality, the ledger also preserves
+`prediction_context_phase_signals`: the sanitized phase-shift, phase-entry
+prefix-token, cache-hot follow-up, prefill/decode proxy, response-cache, and
+compaction counters that made the policy worth validating.
+
 ## Input
 
 Prediction input can be:
@@ -77,12 +82,13 @@ policy. This matches the shape written by the vLLM agent-locality lease probe:
 ## Privacy
 
 The ledger only records policy labels, routing counters, latency summaries,
-prefix-hit ratios, and token-rate summaries. It does not write prompts,
-completions, tool outputs, code, logs, secrets, or customer text. Absolute local
-prediction and validation evidence paths are redacted in the JSON and Markdown
-outputs so ledgers can be shared with the evidence packet. Ledger creation also
-scans prediction and validation JSON for raw-text field names and common
-secret-like strings before writing report artifacts.
+prefix-hit ratios, token-rate summaries, and sanitized prediction phase counters.
+It does not write prompts, completions, tool outputs, code, logs, secrets, or
+customer text. Absolute local prediction and validation evidence paths are
+redacted in the JSON and Markdown outputs so ledgers can be shared with the
+evidence packet. Ledger creation also scans prediction and validation JSON for
+raw-text field names and common secret-like strings before writing report
+artifacts.
 
 ## Why This Matters
 

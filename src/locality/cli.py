@@ -2041,6 +2041,7 @@ def _connect_validation_summary_to_dict(
                 ledger.predicted_policy,
                 ledger.predicted_lease_ms,
             ),
+            "context_phase_signals": ledger.prediction_context_phase_signals,
         },
         "observed_winner": (
             {
@@ -2092,6 +2093,27 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         for item in metrics.get("baseline_deltas", [])
         if isinstance(item, dict)
     ]
+    phase = prediction.get("context_phase_signals")
+    phase_lines = (
+        [
+            "## Prediction Context Phase Signals",
+            "",
+            "| Signal | Value |",
+            "|---|---:|",
+            f"| Distinct context phases | {phase.get('phase_count')} |",
+            f"| Same-session phase shifts | {phase.get('phase_shift_count')} |",
+            f"| Phase-entry prefix tokens | {phase.get('phase_entry_prefix_tokens')} |",
+            f"| Cache-hot follow-up prefix tokens | {phase.get('cache_hot_followup_prefix_tokens')} |",
+            f"| Prefill-bound proxy rows | {phase.get('prefill_bound_proxy_row_count')} |",
+            f"| Decode-bound proxy rows | {phase.get('decode_bound_proxy_row_count')} |",
+            f"| Response-cache saved token proxy | {phase.get('response_cache_saved_tokens_proxy')} |",
+            f"| Missed duplicate-response token proxy | {phase.get('response_cache_missed_duplicate_tokens_proxy')} |",
+            f"| Compaction opportunity tokens | {phase.get('compaction_opportunity_tokens')} |",
+            "",
+        ]
+        if isinstance(phase, dict)
+        else []
+    )
     lines = [
         "# Locality Live Connect Validation Summary",
         "",
@@ -2102,6 +2124,7 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         "",
         str(payload["reason"]),
         "",
+        *phase_lines,
         "## Validation Deltas",
         "",
         "Direction: `prediction_minus_baseline`.",

@@ -117,7 +117,9 @@ requires the history-stability gate to pass. Its output directory contains a
 self-contained `connect_check/`, `policy_validation_ledger.json/.md`, and
 `live_connect_validation_summary.json/.md`. The summary includes
 prediction-minus-baseline deltas for prefix-hit ratio, warm TTFT, p95 TTFT,
-token rate, switches, and worker imbalance.
+token rate, switches, and worker imbalance. When the prediction artifact carries
+AutoLocality `context_phase_signals`, the validation summary keeps those
+sanitized phase counters alongside the predicted winner.
 
 Create a single review packet after the validation ledger is written:
 

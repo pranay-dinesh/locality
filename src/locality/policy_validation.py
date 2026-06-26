@@ -33,6 +33,7 @@ class PolicyValidationLedger:
     prediction_scenario: str | None
     predicted_policy: ReplayPolicy
     predicted_lease_ms: int | None
+    prediction_context_phase_signals: dict[str, Any] | None
     observed_winner: PolicyValidationObservation | None
     observations: tuple[PolicyValidationObservation, ...]
     verdict: ValidationVerdict
@@ -56,6 +57,10 @@ def run_policy_validation_ledger(
         prediction,
         scenario_name=prediction_scenario,
     )
+    prediction_context_phase_signals = _prediction_context_phase_signals(
+        prediction,
+        scenario_name=prediction_scenario,
+    )
     observations = _observations_from_validation(validation)
     observed_winner = _select_observed_winner(observations)
     verdict, reason = _validation_verdict(
@@ -71,6 +76,7 @@ def run_policy_validation_ledger(
         prediction_scenario=prediction_scenario,
         predicted_policy=predicted_policy,
         predicted_lease_ms=predicted_lease_ms,
+        prediction_context_phase_signals=prediction_context_phase_signals,
         observed_winner=observed_winner,
         observations=observations,
         verdict=verdict,
@@ -110,6 +116,7 @@ def policy_validation_ledger_to_dict(ledger: PolicyValidationLedger) -> dict[str
             "lease_ms": ledger.predicted_lease_ms,
             "label": _policy_label(ledger.predicted_policy, ledger.predicted_lease_ms),
         },
+        "prediction_context_phase_signals": ledger.prediction_context_phase_signals,
         "observed_winner": (
             _observation_to_dict(ledger.observed_winner)
             if ledger.observed_winner is not None
@@ -218,6 +225,27 @@ def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> 
             )
         )
 
+    if ledger.prediction_context_phase_signals is not None:
+        phase = ledger.prediction_context_phase_signals
+        lines.extend(
+            [
+                "",
+                "## Prediction Context Phase Signals",
+                "",
+                "| Signal | Value |",
+                "|---|---:|",
+                f"| Distinct context phases | {phase.get('phase_count')} |",
+                f"| Same-session phase shifts | {phase.get('phase_shift_count')} |",
+                f"| Phase-entry prefix tokens | {phase.get('phase_entry_prefix_tokens')} |",
+                f"| Cache-hot follow-up prefix tokens | {phase.get('cache_hot_followup_prefix_tokens')} |",
+                f"| Prefill-bound proxy rows | {phase.get('prefill_bound_proxy_row_count')} |",
+                f"| Decode-bound proxy rows | {phase.get('decode_bound_proxy_row_count')} |",
+                f"| Response-cache saved token proxy | {phase.get('response_cache_saved_tokens_proxy')} |",
+                f"| Missed duplicate-response token proxy | {phase.get('response_cache_missed_duplicate_tokens_proxy')} |",
+                f"| Compaction opportunity tokens | {phase.get('compaction_opportunity_tokens')} |",
+            ]
+        )
+
     lines.extend(
         [
             "",
@@ -304,6 +332,45 @@ def _predicted_policy_from_report(
         winner = _dict_value(scenario.get("winner"))
         return _coerce_policy(winner.get("policy")), _optional_int(winner.get("lease_ms"))
     raise ValueError(f"unsupported prediction schema: {schema or '<missing>'}")
+
+
+def _prediction_context_phase_signals(
+    payload: dict[str, Any],
+    *,
+    scenario_name: str | None = None,
+) -> dict[str, Any] | None:
+    signals = payload.get("context_phase_signals")
+    if isinstance(signals, dict):
+        return _shareable_context_phase_signals(signals)
+    if str(payload.get("schema") or "") == "locality-autolocality-suite-v1":
+        scenario = _prediction_scenario_from_autolocality_suite(
+            payload,
+            scenario_name=scenario_name,
+        )
+        scenario_signals = scenario.get("context_phase_signals")
+        if isinstance(scenario_signals, dict):
+            return _shareable_context_phase_signals(scenario_signals)
+    return None
+
+
+def _shareable_context_phase_signals(signals: dict[str, Any]) -> dict[str, Any]:
+    allowed_keys = (
+        "phase_key_source",
+        "phase_count",
+        "phase_shift_count",
+        "phase_shift_session_count",
+        "phase_entry_prefix_tokens",
+        "cache_hot_followup_row_count",
+        "cache_hot_followup_prefix_tokens",
+        "prefill_bound_proxy_row_count",
+        "decode_bound_proxy_row_count",
+        "response_cache_saved_tokens_proxy",
+        "response_cache_missed_duplicate_tokens_proxy",
+        "compaction_opportunity_tokens",
+        "policy_opportunities",
+        "signal_boundary",
+    )
+    return {key: signals.get(key) for key in allowed_keys if key in signals}
 
 
 def _prediction_scenario_from_autolocality_suite(

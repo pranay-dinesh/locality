@@ -136,7 +136,19 @@ def test_policy_validation_ledger_accepts_autotune_prediction(tmp_path: Path) ->
 
     assert ledger.predicted_policy == "agent-locality-lease"
     assert ledger.predicted_lease_ms == 250
+    assert ledger.prediction_context_phase_signals is not None
+    assert ledger.prediction_context_phase_signals["phase_count"] == 2
     assert ledger.verdict == "confirmed"
+    summary = json.loads(
+        (
+            tmp_path / "autotune-ledger" / "policy_validation_ledger.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert summary["prediction_context_phase_signals"]["phase_shift_count"] == 1
+    markdown = (
+        tmp_path / "autotune-ledger" / "policy_validation_ledger.md"
+    ).read_text(encoding="utf-8")
+    assert "Prediction Context Phase Signals" in markdown
 
 
 def test_policy_validation_ledger_accepts_autolocality_best_policy(
@@ -166,6 +178,7 @@ def test_policy_validation_ledger_accepts_autolocality_best_policy(
 
     assert ledger.predicted_policy == "agent-locality-lease"
     assert ledger.predicted_lease_ms == 250
+    assert ledger.prediction_context_phase_signals is not None
     assert ledger.verdict == "confirmed"
     summary = json.loads(
         (
@@ -173,6 +186,7 @@ def test_policy_validation_ledger_accepts_autolocality_best_policy(
         ).read_text(encoding="utf-8")
     )
     assert summary["prediction"]["label"] == "agent-locality-lease@250ms"
+    assert summary["prediction_context_phase_signals"]["compaction_opportunity_tokens"] == 420
 
 
 def test_policy_validation_ledger_rejects_raw_text_validation_evidence(

@@ -245,6 +245,13 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert live_summary["validation_metrics"]["predicted_observation"]["label"] == (
         "agent-locality-lease@250ms"
     )
+    assert live_summary["prediction"]["context_phase_signals"]["phase_count"] == 2
+    assert (
+        live_summary["prediction"]["context_phase_signals"][
+            "cache_hot_followup_prefix_tokens"
+        ]
+        == 9000
+    )
     deltas = {
         item["baseline_label"]: item
         for item in live_summary["validation_metrics"]["baseline_deltas"]
@@ -262,6 +269,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         tmp_path / "connect-ledger" / "live_connect_validation_summary.md"
     ).read_text(encoding="utf-8")
     assert "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | -11 | 0 |" in summary_md
+    assert "Prediction Context Phase Signals" in summary_md
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")
