@@ -12,7 +12,7 @@ flowchart LR
     Gateway --> Trace["Sanitized packet files<br/>agent_trace.jsonl<br/>request_dump.jsonl"]
     Trace --> Connect["Live Connect<br/>rolling advisory loop"]
     Metrics["Optional aggregate metrics<br/>/metrics"] --> Connect
-    Connect --> LiveReport["live_window_report<br/>current_recommendation<br/>AutoLocality artifacts"]
+    Connect --> LiveReport["live_window_report<br/>current_recommendation<br/>validation_handoff<br/>AutoLocality artifacts"]
     Probe["Probe scripts<br/>local or Modal"] --> Gateway
     Trace --> ReplayLab["Policy Replay Lab<br/>round-robin vs affinity vs prefix-aware fallback vs leases"]
     ReplayLab --> ReplayReport["Replay report<br/>winner, deltas, privacy contract"]
@@ -48,8 +48,10 @@ and `window_history.tsv` rows, plus `window_history_summary.json` and Markdown,
 so a run can show whether recommendations and latency/cache proxy signals are
 stable across windows. Each report includes validation-readiness checks that
 separate connector smoke tests from windows with enough sanitized,
-proxy-visible evidence to justify a controlled live validation comparison. If a
-metrics URL is supplied, it records a sanitized inventory of relevant aggregate
+proxy-visible evidence to justify a controlled live validation comparison.
+`validation_handoff.json` turns that readiness into a bounded next-step
+checklist for live probe summaries and the policy validation ledger. If a metrics
+URL is supplied, it records a sanitized inventory of relevant aggregate
 Prometheus metric names, not the raw metrics body.
 
 The same local server exposes read-only inspection endpoints:

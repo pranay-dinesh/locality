@@ -10,6 +10,7 @@ from locality.agent_gateway import GatewayConfig, GatewayState
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_STATUS_SCHEMA,
+    LIVE_VALIDATION_HANDOFF_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
     build_live_connector_handler,
     scrape_metrics_snapshot,
@@ -39,6 +40,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.report_json.exists()
     assert artifacts.report_markdown.exists()
     assert artifacts.recommendation_json.exists()
+    assert artifacts.validation_handoff_json.exists()
+    assert artifacts.validation_handoff_markdown.exists()
     assert artifacts.snapshot_dir.exists()
     assert artifacts.report["schema"] == LIVE_WINDOW_REPORT_SCHEMA
     assert artifacts.report["status"] == "ready"
@@ -58,6 +61,14 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
         "validation-ready"
     )
+    assert artifacts.validation_handoff["schema"] == LIVE_VALIDATION_HANDOFF_SCHEMA
+    assert artifacts.validation_handoff["status"] == "ready"
+    assert artifacts.validation_handoff["claim_readiness"] == "validation-ready"
+    assert artifacts.validation_handoff["prediction"]["candidate_replay_policy"] == (
+        "agent-locality-lease"
+    )
+    assert "agent-locality-compare" in artifacts.validation_handoff["commands"]["compare"]
+    assert "policy-validation-ledger" in artifacts.validation_handoff["commands"]["ledger"]
     assert (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
     assert (artifacts.out_dir / "current_window" / "agent_trace.jsonl").exists()
     assert (artifacts.out_dir / "window_history.jsonl").exists()
@@ -68,6 +79,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
 
     report = json.loads(artifacts.report_json.read_text(encoding="utf-8"))
     assert report["artifacts"]["autolocality_best_policy"] == "autolocality/best_policy.json"
+    assert report["artifacts"]["validation_handoff_json"] == "validation_handoff.json"
     assert report["artifacts"]["window_history_jsonl"] == "window_history.jsonl"
     assert report["artifacts"]["window_history_summary_json"] == "window_history_summary.json"
     assert "Exact per-request KV-cache hits" in report["evidence_boundary"]
@@ -139,6 +151,9 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
     assert artifacts.recommendation["validation_readiness"]["claim_readiness"] == (
         "smoke-only"
     )
+    assert artifacts.validation_handoff["status"] == "collecting"
+    assert artifacts.validation_handoff["commands"] == {}
+    assert artifacts.validation_handoff["blockers"][0]["name"] == "recommendation_ready"
     assert not (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
 
 
@@ -178,15 +193,19 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         recommendation = get_json(server.server_port, "/locality/recommendation")
         live_window = get_json(server.server_port, "/locality/live-window")
         history_summary = get_json(server.server_port, "/locality/history-summary")
+        validation_handoff = get_json(server.server_port, "/locality/validation-handoff")
         health = get_json(server.server_port, "/health")
 
         assert status["schema"] == LIVE_CONNECTOR_STATUS_SCHEMA
         assert status["status"] == "ready"
         assert status["validation_readiness_status"] == "pass"
         assert status["claim_readiness"] == "validation-ready"
+        assert status["validation_handoff_status"] == "ready"
         assert status["endpoints"]["recommendation"] == "/locality/recommendation"
         assert status["endpoints"]["history_summary"] == "/locality/history-summary"
+        assert status["endpoints"]["validation_handoff"] == "/locality/validation-handoff"
         assert status["artifacts"]["window_history_tsv"] == "window_history.tsv"
+        assert status["artifacts"]["validation_handoff_json"] == "validation_handoff.json"
         assert status["artifacts"]["window_history_summary_json"] == (
             "window_history_summary.json"
         )
@@ -201,6 +220,8 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert live_window["validation_readiness"]["required_status"] == "pass"
         assert history_summary["schema"] == "locality-live-window-history-summary-v1"
         assert history_summary["window_count"] == 1
+        assert validation_handoff["schema"] == LIVE_VALIDATION_HANDOFF_SCHEMA
+        assert validation_handoff["status"] == "ready"
         assert health["status"] == "ok"
     finally:
         server.shutdown()

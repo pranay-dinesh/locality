@@ -41,6 +41,8 @@ runs/locality_connect_<timestamp>/
   live_window_report.json
   live_window_report.md
   current_recommendation.json
+  validation_handoff.json
+  validation_handoff.md
   window_history.jsonl
   window_history.tsv
   window_history_summary.json
@@ -55,6 +57,7 @@ runs/locality_connect_<timestamp>/
     <timestamp>/
       live_window_report.json
       current_recommendation.json
+      validation_handoff.json
 ```
 
 `current_recommendation.json` is the machine-readable handoff. It is always
@@ -65,6 +68,12 @@ separates smoke-test windows from windows that have enough sanitized,
 proxy-visible evidence to justify a controlled live validation comparison.
 `current_recommendation.json` carries the same readiness summary so downstream
 tools do not have to infer claim strength from the recommendation status alone.
+
+`validation_handoff.json` and `validation_handoff.md` are the next-step bridge.
+When a window is validation-ready, they name the predicted policy, the live
+probe policy set, the comparison summary to collect, and the
+`policy-validation-ledger` command template. When the window is still thin, they
+list blockers instead of pretending a policy claim is ready.
 
 `window_history.jsonl` and `window_history.tsv` record one compact row per
 analysis refresh. Use them to see whether the recommendation is stable across
@@ -88,6 +97,7 @@ GET /locality/status
 GET /locality/recommendation
 GET /locality/live-window
 GET /locality/history-summary
+GET /locality/validation-handoff
 ```
 
 `/locality/status` returns a compact artifact-backed status object:
@@ -108,6 +118,7 @@ GET /locality/history-summary
 `/locality/recommendation` serves `current_recommendation.json`.
 `/locality/live-window` serves `live_window_report.json`.
 `/locality/history-summary` serves `window_history_summary.json`.
+`/locality/validation-handoff` serves `validation_handoff.json`.
 
 These endpoints are local inspection surfaces. They do not expose raw prompts,
 raw completions, raw metrics bodies, or raw KV tensors.

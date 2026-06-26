@@ -36,10 +36,16 @@ CURRENT_RECOMMENDATION_SCHEMA = "locality-current-recommendation-v1"
 LIVE_CONNECTOR_STATUS_SCHEMA = "locality-live-connector-status-v1"
 LIVE_WINDOW_HISTORY_ROW_SCHEMA = "locality-live-window-history-row-v1"
 LIVE_WINDOW_HISTORY_SUMMARY_SCHEMA = "locality-live-window-history-summary-v1"
+LIVE_VALIDATION_HANDOFF_SCHEMA = "locality-live-validation-handoff-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
 DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC = 300.0
 DEFAULT_CONNECT_MIN_REQUESTS = 4
 DEFAULT_CONNECT_METRICS_TIMEOUT_SEC = 1.0
+_LIVE_VALIDATION_PROBE_POLICIES = (
+    "round-robin",
+    "session-affinity",
+    "agent-locality-lease",
+)
 
 _RELEVANT_PROMETHEUS_NAME_PARTS = (
     "cache",
@@ -66,9 +72,12 @@ class LiveWindowArtifacts:
     report_json: Path
     report_markdown: Path
     recommendation_json: Path
+    validation_handoff_json: Path
+    validation_handoff_markdown: Path
     snapshot_dir: Path
     report: dict[str, Any]
     recommendation: dict[str, Any]
+    validation_handoff: dict[str, Any]
 
 
 def run_live_connector_server(
@@ -172,6 +181,9 @@ def build_live_connector_handler(
             if path == "/locality/history-summary":
                 self._send_json_file(out_dir / "window_history_summary.json")
                 return
+            if path == "/locality/validation-handoff":
+                self._send_json_file(out_dir / "validation_handoff.json")
+                return
             super().do_GET()
 
         def _send_json_file(self, path: Path) -> None:
@@ -193,6 +205,7 @@ def build_live_connector_handler(
 def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     recommendation = _read_json_file(out_dir / "current_recommendation.json")
     report = _read_json_file(out_dir / "live_window_report.json")
+    validation_handoff = _read_json_file(out_dir / "validation_handoff.json")
     recommendation_status = (
         str(recommendation.get("status"))
         if isinstance(recommendation, dict) and recommendation.get("status") is not None
@@ -207,6 +220,12 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
     summary = summary if isinstance(summary, dict) else {}
     readiness = report.get("validation_readiness") if isinstance(report, dict) else None
     readiness = readiness if isinstance(readiness, dict) else {}
+    handoff_status = (
+        str(validation_handoff.get("status"))
+        if isinstance(validation_handoff, dict)
+        and validation_handoff.get("status") is not None
+        else "missing"
+    )
     policy = recommendation.get("policy") if isinstance(recommendation, dict) else None
     return {
         "schema": LIVE_CONNECTOR_STATUS_SCHEMA,
@@ -220,6 +239,7 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
         "worker_count": summary.get("worker_count", 0),
         "validation_readiness_status": readiness.get("required_status", "missing"),
         "claim_readiness": readiness.get("claim_readiness", "missing"),
+        "validation_handoff_status": handoff_status,
         "policy": policy,
         "endpoints": {
             "health": "/health",
@@ -227,11 +247,14 @@ def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
             "recommendation": "/locality/recommendation",
             "live_window": "/locality/live-window",
             "history_summary": "/locality/history-summary",
+            "validation_handoff": "/locality/validation-handoff",
         },
         "artifacts": {
             "live_window_report_json": "live_window_report.json",
             "live_window_report_markdown": "live_window_report.md",
             "current_recommendation_json": "current_recommendation.json",
+            "validation_handoff_json": "validation_handoff.json",
+            "validation_handoff_markdown": "validation_handoff.md",
             "window_history_jsonl": "window_history.jsonl",
             "window_history_tsv": "window_history.tsv",
             "window_history_summary_json": "window_history_summary.json",
@@ -367,14 +390,27 @@ def write_live_window_artifacts(
     report_json = out_dir / "live_window_report.json"
     report_markdown = out_dir / "live_window_report.md"
     recommendation_json = out_dir / "current_recommendation.json"
+    validation_handoff_json = out_dir / "validation_handoff.json"
+    validation_handoff_markdown = out_dir / "validation_handoff.md"
+    validation_handoff = _build_live_validation_handoff(
+        generated_at=generated_at,
+        report=report,
+        recommendation=recommendation,
+    )
     _write_json_atomic(report_json, report)
     _write_text_atomic(report_markdown, render_live_window_markdown(report))
     _write_json_atomic(recommendation_json, recommendation)
+    _write_json_atomic(validation_handoff_json, validation_handoff)
+    _write_text_atomic(
+        validation_handoff_markdown,
+        render_live_validation_handoff_markdown(validation_handoff),
+    )
 
     snapshot_dir = _unique_snapshot_dir(out_dir / "windows", generated_at)
     snapshot_dir.mkdir(parents=True, exist_ok=True)
     _write_json_atomic(snapshot_dir / "live_window_report.json", report)
     _write_json_atomic(snapshot_dir / "current_recommendation.json", recommendation)
+    _write_json_atomic(snapshot_dir / "validation_handoff.json", validation_handoff)
     _record_window_history(
         out_dir=out_dir,
         report=report,
@@ -386,9 +422,12 @@ def write_live_window_artifacts(
         report_json=report_json,
         report_markdown=report_markdown,
         recommendation_json=recommendation_json,
+        validation_handoff_json=validation_handoff_json,
+        validation_handoff_markdown=validation_handoff_markdown,
         snapshot_dir=snapshot_dir,
         report=report,
         recommendation=recommendation,
+        validation_handoff=validation_handoff,
     )
 
 
@@ -546,6 +585,255 @@ def render_live_window_markdown(report: dict[str, Any]) -> str:
             lines.append(f"- `{label}`: `{path}`")
         lines.append("")
     return "\n".join(lines)
+
+
+def _build_live_validation_handoff(
+    *,
+    generated_at: datetime,
+    report: dict[str, Any],
+    recommendation: dict[str, Any],
+) -> dict[str, Any]:
+    readiness = _dict_value(report.get("validation_readiness"))
+    policy = _dict_value(recommendation.get("policy"))
+    best_baseline = _dict_value(recommendation.get("best_baseline"))
+    baseline_deltas = _dict_value(recommendation.get("baseline_deltas"))
+    candidate_replay_policy = _candidate_replay_policy(policy)
+    candidate_supported = _is_supported_validation_probe_policy(candidate_replay_policy)
+    blockers = _validation_handoff_blockers(
+        recommendation=recommendation,
+        readiness=readiness,
+        candidate_replay_policy=candidate_replay_policy,
+        candidate_supported=candidate_supported,
+    )
+    status = _validation_handoff_status(
+        recommendation=recommendation,
+        readiness=readiness,
+        blockers=blockers,
+    )
+    return {
+        "schema": LIVE_VALIDATION_HANDOFF_SCHEMA,
+        "generated_at_utc": generated_at.isoformat(),
+        "status": status,
+        "mode": "live-validation-handoff",
+        "dry_run_only": True,
+        "claim_readiness": readiness.get("claim_readiness", "missing"),
+        "validation_readiness_status": readiness.get("required_status", "missing"),
+        "prediction": {
+            "prediction_path": (
+                "autolocality/best_policy.json"
+                if recommendation.get("status") == "ready"
+                else None
+            ),
+            "policy": policy or None,
+            "candidate_replay_policy": candidate_replay_policy,
+            "best_baseline": best_baseline or None,
+            "baseline_deltas": baseline_deltas or None,
+        },
+        "live_probe": {
+            "supported_probe_policies": list(_LIVE_VALIDATION_PROBE_POLICIES),
+            "recommended_policy_set": list(_LIVE_VALIDATION_PROBE_POLICIES),
+            "single_policy_summaries": _validation_handoff_probe_inputs(),
+            "comparison_summary_path": (
+                "reports/agent_locality_compare/"
+                "agent_locality_lease_comparison_summary.json"
+            ),
+        },
+        "commands": _validation_handoff_commands(candidate_supported),
+        "blockers": blockers,
+        "required_artifacts": {
+            "prediction": "autolocality/best_policy.json",
+            "comparison_summary": (
+                "reports/agent_locality_compare/"
+                "agent_locality_lease_comparison_summary.json"
+            ),
+            "ledger": (
+                "reports/locality_live_validation_ledger/"
+                "policy_validation_ledger.json"
+            ),
+        },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "report_fields": (
+                "artifact paths, policy labels, readiness checks, and command "
+                "templates only"
+            ),
+        },
+        "evidence_boundary": (
+            "This handoff tells an engineer what controlled validation evidence to "
+            "collect next. It does not prove the predicted policy wins, mutate "
+            "provider state, or expose raw prompts."
+        ),
+    }
+
+
+def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
+    prediction = _dict_value(handoff.get("prediction"))
+    policy = _dict_value(prediction.get("policy"))
+    best_baseline = _dict_value(prediction.get("best_baseline"))
+    commands = _dict_value(handoff.get("commands"))
+    blockers = [
+        blocker
+        for blocker in _list_value(handoff.get("blockers"))
+        if isinstance(blocker, dict)
+    ]
+    lines = [
+        "# Locality Live Validation Handoff",
+        "",
+        f"Status: `{handoff['status']}`",
+        f"Claim readiness: `{handoff['claim_readiness']}`",
+        f"Candidate policy: `{_format_optional_text(policy.get('label'))}`",
+        f"Candidate replay policy: `{_format_optional_text(prediction.get('candidate_replay_policy'))}`",
+        f"Offline best baseline: `{_format_optional_text(best_baseline.get('label'))}`",
+        "",
+        "## Evidence To Collect",
+        "",
+        "| Policy | Summary placeholder |",
+        "|---|---|",
+        *[
+            f"| `{item['policy']}` | `{item['summary_placeholder']}` |"
+            for item in _validation_handoff_probe_inputs()
+        ],
+        "",
+    ]
+    if blockers:
+        lines.extend(["## Blockers", "", "| Check | Reason |", "|---|---|"])
+        for blocker in blockers:
+            lines.append(
+                "| {name} | {reason} |".format(
+                    name=blocker.get("name", "unknown"),
+                    reason=str(blocker.get("reason", "")).replace("|", "\\|"),
+                )
+            )
+        lines.append("")
+    if commands:
+        lines.extend(
+            [
+                "## Commands",
+                "",
+                "```powershell",
+                str(commands["compare"]),
+                "```",
+                "",
+                "```powershell",
+                str(commands["ledger"]),
+                "```",
+                "",
+            ]
+        )
+    lines.extend(["## Boundary", "", str(handoff["evidence_boundary"]), ""])
+    return "\n".join(lines)
+
+
+def _validation_handoff_probe_inputs() -> list[dict[str, str]]:
+    return [
+        {
+            "policy": policy,
+            "summary_placeholder": f"<{policy}-summary>",
+        }
+        for policy in _LIVE_VALIDATION_PROBE_POLICIES
+    ]
+
+
+def _validation_handoff_commands(candidate_supported: bool) -> dict[str, str]:
+    if not candidate_supported:
+        return {}
+    compare_args = " ".join(
+        f"--summary {policy}=<{policy}-summary>"
+        for policy in _LIVE_VALIDATION_PROBE_POLICIES
+    )
+    return {
+        "compare": (
+            "locality agent-locality-compare "
+            f"{compare_args} --out reports\\agent_locality_compare"
+        ),
+        "ledger": (
+            "locality policy-validation-ledger "
+            "--prediction <connect-run>\\autolocality\\best_policy.json "
+            "--validation reports\\agent_locality_compare\\"
+            "agent_locality_lease_comparison_summary.json "
+            "--out reports\\locality_live_validation_ledger"
+        ),
+    }
+
+
+def _validation_handoff_blockers(
+    *,
+    recommendation: dict[str, Any],
+    readiness: dict[str, Any],
+    candidate_replay_policy: str | None,
+    candidate_supported: bool,
+) -> list[dict[str, str]]:
+    blockers: list[dict[str, str]] = []
+    recommendation_status = str(recommendation.get("status", "missing"))
+    if recommendation_status != "ready":
+        blockers.append(
+            {
+                "name": "recommendation_ready",
+                "reason": f"current recommendation status={recommendation_status}",
+            }
+        )
+    if readiness.get("claim_readiness") != "validation-ready":
+        for check in _list_value(readiness.get("checks")):
+            check_dict = _dict_value(check)
+            if check_dict.get("severity") == "required" and check_dict.get("status") != "pass":
+                blockers.append(
+                    {
+                        "name": str(check_dict.get("name", "readiness_check")),
+                        "reason": str(check_dict.get("evidence", "required check did not pass")),
+                    }
+                )
+        if not any(blocker["name"] != "recommendation_ready" for blocker in blockers):
+            blockers.append(
+                {
+                    "name": "claim_readiness",
+                    "reason": f"claim_readiness={readiness.get('claim_readiness', 'missing')}",
+                }
+            )
+    if candidate_replay_policy is None and recommendation_status == "ready":
+        blockers.append(
+            {
+                "name": "candidate_policy",
+                "reason": "ready recommendation did not include a replay policy",
+            }
+        )
+    if candidate_replay_policy is not None and not candidate_supported:
+        blockers.append(
+            {
+                "name": "live_probe_support",
+                "reason": (
+                    f"{candidate_replay_policy} is not supported by the bundled "
+                    "single-policy live probe"
+                ),
+            }
+        )
+    return blockers
+
+
+def _validation_handoff_status(
+    *,
+    recommendation: dict[str, Any],
+    readiness: dict[str, Any],
+    blockers: list[dict[str, str]],
+) -> str:
+    if not blockers:
+        return "ready"
+    if recommendation.get("status") == "error" or readiness.get("claim_readiness") == "not-ready":
+        return "blocked"
+    if any(blocker["name"] == "live_probe_support" for blocker in blockers):
+        return "blocked"
+    return "collecting"
+
+
+def _candidate_replay_policy(policy: dict[str, Any]) -> str | None:
+    return _string_value(policy.get("replay_policy")) or _string_value(
+        policy.get("policy_name")
+    )
+
+
+def _is_supported_validation_probe_policy(policy: str | None) -> bool:
+    return policy in _LIVE_VALIDATION_PROBE_POLICIES
 
 
 def _build_live_validation_readiness(
@@ -1112,6 +1400,8 @@ def _build_live_window_report(
         "live_window_report_json": "live_window_report.json",
         "live_window_report_markdown": "live_window_report.md",
         "current_recommendation_json": "current_recommendation.json",
+        "validation_handoff_json": "validation_handoff.json",
+        "validation_handoff_markdown": "validation_handoff.md",
         "window_history_jsonl": "window_history.jsonl",
         "window_history_tsv": "window_history.tsv",
         "window_history_summary_json": "window_history_summary.json",
@@ -1546,6 +1836,10 @@ def _optional_bool(value: Any) -> bool | None:
 
 def _dict_value(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
+
+
+def _list_value(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
 
 
 def _first_str(row: dict[str, Any], keys: tuple[str, ...]) -> str | None:

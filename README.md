@@ -361,6 +361,7 @@ It writes:
 - `live_window_report.json`
 - `live_window_report.md`
 - `current_recommendation.json`
+- `validation_handoff.json` and `.md` with the controlled-comparison checklist
 - validation-readiness checks that label windows as `validation-ready`,
   `smoke-only`, or `not-ready`
 - timestamped `windows/<timestamp>/` snapshots
@@ -573,6 +574,7 @@ Main outputs:
 ```text
 runs/locality_connect_<timestamp>/live_window_report.md
 runs/locality_connect_<timestamp>/current_recommendation.json
+runs/locality_connect_<timestamp>/validation_handoff.md
 runs/locality_connect_<timestamp>/window_history.tsv
 runs/locality_connect_<timestamp>/window_history_summary.md
 runs/locality_connect_<timestamp>/autolocality/best_policy.json
@@ -591,6 +593,7 @@ http://127.0.0.1:8088/locality/status
 http://127.0.0.1:8088/locality/recommendation
 http://127.0.0.1:8088/locality/live-window
 http://127.0.0.1:8088/locality/history-summary
+http://127.0.0.1:8088/locality/validation-handoff
 ```
 
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
