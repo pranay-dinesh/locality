@@ -47,6 +47,11 @@ and AutoLocality when enough replayable LLM rows exist, and writes
 sanitized inventory of relevant aggregate Prometheus metric names, not the raw
 metrics body.
 
+The same local server exposes read-only inspection endpoints:
+`/locality/status`, `/locality/recommendation`, and `/locality/live-window`.
+Those endpoints serve the current artifact state; they are not a separate
+dashboard or control plane.
+
 This path is intentionally dry-run in v1. It can recommend a candidate policy
 and baseline deltas, but exact per-request KV-cache attribution, eviction
 causes, and scheduler decisions require engine instrumentation.

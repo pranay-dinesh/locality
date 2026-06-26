@@ -8,9 +8,10 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 from locality.agent_gateway import GatewayConfig, GatewayState, build_gateway_handler
 from locality.policy_autotune import (
@@ -30,6 +31,7 @@ from locality.trace_check import trace_validation_report_to_dict, validate_agent
 
 LIVE_WINDOW_REPORT_SCHEMA = "locality-live-window-report-v1"
 CURRENT_RECOMMENDATION_SCHEMA = "locality-current-recommendation-v1"
+LIVE_CONNECTOR_STATUS_SCHEMA = "locality-live-connector-status-v1"
 DEFAULT_CONNECT_ANALYSIS_INTERVAL_SEC = 60.0
 DEFAULT_CONNECT_ANALYSIS_WINDOW_SEC = 300.0
 DEFAULT_CONNECT_MIN_REQUESTS = 4
@@ -115,7 +117,10 @@ def run_live_connector_server(
     analyzer_thread.start()
 
     state = GatewayState(config=gateway_config)
-    server = ThreadingHTTPServer((host, port), build_gateway_handler(state))
+    server = ThreadingHTTPServer(
+        (host, port),
+        build_live_connector_handler(state=state, out_dir=out_dir),
+    )
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -135,6 +140,94 @@ def run_live_connector_server(
             min_prefix_tokens_candidates=min_prefix_tokens_candidates,
             default_lease_ms=default_lease_ms,
         )
+
+
+def build_live_connector_handler(
+    *,
+    state: GatewayState,
+    out_dir: Path,
+) -> type[BaseHTTPRequestHandler]:
+    """Build the connector HTTP handler with read-only Locality status endpoints."""
+
+    gateway_handler = build_gateway_handler(state)
+
+    class LiveConnectorHandler(gateway_handler):  # type: ignore[valid-type,misc]
+        server_version = "LocalityLiveConnector/0.1"
+
+        def do_GET(self) -> None:
+            path = urlsplit(self.path).path.rstrip("/") or "/"
+            if path in {"/locality", "/locality/status"}:
+                self._send_json(200, read_live_connector_status(out_dir))
+                return
+            if path == "/locality/recommendation":
+                self._send_json_file(out_dir / "current_recommendation.json")
+                return
+            if path == "/locality/live-window":
+                self._send_json_file(out_dir / "live_window_report.json")
+                return
+            super().do_GET()
+
+        def _send_json_file(self, path: Path) -> None:
+            payload = _read_json_file(path)
+            if payload is None:
+                self._send_json(
+                    404,
+                    {
+                        "error": "artifact_not_ready",
+                        "path": path.name,
+                    },
+                )
+                return
+            self._send_json(200, payload)
+
+    return LiveConnectorHandler
+
+
+def read_live_connector_status(out_dir: Path) -> dict[str, Any]:
+    recommendation = _read_json_file(out_dir / "current_recommendation.json")
+    report = _read_json_file(out_dir / "live_window_report.json")
+    recommendation_status = (
+        str(recommendation.get("status"))
+        if isinstance(recommendation, dict) and recommendation.get("status") is not None
+        else "missing"
+    )
+    report_status = (
+        str(report.get("status"))
+        if isinstance(report, dict) and report.get("status") is not None
+        else "missing"
+    )
+    summary = report.get("summary") if isinstance(report, dict) else None
+    summary = summary if isinstance(summary, dict) else {}
+    policy = recommendation.get("policy") if isinstance(recommendation, dict) else None
+    return {
+        "schema": LIVE_CONNECTOR_STATUS_SCHEMA,
+        "status": _connector_status(recommendation_status, report_status),
+        "mode": "live-advisory",
+        "dry_run_only": True,
+        "recommendation_status": recommendation_status,
+        "live_window_status": report_status,
+        "request_count": summary.get("request_count", 0),
+        "routed_gpu_call_count": summary.get("routed_gpu_call_count", 0),
+        "worker_count": summary.get("worker_count", 0),
+        "policy": policy,
+        "endpoints": {
+            "health": "/health",
+            "status": "/locality/status",
+            "recommendation": "/locality/recommendation",
+            "live_window": "/locality/live-window",
+        },
+        "artifacts": {
+            "live_window_report_json": "live_window_report.json",
+            "live_window_report_markdown": "live_window_report.md",
+            "current_recommendation_json": "current_recommendation.json",
+            "current_window_trace": "current_window/agent_trace.jsonl",
+            "autolocality_best_policy": "autolocality/best_policy.json",
+        },
+        "evidence_boundary": (
+            "Read-only connector status is derived from Locality artifacts. It is "
+            "not a per-request KV-cache truth source without engine instrumentation."
+        ),
+    }
 
 
 def write_live_window_artifacts(
@@ -756,6 +849,26 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
         if isinstance(value, dict):
             rows.append(value)
     return rows
+
+
+def _read_json_file(path: Path) -> dict[str, Any] | None:
+    if not path.exists():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _connector_status(recommendation_status: str, report_status: str) -> str:
+    if recommendation_status == "missing" or report_status == "missing":
+        return "starting"
+    if "error" in {recommendation_status, report_status}:
+        return "error"
+    if "ready" in {recommendation_status, report_status}:
+        return "ready"
+    return "collecting"
 
 
 def _filter_window_rows(

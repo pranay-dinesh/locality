@@ -1,11 +1,17 @@
 from __future__ import annotations
 
 import json
+import threading
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from locality.agent_gateway import GatewayConfig, GatewayState
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
+    LIVE_CONNECTOR_STATUS_SCHEMA,
     LIVE_WINDOW_REPORT_SCHEMA,
+    build_live_connector_handler,
     scrape_metrics_snapshot,
     write_live_window_artifacts,
 )
@@ -70,9 +76,108 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
     assert not (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
 
 
+def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"
+    trace_dir = tmp_path / "packet"
+    out_dir = tmp_path / "connect"
+    trace_dir.mkdir()
+    (trace_dir / "agent_trace.jsonl").write_text(
+        fixture.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    write_live_window_artifacts(
+        trace_dir=trace_dir,
+        out_dir=out_dir,
+        analysis_window_sec=None,
+        min_requests=3,
+        lease_ms_candidates=(250, 500),
+        min_prefix_tokens_candidates=(1200, 1600, 2000),
+    )
+    config = GatewayConfig(
+        upstream_base_url="http://127.0.0.1:1/v1",
+        trace_dir=trace_dir,
+    )
+    server = ThreadingHTTPServer(
+        ("127.0.0.1", 0),
+        build_live_connector_handler(
+            state=GatewayState(config=config),
+            out_dir=out_dir,
+        ),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        status = get_json(server.server_port, "/locality/status")
+        recommendation = get_json(server.server_port, "/locality/recommendation")
+        live_window = get_json(server.server_port, "/locality/live-window")
+        health = get_json(server.server_port, "/health")
+
+        assert status["schema"] == LIVE_CONNECTOR_STATUS_SCHEMA
+        assert status["status"] == "ready"
+        assert status["endpoints"]["recommendation"] == "/locality/recommendation"
+        assert status["dry_run_only"] is True
+        assert recommendation["schema"] == CURRENT_RECOMMENDATION_SCHEMA
+        assert recommendation["status"] == "ready"
+        assert live_window["schema"] == LIVE_WINDOW_REPORT_SCHEMA
+        assert live_window["status"] == "ready"
+        assert health["status"] == "ok"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
 def test_live_connect_metrics_snapshot_records_names_not_raw_body() -> None:
     snapshot = scrape_metrics_snapshot(None)
 
     assert snapshot["configured"] is False
     assert snapshot["reachable"] is False
     assert "No metrics URL" in snapshot["source_boundary"]
+
+
+def test_live_connect_metrics_snapshot_keeps_metric_names_only() -> None:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakePrometheusHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        snapshot = scrape_metrics_snapshot(
+            f"http://127.0.0.1:{server.server_port}/metrics",
+            timeout_sec=5,
+        )
+
+        assert snapshot["configured"] is True
+        assert snapshot["reachable"] is True
+        assert snapshot["sample_count"] == 3
+        assert "vllm:prefix_cache_hit_total" in snapshot["relevant_metric_names"]
+        assert "sglang_decode_tokens_total" in snapshot["relevant_metric_names"]
+        assert "private value" not in json.dumps(snapshot)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+class FakePrometheusHandler(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = (
+            "# HELP vllm:prefix_cache_hit_total private value\n"
+            "vllm:prefix_cache_hit_total{worker=\"a\"} 3\n"
+            "sglang_decode_tokens_total 11\n"
+            "unrelated_metric 1\n"
+        ).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+
+def get_json(port: int, path: str) -> dict[str, object]:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    assert isinstance(payload, dict)
+    return payload

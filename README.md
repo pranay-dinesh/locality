@@ -574,6 +574,14 @@ runs/locality_connect_<timestamp>/current_recommendation.json
 runs/locality_connect_<timestamp>/autolocality/best_policy.json
 ```
 
+While it is running, inspect the live loop at:
+
+```text
+http://127.0.0.1:8088/locality/status
+http://127.0.0.1:8088/locality/recommendation
+http://127.0.0.1:8088/locality/live-window
+```
+
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.
 

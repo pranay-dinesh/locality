@@ -56,6 +56,37 @@ runs/locality_connect_<timestamp>/
 `current_recommendation.json` is the machine-readable handoff. It is always
 dry-run advisory in v1.
 
+## Runtime Inspection
+
+While `connect` is running, Locality exposes read-only inspection endpoints on
+the same local server:
+
+```text
+GET /health
+GET /locality/status
+GET /locality/recommendation
+GET /locality/live-window
+```
+
+`/locality/status` returns a compact artifact-backed status object:
+
+```json
+{
+  "schema": "locality-live-connector-status-v1",
+  "status": "ready",
+  "mode": "live-advisory",
+  "dry_run_only": true,
+  "recommendation_status": "ready",
+  "live_window_status": "ready"
+}
+```
+
+`/locality/recommendation` serves `current_recommendation.json`.
+`/locality/live-window` serves `live_window_report.json`.
+
+These endpoints are local inspection surfaces. They do not expose raw prompts,
+raw completions, raw metrics bodies, or raw KV tensors.
+
 ## What It Observes
 
 From the proxy path, Locality can observe:
