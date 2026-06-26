@@ -594,6 +594,13 @@ Before sharing or trusting a connector run:
 .venv\Scripts\locality.exe connect-check --run runs\locality_connect_<timestamp> --strict
 ```
 
+After running the handoff's policy comparison commands, join the observed
+summary back to the live prediction:
+
+```powershell
+.venv\Scripts\locality.exe connect-validate --run runs\locality_connect_<timestamp> --validation reports\agent_locality_compare\agent_locality_lease_comparison_summary.json --out reports\locality_live_validation_ledger
+```
+
 While it is running, inspect the live loop at:
 
 ```text
@@ -803,6 +810,7 @@ packs, and live validation packets.
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
 | `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
+| `locality connect-validate` | Join a checked Locality Connect prediction to live comparison evidence. |
 
 ### Policy Lab Commands
 

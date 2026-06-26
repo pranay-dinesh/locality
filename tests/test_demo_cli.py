@@ -25,6 +25,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "agent-gateway",
         "connect",
         "connect-check",
+        "connect-validate",
         "policy-replay-lab",
         "policy-autotune",
         "autolocality-suite",

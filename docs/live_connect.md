@@ -104,6 +104,17 @@ ready window can still warn under `--strict`; repeat the window until
 claims. The check also scans the shareable JSON artifacts for raw-text field
 names and common secret patterns instead of trusting privacy flags alone.
 
+After collecting the comparison summary named in `validation_handoff.json`, join
+it back to the live connector prediction:
+
+```powershell
+.venv\Scripts\locality.exe connect-validate --run runs\locality_connect_<timestamp> --validation reports\agent_locality_compare\agent_locality_lease_comparison_summary.json --out reports\locality_live_validation_ledger
+```
+
+`connect-validate` runs the connector check first, then feeds
+`autolocality/best_policy.json` into `policy-validation-ledger`. By default it
+requires the history-stability gate to pass.
+
 ## Runtime Inspection
 
 While `connect` is running, Locality exposes read-only inspection endpoints on

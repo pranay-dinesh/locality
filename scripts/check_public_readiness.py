@@ -71,6 +71,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "agent-gateway",
     "connect",
     "connect-check",
+    "connect-validate",
     "policy-replay-lab",
     "policy-sweep",
     "policy-discovery-suite",

@@ -169,6 +169,34 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         check["name"] for check in connect_check["checks"] if check["status"] == "pass"
     }
     assert "claim_stability" in passed_names
+    validation_fixture = (
+        repo_root
+        / "data"
+        / "agent_trace_examples"
+        / "policy_validation_ledger"
+        / "agent_locality_lease_comparison_summary.json"
+    )
+    validated = CliRunner().invoke(
+        app,
+        [
+            "connect-validate",
+            "--run",
+            str(artifacts.out_dir),
+            "--validation",
+            str(validation_fixture),
+            "--out",
+            str(tmp_path / "connect-ledger"),
+        ],
+    )
+    assert validated.exit_code == 0, validated.output
+    assert "Verdict: confirmed" in validated.output
+    live_ledger = json.loads(
+        (tmp_path / "connect-ledger" / "policy_validation_ledger.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert live_ledger["prediction"]["label"] == "agent-locality-lease@250ms"
+    assert live_ledger["verdict"] == "confirmed"
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")
@@ -210,6 +238,25 @@ def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None
         ["connect-check", "--run", str(artifacts.out_dir), "--strict"],
     )
     assert strict_checked.exit_code == 2, strict_checked.output
+    validation_fixture = (
+        Path(__file__).resolve().parents[1]
+        / "data"
+        / "agent_trace_examples"
+        / "policy_validation_ledger"
+        / "agent_locality_lease_comparison_summary.json"
+    )
+    validated = CliRunner().invoke(
+        app,
+        [
+            "connect-validate",
+            "--run",
+            str(artifacts.out_dir),
+            "--validation",
+            str(validation_fixture),
+        ],
+    )
+    assert validated.exit_code == 2, validated.output
+    assert "not validation-stable" in validated.output
     assert not (artifacts.out_dir / "autolocality" / "best_policy.json").exists()
 
 

@@ -1790,6 +1790,70 @@ def _print_live_connect_validation(validation: LiveConnectValidationReport) -> N
     console.print(f"Report: {validation.outputs['markdown']}")
 
 
+@app.command("connect-validate")
+def connect_validate_cmd(
+    run: Path = typer.Option(
+        ...,
+        "--run",
+        help="Locality Connect run directory containing AutoLocality artifacts.",
+    ),
+    validation: Path = typer.Option(
+        ...,
+        "--validation",
+        help="Policy comparison summary JSON, usually agent_locality_lease_comparison_summary.json.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Output validation ledger directory. Defaults to <run>/policy_validation_ledger.",
+    ),
+    require_stable: bool = typer.Option(
+        True,
+        "--require-stable/--allow-unstable",
+        help="Require connect-check to pass before joining validation evidence.",
+    ),
+) -> None:
+    """Join a Locality Connect prediction to live validation evidence."""
+
+    try:
+        connect_validation = validate_live_connect_run(run_dir=run)
+    except Exception as exc:
+        console.print(f"[red]Live connect check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if connect_validation.status == "fail" or (
+        require_stable and connect_validation.status == "warn"
+    ):
+        console.print(
+            f"[red]Connect run is not validation-stable:[/red] {connect_validation.status}"
+        )
+        console.print(f"Report: {connect_validation.outputs['markdown']}")
+        raise typer.Exit(code=2)
+
+    prediction = run / "autolocality" / "best_policy.json"
+    if not prediction.exists():
+        console.print(
+            "[red]Missing live prediction:[/red] "
+            f"{prediction}. Wait for AutoLocality to produce a ready handoff."
+        )
+        raise typer.Exit(code=2)
+
+    try:
+        ledger = run_policy_validation_ledger(
+            prediction_path=prediction,
+            validation_path=validation,
+            out_dir=out or run / "policy_validation_ledger",
+        )
+    except Exception as exc:
+        console.print(f"[red]Live connect validation failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    console.print(f"Connect check: {connect_validation.status}")
+    console.print(f"Verdict: {ledger.verdict}")
+    console.print(ledger.reason, soft_wrap=True)
+    console.print(f"Report: {ledger.out_dir}")
+
+
 @app.command("collect", hidden=True)
 def collect_cmd(
     config: Optional[Path] = typer.Option(None, "--config", help="Optional YAML collect config."),
