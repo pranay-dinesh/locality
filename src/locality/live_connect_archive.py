@@ -150,6 +150,7 @@ def create_live_connect_validation_archive(
     summary = _load_json(validation_dir / "live_connect_validation_summary.json")
     ledger = _load_json(validation_dir / "policy_validation_ledger.json")
     best_policy = _load_json(run_dir / "autolocality" / "best_policy.json")
+    live_report = _load_json(run_dir / "live_window_report.json")
     _check_validation_summary(summary=summary, ledger=ledger, best_policy=best_policy)
 
     members = _collect_archive_members(
@@ -162,6 +163,7 @@ def create_live_connect_validation_archive(
         validation_dir=validation_dir,
         summary=summary,
         ledger=ledger,
+        live_report=live_report,
         connect_validation=connect_validation,
         trace_validation=trace_validation,
         members=members,
@@ -904,6 +906,7 @@ def _archive_manifest(
     validation_dir: Path,
     summary: dict[str, Any],
     ledger: dict[str, Any],
+    live_report: dict[str, Any],
     connect_validation: LiveConnectValidationReport,
     trace_validation: TraceValidationReport,
     members: tuple[_ArchiveMember, ...],
@@ -922,6 +925,7 @@ def _archive_manifest(
         ),
         "status": summary.get("status"),
         "verdict": ledger.get("verdict"),
+        "provider_context": _dict_value(live_report.get("provider_context")),
         "connect_check_status": connect_validation.status,
         "trace_check_status": trace_validation.status,
         "artifact_count": len(members),

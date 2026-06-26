@@ -684,6 +684,7 @@ def _build_live_validation_handoff(
         "dry_run_only": True,
         "claim_readiness": readiness.get("claim_readiness", "missing"),
         "validation_readiness_status": readiness.get("required_status", "missing"),
+        "provider_context": _dict_value(report.get("provider_context")),
         "prediction": {
             "prediction_path": (
                 "autolocality/best_policy.json"
@@ -753,6 +754,7 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
     hypothesis = _dict_value(handoff.get("optimization_hypothesis"))
     primary_signals = _dict_value(hypothesis.get("primary_signals"))
     connector_control = _dict_value(handoff.get("connector_control"))
+    provider_context = _dict_value(handoff.get("provider_context"))
     collect_commands = [
         item for item in _list_value(commands.get("collect")) if isinstance(item, dict)
     ]
@@ -771,6 +773,9 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
         f"Offline best baseline: `{_format_optional_text(best_baseline.get('label'))}`",
         f"History stability: `{_format_optional_text(history_stability.get('status'))}`",
         f"Stable enough for claims: `{_format_optional_text(history_stability.get('stable_enough_for_claim'))}`",
+        f"Provider: `{_format_optional_text(provider_context.get('provider_label'))}`",
+        f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
+        f"Deployment: `{_format_optional_text(provider_context.get('deployment_label'))}`",
         f"Allowed next action: `{_format_optional_text(connector_control.get('allowed_next_action'))}`",
         f"Runtime mutation allowed: `{_format_optional_text(connector_control.get('runtime_mutation_allowed'))}`",
         "",

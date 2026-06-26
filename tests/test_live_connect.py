@@ -115,6 +115,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert artifacts.validation_handoff["optimization_hypothesis"]["primary_signals"][
         "cache_hot_followup_prefix_tokens"
     ] == 9000
+    assert artifacts.validation_handoff["provider_context"]["provider_label"] == "modal"
+    assert artifacts.validation_handoff["provider_context"]["accelerator_label"] == "h100"
     assert artifacts.validation_handoff["connector_control"]["runtime_mutation_allowed"] is False
     assert artifacts.validation_handoff["connector_control"]["allowed_next_action"] == (
         "collect_controlled_validation"
@@ -163,6 +165,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     handoff_markdown = artifacts.validation_handoff_markdown.read_text(encoding="utf-8")
     assert "Optimization Hypothesis" in handoff_markdown
     assert "Runtime mutation allowed" in handoff_markdown
+    assert "Provider: `modal`" in handoff_markdown
     history_rows = read_jsonl(artifacts.out_dir / "window_history.jsonl")
     assert len(history_rows) == 1
     assert history_rows[0]["schema"] == "locality-live-window-history-row-v1"
@@ -205,6 +208,11 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         min_requests=3,
         lease_ms_candidates=(250, 500),
         min_prefix_tokens_candidates=(1200, 1600, 2000),
+        provider_context={
+            "provider_label": "modal",
+            "accelerator_label": "h100",
+            "deployment_label": "unit-connect",
+        },
     )
     assert len(read_jsonl(artifacts.out_dir / "window_history.jsonl")) == 2
     history_summary = json.loads(
@@ -274,6 +282,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert live_summary["schema"] == "locality-live-connect-validation-summary-v1"
     assert live_summary["status"] == "confirmed"
     assert live_summary["connect_check"]["status"] == "pass"
+    assert live_summary["provider_context"]["provider_label"] == "modal"
+    assert live_summary["provider_context"]["accelerator_label"] == "h100"
     assert live_summary["connect_run"] == "<redacted-live-connect-run>"
     assert live_summary["validation_evidence"] == "<redacted-validation-evidence>"
     assert live_summary["validation_metrics"]["predicted_observation"]["label"] == (
@@ -304,6 +314,7 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     ).read_text(encoding="utf-8")
     assert "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | -11 | 0 |" in summary_md
     assert "Prediction Context Phase Signals" in summary_md
+    assert "Provider: `modal`" in summary_md
     assert "Locality Live Window History" in (
         artifacts.out_dir / "window_history_summary.md"
     ).read_text(encoding="utf-8")
@@ -347,6 +358,8 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert manifest["trace_check_status"] == "pass"
     assert manifest["connect_run"] == "<redacted-live-connect-run>"
     assert manifest["validation_dir"] == "<redacted-live-validation-dir>"
+    assert manifest["provider_context"]["provider_label"] == "modal"
+    assert manifest["provider_context"]["accelerator_label"] == "h100"
     assert manifest["privacy"]["stored_prompt_text"] is False
     assert manifest["artifact_count"] == len(manifest["artifacts"])
     assert all("C:\\Users\\" not in artifact["path"] for artifact in manifest["artifacts"])

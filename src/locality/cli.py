@@ -2081,6 +2081,7 @@ def _connect_validation_summary_to_dict(
     ledger: PolicyValidationLedger,
 ) -> dict[str, Any]:
     observed = ledger.observed_winner
+    live_report = _optional_json_object(run / "live_window_report.json")
     return {
         "schema": LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA,
         "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -2094,6 +2095,7 @@ def _connect_validation_summary_to_dict(
             validation,
             placeholder="<redacted-validation-evidence>",
         ),
+        "provider_context": _json_dict_value(live_report.get("provider_context")),
         "connect_check": {
             "status": connect_validation.status,
             "claim_stability_status": _validation_check_status(
@@ -2149,8 +2151,27 @@ def _connect_validation_summary_to_dict(
     }
 
 
+def _optional_json_object(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _json_dict_value(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _summary_optional_text(value: Any) -> str:
+    if value is None:
+        return "n/a"
+    return str(value)
+
+
 def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
     prediction = cast(dict[str, Any], payload["prediction"])
+    provider_context = _json_dict_value(payload.get("provider_context"))
     observed = payload.get("observed_winner")
     observed_label = (
         cast(dict[str, Any], observed).get("label")
@@ -2192,6 +2213,9 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         f"Connect check: `{cast(dict[str, Any], payload['connect_check'])['status']}`",
         f"Predicted winner: `{prediction['label']}`",
         f"Observed winner: `{observed_label}`",
+        f"Provider: `{_summary_optional_text(provider_context.get('provider_label'))}`",
+        f"Accelerator: `{_summary_optional_text(provider_context.get('accelerator_label'))}`",
+        f"Deployment: `{_summary_optional_text(provider_context.get('deployment_label'))}`",
         "",
         str(payload["reason"]),
         "",

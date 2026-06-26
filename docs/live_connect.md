@@ -248,10 +248,10 @@ across local and cloud sandboxes:
 .venv\Scripts\locality.exe connect --provider-label modal --accelerator-label h100 --deployment-label staging-proxy
 ```
 
-These labels are copied into `provider_context` on the status and live-window
-artifacts. They are for evidence grouping only; they are not provider API
-evidence, tenancy metadata, billing data, or permission to mutate a provider
-deployment.
+These labels are copied into `provider_context` on the status, live-window,
+validation handoff, validation summary, and archive manifest artifacts. They
+are for evidence grouping only; they are not provider API evidence, tenancy
+metadata, billing data, or permission to mutate a provider deployment.
 
 ## What It Cannot Know Alone
 
