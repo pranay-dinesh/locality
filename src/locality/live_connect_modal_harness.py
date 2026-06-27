@@ -16,6 +16,7 @@ from locality.live_connect_check import (
     _shareable_path_label,
 )
 from locality.live_connect_harness_plan import (
+    validate_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_run_archive,
 )
 
@@ -251,11 +252,20 @@ def validate_modal_connector_sidecar_harness_evidence(
         ),
     )
     sidecar_run_archive_member = _find_suffix_member(members, "_sidecar_run.zip")
+    sidecar_plan_member = _find_suffix_member(
+        members,
+        "_sidecar_plan/connector_sidecar_harness_plan.json",
+    )
     checks.extend(
         [
             _check_manifest(manifest_member, manifest),
             _check_required_harness_artifacts(members),
             _check_manifest_artifact_labels(manifest, members),
+            _check_embedded_sidecar_plan(
+                members=members,
+                plan_member=sidecar_plan_member,
+                output_dir=output_dir,
+            ),
             _check_nested_sidecar_run_archive(
                 members=members,
                 archive_member=sidecar_run_archive_member,
@@ -581,6 +591,53 @@ def _check_manifest_artifact_labels(
 def _artifact_label_is_file(label: str) -> bool:
     suffix = PurePosixPath(label).suffix
     return bool(suffix)
+
+
+def _check_embedded_sidecar_plan(
+    *,
+    members: dict[str, bytes],
+    plan_member: str | None,
+    output_dir: Path,
+) -> LiveConnectCheck:
+    if plan_member is None:
+        return LiveConnectCheck(
+            "modal_harness_sidecar_plan",
+            "fail",
+            "sidecar harness plan is missing",
+            "Regenerate the Modal harness packet with connect-sidecar-plan.",
+        )
+    with tempfile.TemporaryDirectory(prefix="locality-sidecar-plan-") as temp_dir:
+        plan_path = Path(temp_dir) / "connector_sidecar_harness_plan.json"
+        plan_path.write_bytes(members[plan_member])
+        try:
+            report = validate_connector_sidecar_harness_plan(
+                plan_path=plan_path,
+                out_dir=output_dir / "nested_sidecar_plan_check",
+            )
+        except Exception as exc:
+            return LiveConnectCheck(
+                "modal_harness_sidecar_plan",
+                "fail",
+                str(exc),
+                "Regenerate the embedded sidecar plan and Modal harness packet.",
+            )
+    if report.status != "pass":
+        failed = ", ".join(
+            check.name for check in report.checks if check.status == "fail"
+        )
+        evidence = failed or f"status={report.status}"
+        return LiveConnectCheck(
+            "modal_harness_sidecar_plan",
+            "fail" if report.status == "fail" else "warn",
+            evidence,
+            "Fix the embedded sidecar plan before sharing the Modal harness packet.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_sidecar_plan",
+        "pass",
+        plan_member,
+        "Embedded sidecar harness plan validates independently.",
+    )
 
 
 def _check_nested_sidecar_run_archive(
