@@ -159,6 +159,36 @@ def test_modal_connector_sidecar_harness_check_rejects_execute_mode(
     assert "modal_harness_command_boundary" in failed
 
 
+def test_modal_connector_sidecar_harness_check_requires_connect_step(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["command_steps"] = [
+        step
+        for step in manifest["command_steps"]
+        if step["name"] != "start_locality_connect"
+    ]
+    (
+        evidence_dir
+        / "runs"
+        / "modal_vllm_connect_sidecar_20260101T000000Z"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    result = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert result.status == "fail"
+    boundary = next(
+        check for check in result.checks if check.name == "modal_harness_command_boundary"
+    )
+    assert boundary.status == "fail"
+    assert "missing step: start_locality_connect" in boundary.evidence
+
+
 def write_harness_evidence(root: Path) -> dict[str, object]:
     run_label = "modal_vllm_connect_sidecar_20260101T000000Z"
     run_root = root / "runs" / run_label

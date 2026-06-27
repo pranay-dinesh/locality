@@ -463,21 +463,30 @@ def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectC
 
 def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectCheck:
     command_steps = [item for item in _list_value(manifest.get("command_steps")) if isinstance(item, dict)]
-    commands = [str(item.get("command") or "") for item in command_steps]
+    command_by_name = {
+        str(item.get("name") or ""): str(item.get("command") or "")
+        for item in command_steps
+    }
+    commands = list(command_by_name.values())
     failures = []
-    required_fragments = (
-        "locality.cli connect",
-        "locality.cli connect-check",
-        "locality.cli connect-poll",
-        "locality.cli connect-poll-check",
-        "locality.cli connect-sidecar",
-        "locality.cli connect-sidecar-check",
-    )
-    for fragment in required_fragments:
-        if not any(fragment in command for command in commands):
-            failures.append(f"missing command: {fragment}")
+    required_steps = {
+        "start_locality_connect": "locality.cli connect ",
+        "connect_check": "locality.cli connect-check",
+        "connect_poll": "locality.cli connect-poll",
+        "connect_poll_check": "locality.cli connect-poll-check",
+        "connect_sidecar": "locality.cli connect-sidecar",
+        "connect_sidecar_check": "locality.cli connect-sidecar-check",
+    }
+    for name, expected_fragment in required_steps.items():
+        command = command_by_name.get(name)
+        if command is None:
+            failures.append(f"missing step: {name}")
             break
-    if not any("--dry-run" in command for command in commands if "connect-sidecar" in command):
+        if expected_fragment not in command:
+            failures.append(f"{name}.command={command!r}")
+            break
+    sidecar_command = command_by_name.get("connect_sidecar", "")
+    if "--dry-run" not in sidecar_command:
         failures.append("connect-sidecar.--dry-run=missing")
     if any("--execute" in command for command in commands):
         failures.append("connect-sidecar.--execute=present")
