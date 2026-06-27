@@ -886,6 +886,22 @@ $env:PYTHONUTF8='1'
 The UTF-8 environment variables avoid Windows console encoding issues when
 Modal prints Unicode status characters.
 
+Run the connector/sidecar harness when you want to validate the external
+connector loop itself:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_connect_sidecar_harness.py --calls 12 --static-context-repetitions 48
+```
+
+This starts a temporary Modal L4 vLLM endpoint, runs `locality connect` as the
+OpenAI-compatible advisory proxy, sends a sanitized packet probe through it,
+then runs `connect-check`, `connect-poll`, `connect-poll-check`,
+`connect-sidecar`, and `connect-sidecar-check`. The sidecar stays in dry-run
+mode and the downloaded zip includes `modal_connector_sidecar_harness_manifest`
+plus connect, poll, sidecar, check, and log artifacts. Treat it as evidence that
+the external connector loop can run against a cloud GPU sandbox, not as
+production policy automation.
+
 Package the downloaded zip:
 
 ```powershell
@@ -1031,6 +1047,7 @@ These run vLLM on Modal and may spend cloud credits.
 
 | Script | Purpose |
 |---|---|
+| `scripts/modal_vllm_connect_sidecar_harness.py` | Run vLLM behind Locality Connect on Modal, then poll and dry-run the connector sidecar loop. |
 | `scripts/modal_vllm_agent_locality_lease_probe.py` | Compare round-robin, static affinity, locality leases, and opt-in resume-aware leases on Modal/vLLM. |
 | `scripts/modal_vllm_packet_probe.py` | Run a general Modal/vLLM packet probe. |
 

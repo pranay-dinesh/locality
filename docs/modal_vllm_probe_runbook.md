@@ -255,6 +255,47 @@ differed (`759`, `686`, and `613`), so token throughput and total duration are
 directional; route sequence, lease reuse/expiry counts, and TTFT are the cleaner
 signals.
 
+## Connector Sidecar Harness
+
+Use this harness when the thing you want to validate is the external connector
+loop rather than a particular routing policy comparison:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_connect_sidecar_harness.py --calls 12 --static-context-repetitions 48
+```
+
+The runner starts one vLLM OpenAI-compatible server on Modal L4, starts
+`locality connect` as the advisory proxy, sends a sanitized packet probe through
+the proxy, then runs:
+
+```text
+locality connect-check
+locality connect-poll
+locality connect-poll-check
+locality connect-sidecar --dry-run
+locality connect-sidecar-check
+```
+
+The downloaded zip contains:
+
+```text
+runs/modal_vllm_connect_sidecar_<timestamp>/
+  connect/
+  packet_probe/
+  locality_connect.log
+  vllm_server.log
+  modal_connector_sidecar_harness_manifest.json
+  modal_connector_sidecar_harness_manifest.md
+reports/modal_vllm_connect_sidecar_<timestamp>_connect_check/
+reports/modal_vllm_connect_sidecar_<timestamp>_poll/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar/
+```
+
+This is evidence automation only. The sidecar remains dry-run, dedupes by
+`decision_fingerprint`, and records planned or skipped Locality evidence steps.
+It does not mutate provider runtime state, KV cache state, production routing,
+GPU allocation, or external deployment policy.
+
 ## Tool-Wait Prefix Prewarm Experiment
 
 Session affinity and prompt layout improve repeated turns, but the first
