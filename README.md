@@ -1265,6 +1265,7 @@ data/agent_trace_examples/
   openinference_trace.json   OpenInference-style import fixture
 
 docs/
+  research/                  Prior-art ledger and claim evidence packet rules
   design_partner_quickstart.md
   design_partner_import_guide.md
   policies.md
@@ -1319,6 +1320,7 @@ Later, only if the evidence loop earns trust:
 - [Architecture](docs/architecture.md)
 - [Runtime Policies](docs/policies.md)
 - [Prior Art And Boundaries](docs/prior_art.md)
+- [Research Prior Art Ledger](docs/research/prior_art_ledger.md)
 - [Agent Locality Leases](docs/agent_locality_leases.md)
 - [Policy Replay Lab](docs/policy_replay_lab.md)
 - [Policy Autotune](docs/policy_autotune.md)

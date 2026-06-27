@@ -7,6 +7,9 @@ are active areas across open-source systems and research papers.
 This page exists so contributors can build from the real state of the field
 instead of rediscovering it.
 
+For claim-by-claim source notes and required experiment artifacts, see the
+[Prior Art Ledger](research/prior_art_ledger.md).
+
 ## Locality's Narrow Lane
 
 Locality aims to be:
