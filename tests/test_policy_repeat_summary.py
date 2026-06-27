@@ -150,6 +150,95 @@ def test_agent_locality_repeat_summary_cli_writes_report(tmp_path: Path) -> None
     assert (out_dir / "agent_locality_repeat_results.tsv").exists()
 
 
+def test_agent_locality_repeat_summary_passes_negative_control_fixture(
+    tmp_path: Path,
+) -> None:
+    first, second = _negative_control_fixture_paths()
+
+    summary = run_agent_locality_repeat_summary(
+        evidence_paths=[first, second],
+        out_dir=tmp_path / "negative-control",
+        expected_control="negative-control",
+    )
+
+    assert summary.recommendation["status"] == "inconclusive"
+    assert summary.control_assessment["status"] == "pass"
+    assert summary.control_assessment["locality_signal"]["classification"] == (
+        "weak-or-absent"
+    )
+    assert summary.win_counts["lease_p95_best_count"] == 1
+
+    payload = json.loads(
+        (tmp_path / "negative-control" / "agent_locality_repeat_summary.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert payload["expected_control"] == "negative-control"
+    assert payload["control_assessment"]["status"] == "pass"
+    assert payload["control_assessment"]["locality_signal"][
+        "max_worker_prefix_cache_value_tokens"
+    ] == 0
+
+    markdown = (
+        tmp_path / "negative-control" / "agent_locality_repeat_summary.md"
+    ).read_text(encoding="utf-8")
+    assert "## Control Assessment" in markdown
+    assert "Status: `pass`" in markdown
+    assert "Observed locality signal: `weak-or-absent`" in markdown
+
+
+def test_agent_locality_repeat_summary_cli_passes_negative_control(
+    tmp_path: Path,
+) -> None:
+    first, second = _negative_control_fixture_paths()
+    out_dir = tmp_path / "cli-negative-control"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "agent-locality-repeat-summary",
+            "--expect-negative-control",
+            "--evidence",
+            str(first),
+            "--evidence",
+            str(second),
+            "--out",
+            str(out_dir),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Status: inconclusive" in result.output
+    assert "Control: pass (negative-control)" in result.output
+    assert (out_dir / "agent_locality_repeat_summary.json").exists()
+
+
+def test_agent_locality_repeat_summary_cli_fails_mislabeled_negative_control(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+    first.write_text(json.dumps(_summary_with_latency()), encoding="utf-8")
+    second.write_text(json.dumps(_summary_with_latency()), encoding="utf-8")
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "agent-locality-repeat-summary",
+            "--expect-negative-control",
+            "--evidence",
+            str(first),
+            "--evidence",
+            str(second),
+            "--out",
+            str(tmp_path / "mislabeled-negative-control"),
+        ],
+    )
+
+    assert result.exit_code == 2, result.output
+    assert "Control: fail (negative-control)" in result.output
+
+
 def _summary_with_latency(
     *,
     lease_p95: float = 500.0,
@@ -176,3 +265,12 @@ def _summary_with_latency(
     summaries["session-affinity"]["duration_sec"] = affinity_duration
     summaries["agent-locality-lease"]["duration_sec"] = lease_duration
     return payload
+
+
+def _negative_control_fixture_paths() -> tuple[Path, Path]:
+    repo_root = Path(__file__).resolve().parents[1]
+    base = repo_root / "data" / "agent_trace_examples" / "agent_locality_negative_control"
+    return (
+        base / "run_1" / "agent_locality_lease_comparison_summary.json",
+        base / "run_2" / "agent_locality_lease_comparison_summary.json",
+    )

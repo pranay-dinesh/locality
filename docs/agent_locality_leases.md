@@ -162,6 +162,16 @@ The repeat summary writes `agent_locality_repeat_summary.json`,
 Use it to distinguish stable routing/cache mechanics from latency variance;
 winners are policy candidates that still need provider-specific validation.
 
+Run a no-locality holdout with the negative-control expectation before turning
+repeat results into a claim:
+
+```powershell
+locality agent-locality-repeat-summary --expect-negative-control --evidence data\agent_trace_examples\agent_locality_negative_control\run_1\agent_locality_lease_comparison_summary.json --evidence data\agent_trace_examples\agent_locality_negative_control\run_2\agent_locality_lease_comparison_summary.json --out reports\agent_locality_negative_control
+```
+
+This should pass only when observed reusable prefix/cache signal is weak or
+absent and the lease policy is not promoted.
+
 The current proof report is
 `reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`. It records
 only aggregate routing counters, latency summaries, token counts, and worker id

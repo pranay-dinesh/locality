@@ -508,6 +508,7 @@ Use this when someone wants to understand the core idea quickly.
 .venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
 .venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
 .venv\Scripts\locality.exe agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
+.venv\Scripts\locality.exe agent-locality-repeat-summary --expect-negative-control --evidence data\agent_trace_examples\agent_locality_negative_control\run_1\agent_locality_lease_comparison_summary.json --evidence data\agent_trace_examples\agent_locality_negative_control\run_2\agent_locality_lease_comparison_summary.json --out reports\agent_locality_negative_control
 ```
 
 What happens:
@@ -517,11 +518,14 @@ What happens:
 2. `policy-autotune` searches the phase-locality lease parameter space.
 3. `agent-locality-proof` packages checked-in live Modal/vLLM evidence into a
    concise report.
+4. `agent-locality-repeat-summary --expect-negative-control` verifies that a
+   no-locality holdout does not promote the lease policy.
 
 Main output:
 
 ```text
 reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md
+reports/agent_locality_negative_control/agent_locality_repeat_summary.md
 ```
 
 ### Workflow 2: Run The Agent Gateway Locally
@@ -839,6 +843,9 @@ claim:
 
 The repeat summary writes JSON, Markdown, and TSV artifacts that separate
 stable routing/cache mechanics from noisy latency or duration outcomes.
+Pass `--expect-negative-control` for weak/no-locality holdout packets; the
+command exits nonzero if the lease is promoted or reusable prefix locality is
+present.
 
 ### Workflow 7: Generate Public Demo Material
 
@@ -1252,8 +1259,8 @@ data/agent_trace_examples/
   policy_replay_lab/         Minimal replay/autotune trace
   policy_discovery_suite/    Scenario traces for mixed policy outcomes
   policy_validation_ledger/  Recorded validation fixture
-  agent_locality_skewed_proof/
-                             Checked-in Modal/vLLM skewed proof summary
+  agent_locality_skewed_proof/       Checked-in Modal/vLLM skewed proof summary
+  agent_locality_negative_control/  No-locality holdout for control checks
   joined_context/            Advisor import demo with trace/serving/cache/telemetry
   openinference_trace.json   OpenInference-style import fixture
 

@@ -4684,6 +4684,14 @@ def agent_locality_repeat_summary_cmd(
         ),
     ),
     out: Path = typer.Option(..., "--out", help="Output repeat summary directory."),
+    expect_negative_control: bool = typer.Option(
+        False,
+        "--expect-negative-control",
+        help=(
+            "Treat the inputs as a no/weak-locality holdout and exit nonzero if "
+            "the lease is promoted or reusable prefix locality is present."
+        ),
+    ),
 ) -> None:
     """Aggregate repeated skewed agent-locality evidence packets."""
 
@@ -4691,6 +4699,9 @@ def agent_locality_repeat_summary_cmd(
         summary = run_agent_locality_repeat_summary(
             evidence_paths=evidence,
             out_dir=out,
+            expected_control=(
+                "negative-control" if expect_negative_control else "auto"
+            ),
         )
     except Exception as exc:
         console.print(f"[red]Agent locality repeat summary failed:[/red] {exc}")
@@ -4724,7 +4735,14 @@ def agent_locality_repeat_summary_cmd(
         f"duration best {summary.win_counts['lease_duration_best_count']}/"
         f"{summary.run_count}"
     )
+    console.print(
+        "Control: "
+        f"{summary.control_assessment['status']} "
+        f"({summary.control_assessment['expectation']})"
+    )
     console.print(f"Report: {summary.out_dir}")
+    if summary.control_assessment["status"] == "fail":
+        raise typer.Exit(code=2)
 
 
 @app.command("agent-locality-compare")

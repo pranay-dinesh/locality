@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import mean, median
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from locality.policy_proof import (
     POLICY_ORDER,
@@ -31,6 +31,8 @@ HIGHER_IS_BETTER_METRICS = (
     "estimated_worker_prefix_cache_value_tokens",
     "useful_tokens_per_sec",
 )
+PROMOTION_STATUSES = ("repeatable-candidate", "candidate-with-variance")
+ControlExpectation = Literal["auto", "negative-control"]
 
 
 @dataclass(frozen=True)
@@ -71,6 +73,7 @@ class RepeatRunObservation:
 class AgentLocalityRepeatSummary:
     evidence_paths: tuple[Path, ...]
     out_dir: Path
+    expected_control: ControlExpectation
     runs: tuple[RepeatRunObservation, ...]
     common_context: dict[str, Any]
     caveats: tuple[str, ...]
@@ -78,6 +81,7 @@ class AgentLocalityRepeatSummary:
     routing_mechanics: dict[str, int]
     delta_stats: dict[str, dict[str, dict[str, float | int | None]]]
     recommendation: dict[str, Any]
+    control_assessment: dict[str, Any]
 
     @property
     def run_count(self) -> int:
@@ -88,6 +92,7 @@ def run_agent_locality_repeat_summary(
     *,
     evidence_paths: list[Path],
     out_dir: Path,
+    expected_control: ControlExpectation = "auto",
 ) -> AgentLocalityRepeatSummary:
     if len(evidence_paths) < 2:
         raise ValueError("agent-locality repeat summary requires at least two evidence inputs")
@@ -99,6 +104,7 @@ def run_agent_locality_repeat_summary(
     summary = AgentLocalityRepeatSummary(
         evidence_paths=tuple(evidence_paths),
         out_dir=out_dir,
+        expected_control=expected_control,
         runs=runs,
         common_context=_common_context(runs),
         caveats=_unique_caveats(runs),
@@ -106,18 +112,10 @@ def run_agent_locality_repeat_summary(
         routing_mechanics=_build_routing_mechanics(runs),
         delta_stats=_build_delta_stats(runs),
         recommendation={},
+        control_assessment={},
     )
-    summary = AgentLocalityRepeatSummary(
-        evidence_paths=summary.evidence_paths,
-        out_dir=summary.out_dir,
-        runs=summary.runs,
-        common_context=summary.common_context,
-        caveats=summary.caveats,
-        win_counts=summary.win_counts,
-        routing_mechanics=summary.routing_mechanics,
-        delta_stats=summary.delta_stats,
-        recommendation=_build_recommendation(summary),
-    )
+    summary = replace(summary, recommendation=_build_recommendation(summary))
+    summary = replace(summary, control_assessment=_build_control_assessment(summary))
     write_agent_locality_repeat_summary(summary)
     return summary
 
@@ -144,6 +142,7 @@ def agent_locality_repeat_summary_to_dict(
     return {
         "schema": REPEAT_SUMMARY_SCHEMA,
         "run_count": summary.run_count,
+        "expected_control": summary.expected_control,
         "evidence_paths": [
             _shareable_path_label(path, placeholder="<redacted-evidence-source>")
             for path in summary.evidence_paths
@@ -151,6 +150,7 @@ def agent_locality_repeat_summary_to_dict(
         "common_context": summary.common_context,
         "caveats": list(summary.caveats),
         "recommendation": summary.recommendation,
+        "control_assessment": summary.control_assessment,
         "win_counts": summary.win_counts,
         "routing_mechanics": summary.routing_mechanics,
         "delta_stats": summary.delta_stats,
@@ -171,6 +171,8 @@ def render_agent_locality_repeat_summary_markdown(
     summary: AgentLocalityRepeatSummary,
 ) -> str:
     recommendation = summary.recommendation
+    control = summary.control_assessment
+    locality_signal = _dict_value(control.get("locality_signal"))
     context = summary.common_context
     out_label = _shareable_path_label(summary.out_dir, placeholder="<repeat-summary-dir>")
     lines = [
@@ -201,6 +203,21 @@ def render_agent_locality_repeat_summary_markdown(
         str(recommendation["why"]),
         "",
         "Interpretation: " + str(recommendation["interpretation"]),
+        "",
+        "## Control Assessment",
+        "",
+        f"Expectation: `{control['expectation']}`",
+        f"Status: `{control['status']}`",
+        "",
+        str(control["why"]),
+        "",
+        (
+            "Observed locality signal: "
+            f"`{locality_signal['classification']}` "
+            f"(max prefix value `{locality_signal['max_worker_prefix_cache_value_tokens']}`, "
+            f"max lease prefix-hit ratio "
+            f"`{_format_ratio(locality_signal['max_lease_prefix_hit_ratio'])}`)."
+        ),
         "",
         "## Repeat Outcomes",
         "",
@@ -325,6 +342,11 @@ def render_agent_locality_repeat_summary_markdown(
             "```powershell",
             (
                 "locality agent-locality-repeat-summary "
+                + (
+                    "--expect-negative-control "
+                    if summary.expected_control == "negative-control"
+                    else ""
+                )
                 + " ".join(
                     "--evidence "
                     + _shareable_path_label(path, placeholder="<redacted-evidence-source>")
@@ -730,6 +752,92 @@ def _build_recommendation(summary: AgentLocalityRepeatSummary) -> dict[str, Any]
     }
 
 
+def _build_control_assessment(summary: AgentLocalityRepeatSummary) -> dict[str, Any]:
+    locality_signal = _locality_signal(summary.runs)
+    recommendation_status = str(summary.recommendation.get("status") or "unknown")
+    promoted = recommendation_status in PROMOTION_STATUSES
+    if summary.expected_control == "negative-control":
+        if locality_signal["classification"] != "weak-or-absent":
+            status = "fail"
+            why = (
+                "Expected a negative control, but the evidence contains reusable "
+                "prefix/cache signal. Use a no-locality holdout before trusting "
+                "this as a control."
+            )
+        elif promoted:
+            status = "fail"
+            why = (
+                "Expected a negative control, but the repeat summary promoted the "
+                "lease policy. The policy gate is too permissive for weak-locality "
+                "traffic."
+            )
+        else:
+            status = "pass"
+            why = (
+                "The no-locality control stayed below the promotion threshold: "
+                "observed prefix/cache signal is weak or absent, and the lease was "
+                "not promoted."
+            )
+    elif locality_signal["classification"] == "weak-or-absent" and promoted:
+        status = "warn"
+        why = (
+            "The evidence looks like weak-locality traffic, but the lease was "
+            "promoted. Rerun as an explicit negative control before making a claim."
+        )
+    else:
+        status = "not-applicable"
+        why = (
+            "No explicit control expectation was requested. Use "
+            "`--expect-negative-control` for no-locality holdout runs."
+        )
+    return {
+        "expectation": summary.expected_control,
+        "status": status,
+        "why": why,
+        "recommendation_status": recommendation_status,
+        "promotion_statuses": list(PROMOTION_STATUSES),
+        "locality_signal": locality_signal,
+    }
+
+
+def _locality_signal(runs: tuple[RepeatRunObservation, ...]) -> dict[str, Any]:
+    lease_prefix_values = [
+        run.policies["agent-locality-lease"].estimated_worker_prefix_cache_value_tokens
+        for run in runs
+    ]
+    lease_hit_ratios = [
+        run.policies["agent-locality-lease"].expected_worker_prefix_hit_ratio
+        for run in runs
+    ]
+    all_prefix_values = [
+        metrics.estimated_worker_prefix_cache_value_tokens
+        for run in runs
+        for metrics in run.policies.values()
+    ]
+    all_cold_recompute = [
+        metrics.estimated_cold_prefix_recompute_tokens
+        for run in runs
+        for metrics in run.policies.values()
+    ]
+    max_prefix_value = max(all_prefix_values, default=0)
+    max_lease_hit_ratio = max(lease_hit_ratios, default=0.0)
+    classification = (
+        "weak-or-absent"
+        if max_prefix_value <= 0 and max_lease_hit_ratio <= 0.05
+        else "present"
+    )
+    return {
+        "classification": classification,
+        "max_worker_prefix_cache_value_tokens": max_prefix_value,
+        "mean_lease_worker_prefix_cache_value_tokens": (
+            mean(lease_prefix_values) if lease_prefix_values else 0.0
+        ),
+        "max_lease_prefix_hit_ratio": max_lease_hit_ratio,
+        "mean_lease_prefix_hit_ratio": mean(lease_hit_ratios) if lease_hit_ratios else 0.0,
+        "max_estimated_cold_prefix_recompute_tokens": max(all_cold_recompute, default=0),
+    }
+
+
 def _run_observation_to_dict(run: RepeatRunObservation) -> dict[str, Any]:
     return {
         "index": run.index,
@@ -885,6 +993,12 @@ def _format_delta_pct(value: float | int | None) -> str:
     if value is None:
         return "n/a"
     return f"{float(value):+.1f}%"
+
+
+def _format_ratio(value: object) -> str:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return "n/a"
+    return f"{float(value) * 100:.1f}%"
 
 
 def _tsv_value(value: object) -> str:
