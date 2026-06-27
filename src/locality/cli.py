@@ -109,6 +109,10 @@ from locality.live_connect_check import (
     validate_live_connector_poll,
     validate_live_connect_run,
 )
+from locality.live_connect_harness_plan import (
+    build_connector_sidecar_harness_plan,
+    write_connector_sidecar_harness_plan,
+)
 from locality.live_connect_modal_harness import (
     ModalConnectorSidecarHarnessValidationReport,
     validate_modal_connector_sidecar_harness_evidence,
@@ -1992,6 +1996,154 @@ def _print_live_connector_poll_validation(
     console.print(table)
     console.print(f"Status: {validation.status}")
     console.print(f"Report: {validation.outputs['markdown']}")
+
+
+@app.command("connect-sidecar-plan")
+def connect_sidecar_plan_cmd(
+    target: str = typer.Option(
+        "http://127.0.0.1:8000/v1",
+        "--target",
+        help="Existing OpenAI-compatible sandbox endpoint to place behind Locality Connect.",
+    ),
+    model: str = typer.Option(
+        "Qwen/Qwen2.5-1.5B-Instruct",
+        "--model",
+        help="Model name for the sanitized packet probe.",
+    ),
+    provider_label: str = typer.Option(
+        "local",
+        "--provider-label",
+        help="Coarse provider label for the harness plan, for example local, modal, ollama, or sglang.",
+    ),
+    accelerator_label: Optional[str] = typer.Option(
+        None,
+        "--accelerator-label",
+        help="Optional coarse accelerator label, for example l4, h100, or m2.",
+    ),
+    deployment_label: Optional[str] = typer.Option(
+        None,
+        "--deployment-label",
+        help="Optional sanitized deployment label for grouping evidence.",
+    ),
+    out: Path = typer.Option(
+        Path("reports") / "locality_connector_sidecar_harness_plan",
+        "--out",
+        help="Output directory for connector_sidecar_harness_plan.json and .md.",
+    ),
+    run_root: Path = typer.Option(
+        Path("runs") / "locality_connector_sidecar_harness",
+        "--run-root",
+        help="Relative root used in planned commands for connect, poll, and sidecar artifacts.",
+    ),
+    calls: int = typer.Option(
+        12,
+        "--calls",
+        help="Sanitized packet probe call count in the planned workload.",
+    ),
+    max_tokens: int = typer.Option(
+        96,
+        "--max-tokens",
+        help="Max output tokens per planned probe request.",
+    ),
+    static_context_repetitions: int = typer.Option(
+        48,
+        "--static-context-repetitions",
+        help="Repeated static context blocks for the planned probe workload.",
+    ),
+    min_requests: int = typer.Option(
+        DEFAULT_CONNECT_MIN_REQUESTS,
+        "--min-requests",
+        help="Minimum replayable rows before Locality Connect produces recommendations.",
+    ),
+    lease_ms: int = typer.Option(
+        DEFAULT_AGENT_LOCALITY_LEASE_MS,
+        "--lease-ms",
+        help="Agent locality lease candidate included in the planned connector run.",
+    ),
+    min_prefix_tokens: int = typer.Option(
+        1600,
+        "--min-prefix-tokens",
+        help="Minimum prefix-token candidate included in the planned connector run.",
+    ),
+    poll_samples: int = typer.Option(
+        2,
+        "--poll-samples",
+        help="Number of connector poll samples in the planned run.",
+    ),
+    sidecar_iterations: int = typer.Option(
+        2,
+        "--sidecar-iterations",
+        help="Number of dry-run sidecar iterations in the planned run.",
+    ),
+    connect_port: int = typer.Option(
+        8088,
+        "--connect-port",
+        help="Locality Connect port used in the planned commands.",
+    ),
+) -> None:
+    """Write a dry-run connector sidecar harness plan for a sandbox endpoint."""
+
+    if "@" in target:
+        console.print("[red]Invalid target:[/red] target URL must not include credentials")
+        raise typer.Exit(code=2)
+    for label, value in (
+        ("--calls", calls),
+        ("--max-tokens", max_tokens),
+        ("--static-context-repetitions", static_context_repetitions),
+        ("--min-requests", min_requests),
+        ("--lease-ms", lease_ms),
+        ("--min-prefix-tokens", min_prefix_tokens),
+        ("--poll-samples", poll_samples),
+        ("--sidecar-iterations", sidecar_iterations),
+    ):
+        if value < 0:
+            console.print(f"[red]Invalid value:[/red] {label} must be >= 0")
+            raise typer.Exit(code=2)
+    if calls < 1 or max_tokens < 1 or min_requests < 1 or poll_samples < 1:
+        console.print(
+            "[red]Invalid plan:[/red] calls, max tokens, min requests, and poll samples must be >= 1"
+        )
+        raise typer.Exit(code=2)
+    if sidecar_iterations < 1:
+        console.print("[red]Invalid plan:[/red] sidecar iterations must be >= 1")
+        raise typer.Exit(code=2)
+    if connect_port < 1 or connect_port > 65535:
+        console.print("[red]Invalid port:[/red] --connect-port must be 1-65535")
+        raise typer.Exit(code=2)
+    try:
+        plan = build_connector_sidecar_harness_plan(
+            target_url=target,
+            model=model,
+            provider_label=provider_label,
+            accelerator_label=accelerator_label,
+            deployment_label=deployment_label,
+            out_root=run_root,
+            calls=calls,
+            max_tokens=max_tokens,
+            static_context_repetitions=static_context_repetitions,
+            min_requests=min_requests,
+            lease_ms=lease_ms,
+            min_prefix_tokens=min_prefix_tokens,
+            poll_samples=poll_samples,
+            sidecar_iterations=sidecar_iterations,
+            connect_port=connect_port,
+        )
+        outputs = write_connector_sidecar_harness_plan(out_dir=out, plan=plan)
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar plan failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Connector Sidecar Harness Plan")
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("Provider", provider_label)
+    table.add_row("Target", target)
+    table.add_row("Run root", str(run_root))
+    table.add_row("Commands", str(len(plan["command_steps"])))
+    table.add_row("Runtime mutation", str(plan["runtime_mutation_allowed"]))
+    table.add_row("Sidecar mode", str(plan["sidecar_execute_mode"]))
+    console.print(table)
+    console.print(f"Plan: {outputs['markdown']}")
 
 
 @app.command("connect-sidecar")

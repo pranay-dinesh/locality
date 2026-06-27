@@ -26,6 +26,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "connect",
         "connect-poll",
         "connect-poll-check",
+        "connect-sidecar-plan",
         "connect-sidecar",
         "connect-sidecar-check",
         "connect-sidecar-harness-check",

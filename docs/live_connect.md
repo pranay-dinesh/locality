@@ -351,6 +351,20 @@ automation-event dedupe state, and raw-text/secret absence. It also verifies
 that the latest poll summary matches the history row for candidate,
 selected-policy, and action-plan fields.
 
+Before running the loop against a local or provider sandbox, you can emit a
+portable dry-run harness plan:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-plan --target http://127.0.0.1:8000/v1 --provider-label local --out reports\locality_connector_sidecar_harness_plan
+```
+
+The plan writes `connector_sidecar_harness_plan.json/.md` with relative command
+steps for starting `locality connect`, sending a sanitized packet probe through
+the advisory proxy, checking connect artifacts, polling, checking poll
+artifacts, running `connect-sidecar --dry-run`, and checking sidecar artifacts.
+It rejects target URLs with embedded credentials and remains an operator
+runbook, not an executed claim or provider mutation request.
+
 Run the sidecar loop over a validated poll directory:
 
 ```powershell

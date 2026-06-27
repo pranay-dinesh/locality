@@ -733,6 +733,19 @@ The poll check verifies fingerprints, history rollups, dry-run boundaries, and
 action-plan boundaries, plus candidate/selected-policy consistency, before a
 wrapper acts on an automation hint.
 
+For an existing local, Ollama, SGLang, vLLM, or provider sandbox endpoint, write
+a portable dry-run harness plan first:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-plan --target http://127.0.0.1:8000/v1 --provider-label local --out reports\locality_connector_sidecar_harness_plan
+```
+
+The plan emits `connector_sidecar_harness_plan.json/.md` with relative command
+steps for `connect`, a sanitized packet probe, `connect-check`, `connect-poll`,
+`connect-poll-check`, `connect-sidecar --dry-run`, and
+`connect-sidecar-check`. It rejects target URLs with embedded credentials and
+does not authorize provider/runtime mutation.
+
 To run the first Locality sidecar loop over those hints:
 
 ```powershell
@@ -994,6 +1007,7 @@ packs, and live validation packets.
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
 | `locality connect-poll` | Poll a running connector and write a provider-sandbox control snapshot. |
 | `locality connect-poll-check` | Validate connector-poll history, fingerprints, and automation hints before trusting them. |
+| `locality connect-sidecar-plan` | Write a provider-neutral dry-run harness plan for a sandbox endpoint and sidecar loop. |
 | `locality connect-sidecar` | Dedupe connector poll action plans and write dry-run sidecar event/summary artifacts. |
 | `locality connect-sidecar-check` | Validate sidecar logs for Locality-only commands, privacy, and non-mutating boundaries. |
 | `locality connect-sidecar-harness-check` | Validate a Modal connector-sidecar harness zip or extracted directory. |
