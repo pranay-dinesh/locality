@@ -1069,6 +1069,9 @@ def test_live_connect_adds_resume_aware_validation_arm_for_pause_trace(
     assert status_after_validation["runtime_control_state"]["candidate"][
         "replay_policy"
     ] == "resume-aware-locality-lease"
+    assert status_after_validation["runtime_control_state"]["selected_candidate"][
+        "label"
+    ] == resume_candidate["label"]
 
     archive_path = tmp_path / "resume-aware-validation-packet.zip"
     archived = CliRunner().invoke(
@@ -1255,6 +1258,59 @@ def test_live_connect_check_fails_mutating_recommendation_control(tmp_path: Path
         check["name"] for check in connect_check["checks"] if check["status"] == "fail"
     }
     assert "connector_control_boundary" in failed_names
+
+
+def test_live_connect_check_fails_connector_contract_candidate_mismatch(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "policy_replay_lab" / "agent_trace.jsonl"
+    trace_dir = tmp_path / "packet"
+    trace_dir.mkdir()
+    (trace_dir / "agent_trace.jsonl").write_text(
+        fixture.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    artifacts = write_live_window_artifacts(
+        trace_dir=trace_dir,
+        out_dir=tmp_path / "connect",
+        analysis_window_sec=None,
+        min_requests=3,
+    )
+    contract_path = artifacts.out_dir / "connector_contract.json"
+    contract = json.loads(contract_path.read_text(encoding="utf-8"))
+    contract["current_state"]["plan_candidate"] = {
+        "label": "round-robin",
+        "replay_policy": "round-robin",
+    }
+    contract["current_state"]["selected_candidate"] = {
+        "label": "resume-aware-locality-lease@250ms/min_prefix=0",
+        "replay_policy": "resume-aware-locality-lease",
+        "lease_ms": 250,
+        "min_prefix_tokens": 0,
+    }
+    contract_path.write_text(
+        json.dumps(contract, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    checked = CliRunner().invoke(app, ["connect-check", "--run", str(artifacts.out_dir)])
+
+    assert checked.exit_code == 2, checked.output
+    connect_check = json.loads(
+        (artifacts.out_dir / "live_connect_check.json").read_text(encoding="utf-8")
+    )
+    failed_names = {
+        check["name"] for check in connect_check["checks"] if check["status"] == "fail"
+    }
+    assert "connector_control_boundary" in failed_names
+    boundary_check = next(
+        check
+        for check in connect_check["checks"]
+        if check["name"] == "connector_control_boundary"
+    )
+    assert "connector_contract.plan_candidate_mismatch" in boundary_check["evidence"]
+    assert "connector_contract.selected_candidate_mismatch" in boundary_check["evidence"]
 
 
 def test_live_connect_check_fails_experiment_plan_mismatch(tmp_path: Path) -> None:

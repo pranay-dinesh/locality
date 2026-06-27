@@ -166,6 +166,9 @@ checks that `experiment_plan.json` is dry-run, controlled-validation scoped, and
 matches the copies embedded in the recommendation and handoff. The validator
 also checks that `provider_context` labels match between the live-window report
 and validation handoff, so a packet cannot silently mix provider/GPU context.
+It also verifies that `connector_contract.json` agrees with
+`runtime_control_state.json` on the original plan candidate, selected
+candidate, and validation-history fields that an external wrapper would poll.
 
 After collecting the comparison summary named in `validation_handoff.json`, join
 it back to the live connector prediction:

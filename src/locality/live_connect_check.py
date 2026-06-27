@@ -797,6 +797,25 @@ def _check_connector_control_boundary(
         "allowed_next_action"
     ):
         failures.append("connector_contract.allowed_next_action_mismatch")
+    for field_name in (
+        "candidate",
+        "plan_candidate",
+        "selected_candidate",
+        "validation_history",
+    ):
+        if _dict_value(contract_state.get(field_name)) != _dict_value(
+            runtime_state.get(field_name)
+        ):
+            failures.append(f"connector_contract.{field_name}_mismatch")
+    selected_candidate = _dict_value(runtime_state.get("selected_candidate"))
+    validation_history = _dict_value(runtime_state.get("validation_history"))
+    if selected_candidate:
+        if selected_candidate.get("label") != validation_history.get("selected_label"):
+            failures.append("runtime_control_state.selected_candidate_label_mismatch")
+        if selected_candidate.get("replay_policy") != validation_history.get(
+            "selected_replay_policy"
+        ):
+            failures.append("runtime_control_state.selected_candidate_policy_mismatch")
     if not isinstance(contract_behavior.get("primary_action"), str):
         failures.append("connector_contract.wrapper_behavior.primary_action=missing")
     if not isinstance(control.get("control_boundary"), str) or not control.get(
