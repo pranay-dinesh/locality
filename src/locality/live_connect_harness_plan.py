@@ -49,6 +49,7 @@ def build_connector_sidecar_harness_plan(
     provider_label: str,
     accelerator_label: str | None,
     deployment_label: str | None,
+    plan_dir: Path,
     out_root: Path,
     calls: int,
     max_tokens: int,
@@ -208,6 +209,19 @@ def build_connector_sidecar_harness_plan(
                     "connect-sidecar-check",
                     "--sidecar-dir",
                     _path_label(sidecar_dir),
+                    "--strict",
+                ]
+            ),
+            "runs_until_stopped": False,
+        },
+        {
+            "name": "connect_sidecar_run_check",
+            "command": _command(
+                [
+                    "locality",
+                    "connect-sidecar-run-check",
+                    "--plan",
+                    _path_label(plan_dir),
                     "--strict",
                 ]
             ),
@@ -824,6 +838,7 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
         "connect_poll_check": "locality connect-poll-check",
         "connect_sidecar": "locality connect-sidecar",
         "connect_sidecar_check": "locality connect-sidecar-check",
+        "connect_sidecar_run_check": "locality connect-sidecar-run-check",
     }
     for name, expected_fragment in required_steps.items():
         command = command_by_name.get(name)
@@ -892,6 +907,8 @@ def _command(parts: list[str]) -> str:
 
 
 def _path_label(path: Path) -> str:
+    if path.is_absolute():
+        return "<redacted-absolute-path>"
     return path.as_posix()
 
 

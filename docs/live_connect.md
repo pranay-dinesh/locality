@@ -362,8 +362,9 @@ The plan writes `connector_sidecar_harness_plan.json/.md` with relative command
 steps for starting `locality connect`, sending a sanitized packet probe through
 the advisory proxy, checking connect artifacts, polling, checking poll
 artifacts, running `connect-sidecar --dry-run`, and checking sidecar artifacts.
-It rejects target URLs with embedded credentials and remains an operator
-runbook, not an executed claim or provider mutation request.
+It also includes the final `connect-sidecar-run-check` command. It rejects
+target URLs with embedded credentials and remains an operator runbook, not an
+executed claim or provider mutation request.
 
 Check the generated plan before running it:
 

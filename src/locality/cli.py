@@ -2121,6 +2121,7 @@ def connect_sidecar_plan_cmd(
             provider_label=provider_label,
             accelerator_label=accelerator_label,
             deployment_label=deployment_label,
+            plan_dir=out,
             out_root=run_root,
             calls=calls,
             max_tokens=max_tokens,

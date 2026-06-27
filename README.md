@@ -743,8 +743,9 @@ a portable dry-run harness plan first:
 The plan emits `connector_sidecar_harness_plan.json/.md` with relative command
 steps for `connect`, a sanitized packet probe, `connect-check`, `connect-poll`,
 `connect-poll-check`, `connect-sidecar --dry-run`, and
-`connect-sidecar-check`. It rejects target URLs with embedded credentials and
-does not authorize provider/runtime mutation.
+`connect-sidecar-check`, plus the final `connect-sidecar-run-check`. It rejects
+target URLs with embedded credentials and does not authorize provider/runtime
+mutation.
 
 Check the plan before running it:
 

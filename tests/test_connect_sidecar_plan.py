@@ -24,6 +24,7 @@ def test_connector_sidecar_harness_plan_is_non_mutating() -> None:
         provider_label="ollama",
         accelerator_label="m2",
         deployment_label="local-smoke",
+        plan_dir=Path("reports") / "sidecar_harness_plan",
         out_root=Path("runs") / "sidecar_harness",
         calls=12,
         max_tokens=96,
@@ -55,10 +56,12 @@ def test_connector_sidecar_harness_plan_is_non_mutating() -> None:
         "connect_poll_check",
         "connect_sidecar",
         "connect_sidecar_check",
+        "connect_sidecar_run_check",
     }
     assert "locality connect " in commands["start_locality_connect"]
     assert "locality-packet-probe" in commands["run_sanitized_probe"]
     assert "--dry-run" in commands["connect_sidecar"]
+    assert "connect-sidecar-run-check" in commands["connect_sidecar_run_check"]
     assert "--execute" not in json.dumps(plan)
     assert "does not mutate provider/runtime state" in plan["control_boundary"]
     assert "runs/sidecar_harness/connect" in plan["artifacts"]["connect_dir"]
@@ -72,6 +75,7 @@ def test_connector_sidecar_harness_plan_rejects_embedded_credentials() -> None:
             provider_label="local",
             accelerator_label=None,
             deployment_label=None,
+            plan_dir=Path("reports") / "sidecar_harness_plan",
             out_root=Path("runs") / "sidecar_harness",
             calls=1,
             max_tokens=1,
@@ -186,6 +190,7 @@ def test_connector_sidecar_plan_check_rejects_execute_mode(tmp_path: Path) -> No
         provider_label="local",
         accelerator_label=None,
         deployment_label=None,
+        plan_dir=Path("reports") / "sidecar_harness_plan",
         out_root=Path("runs") / "sidecar_harness",
         calls=1,
         max_tokens=1,
@@ -289,6 +294,7 @@ def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
         provider_label="local",
         accelerator_label=None,
         deployment_label="unit",
+        plan_dir=plan_dir,
         out_root=Path("runs") / "unit_sidecar_harness",
         calls=3,
         max_tokens=32,
