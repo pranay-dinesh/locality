@@ -955,9 +955,10 @@ Check the downloaded harness zip before sharing it:
 ```
 
 The harness check verifies manifest artifact labels against packet members,
-revalidates the embedded sidecar plan, and revalidates the nested sidecar run
-archive directly, so stale manifest labels or archive-check reports cannot hide
-a tampered sidecar packet.
+revalidates the embedded sidecar plan, checks manifest/plan provider context,
+and revalidates the nested sidecar run archive directly, so stale manifest
+labels, plan-check reports, or archive-check reports cannot hide a tampered
+sidecar packet.
 
 Package the downloaded zip:
 

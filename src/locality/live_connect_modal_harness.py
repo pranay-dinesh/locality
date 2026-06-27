@@ -251,6 +251,13 @@ def validate_modal_connector_sidecar_harness_evidence(
             "_sidecar_run_archive_check/connector_sidecar_harness_run_archive_check.json",
         ),
     )
+    sidecar_plan = _load_member_json(
+        members,
+        _find_suffix_member(
+            members,
+            "_sidecar_plan/connector_sidecar_harness_plan.json",
+        ),
+    )
     sidecar_run_archive_member = _find_suffix_member(members, "_sidecar_run.zip")
     sidecar_plan_member = _find_suffix_member(
         members,
@@ -261,6 +268,7 @@ def validate_modal_connector_sidecar_harness_evidence(
             _check_manifest(manifest_member, manifest),
             _check_required_harness_artifacts(members),
             _check_manifest_artifact_labels(manifest, members),
+            _check_manifest_sidecar_plan_context(manifest, sidecar_plan),
             _check_embedded_sidecar_plan(
                 members=members,
                 plan_member=sidecar_plan_member,
@@ -591,6 +599,41 @@ def _check_manifest_artifact_labels(
 def _artifact_label_is_file(label: str) -> bool:
     suffix = PurePosixPath(label).suffix
     return bool(suffix)
+
+
+def _check_manifest_sidecar_plan_context(
+    manifest: dict[str, Any],
+    sidecar_plan: dict[str, Any],
+) -> LiveConnectCheck:
+    manifest_context = _dict_value(manifest.get("provider_context"))
+    plan_context = _dict_value(sidecar_plan.get("provider_context"))
+    target = _dict_value(sidecar_plan.get("target"))
+    failures = []
+    for key in ("provider_label", "accelerator_label", "deployment_label"):
+        if manifest_context.get(key) != plan_context.get(key):
+            failures.append(
+                f"{key}: manifest={manifest_context.get(key)!r} "
+                f"plan={plan_context.get(key)!r}"
+            )
+    if target.get("model") != _dict_value(manifest.get("workload")).get("model"):
+        failures.append(
+            "model: manifest="
+            f"{_dict_value(manifest.get('workload')).get('model')!r} "
+            f"plan={target.get('model')!r}"
+        )
+    if failures:
+        return LiveConnectCheck(
+            "modal_harness_sidecar_plan_context",
+            "fail",
+            "; ".join(failures[:5]),
+            "Regenerate the Modal harness packet so manifest and sidecar plan context agree.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_sidecar_plan_context",
+        "pass",
+        "provider context and model match embedded sidecar plan",
+        "Manifest and embedded sidecar plan context agree.",
+    )
 
 
 def _check_embedded_sidecar_plan(
