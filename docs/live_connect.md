@@ -361,10 +361,10 @@ portable dry-run harness plan:
 The plan writes `connector_sidecar_harness_plan.json/.md` with relative command
 steps for starting `locality connect`, sending a sanitized packet probe through
 the advisory proxy, checking connect artifacts, polling, checking poll
-artifacts, running `connect-sidecar --dry-run`, and checking sidecar artifacts.
-It also includes the final `connect-sidecar-run-check` command. It rejects
-target URLs with embedded credentials and remains an operator runbook, not an
-executed claim or provider mutation request.
+artifacts, running `connect-sidecar --dry-run`, checking sidecar artifacts,
+running `connect-sidecar-run-check`, and creating/checking the run archive. It
+rejects target URLs with embedded credentials and remains an operator runbook,
+not an executed claim or provider mutation request.
 
 Check the generated plan before running it:
 
@@ -377,6 +377,24 @@ After following the plan, verify the resulting connect/poll/sidecar artifacts:
 ```powershell
 .venv\Scripts\locality.exe connect-sidecar-run-check --plan reports\locality_connector_sidecar_harness_plan --strict
 ```
+
+Create a compact review packet for the checked dry-run evidence:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-run-archive --plan reports\locality_connector_sidecar_harness_plan --out reports\locality_connector_sidecar_harness_run.zip
+```
+
+Verify the packet itself before sharing it:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-run-archive-check --archive reports\locality_connector_sidecar_harness_run.zip --strict
+```
+
+The packet includes only the harness plan, run check, connect/poll checks,
+poll summary, and sidecar check/summary artifacts. Its manifest records
+content hashes and keeps `runtime_mutation_allowed=false` and
+`provider_mutation_allowed=false`; the packet validator checks hashes, required
+members, dry-run sidecar status, and raw-text/secret/local-path absence.
 
 Run the sidecar loop over a validated poll directory:
 

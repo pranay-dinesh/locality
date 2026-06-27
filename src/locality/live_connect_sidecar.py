@@ -36,6 +36,8 @@ _SAFE_LOCALITY_ACTION_COMMANDS = {
     "connect-validate",
     "connect-archive",
     "connect-archive-check",
+    "connect-sidecar-run-archive",
+    "connect-sidecar-run-archive-check",
     "connect-poll",
     "connect-poll-check",
 }

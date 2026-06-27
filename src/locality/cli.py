@@ -111,10 +111,13 @@ from locality.live_connect_check import (
 )
 from locality.live_connect_harness_plan import (
     ConnectorSidecarHarnessPlanValidationReport,
+    ConnectorSidecarHarnessRunArchiveValidationReport,
     ConnectorSidecarHarnessRunValidationReport,
     build_connector_sidecar_harness_plan,
+    create_connector_sidecar_harness_run_archive,
     validate_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_run,
+    validate_connector_sidecar_harness_run_archive,
     write_connector_sidecar_harness_plan,
 )
 from locality.live_connect_modal_harness import (
@@ -2248,6 +2251,110 @@ def _print_connector_sidecar_harness_run_validation(
     validation: ConnectorSidecarHarnessRunValidationReport,
 ) -> None:
     table = Table(title="Connector Sidecar Harness Run Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
+
+
+@app.command("connect-sidecar-run-archive")
+def connect_sidecar_run_archive_cmd(
+    plan: Path = typer.Option(
+        ...,
+        "--plan",
+        help="Plan JSON or directory produced by `locality connect-sidecar-plan`.",
+    ),
+    workspace: Path = typer.Option(
+        Path("."),
+        "--workspace",
+        help="Workspace root used to resolve relative artifact paths in the plan.",
+    ),
+    out: Path = typer.Option(
+        Path("reports") / "connector_sidecar_harness_run.zip",
+        "--out",
+        help="Output zip path for the checked connector sidecar harness run packet.",
+    ),
+    strict: bool = typer.Option(
+        True,
+        "--strict/--no-strict",
+        help="Require a fully passing run check before writing the archive.",
+    ),
+) -> None:
+    """Create a shareable dry-run connector sidecar harness packet."""
+
+    try:
+        result = create_connector_sidecar_harness_run_archive(
+            plan_path=plan,
+            workspace_dir=workspace,
+            archive_path=out,
+            strict=strict,
+        )
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar run archive failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Connector Sidecar Harness Run Archive")
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("Archive", str(result.archive_path))
+    table.add_row("Run check", result.run_validation.status)
+    table.add_row("Artifacts", str(result.artifact_count))
+    table.add_row("Mode", "dry-run evidence packet")
+    table.add_row("Provider mutation", "false")
+    table.add_row("Runtime mutation", "false")
+    console.print(table)
+
+
+@app.command("connect-sidecar-run-archive-check")
+def connect_sidecar_run_archive_check_cmd(
+    archive: Path = typer.Option(
+        ...,
+        "--archive",
+        help="Zip produced by `locality connect-sidecar-run-archive`.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help=(
+            "Optional output directory for "
+            "connector_sidecar_harness_run_archive_check.json and .md."
+        ),
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate a shareable connector sidecar harness packet."""
+
+    try:
+        validation = validate_connector_sidecar_harness_run_archive(
+            archive_path=archive,
+            out_dir=out,
+        )
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar run archive check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_connector_sidecar_harness_run_archive_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_connector_sidecar_harness_run_archive_validation(
+    validation: ConnectorSidecarHarnessRunArchiveValidationReport,
+) -> None:
+    table = Table(title="Connector Sidecar Harness Run Archive Check")
     table.add_column("Check")
     table.add_column("Status", no_wrap=True)
     table.add_column("Evidence")

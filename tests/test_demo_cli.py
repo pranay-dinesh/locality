@@ -29,6 +29,8 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "connect-sidecar-plan",
         "connect-sidecar-plan-check",
         "connect-sidecar-run-check",
+        "connect-sidecar-run-archive",
+        "connect-sidecar-run-archive-check",
         "connect-sidecar",
         "connect-sidecar-check",
         "connect-sidecar-harness-check",

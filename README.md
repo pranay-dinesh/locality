@@ -743,9 +743,9 @@ a portable dry-run harness plan first:
 The plan emits `connector_sidecar_harness_plan.json/.md` with relative command
 steps for `connect`, a sanitized packet probe, `connect-check`, `connect-poll`,
 `connect-poll-check`, `connect-sidecar --dry-run`, and
-`connect-sidecar-check`, plus the final `connect-sidecar-run-check`. It rejects
-target URLs with embedded credentials and does not authorize provider/runtime
-mutation.
+`connect-sidecar-check`, `connect-sidecar-run-check`, and the run archive
+create/check commands. It rejects target URLs with embedded credentials and
+does not authorize provider/runtime mutation.
 
 Check the plan before running it:
 
@@ -758,6 +758,23 @@ After following the plan, verify the produced connect/poll/sidecar evidence:
 ```powershell
 .venv\Scripts\locality.exe connect-sidecar-run-check --plan reports\locality_connector_sidecar_harness_plan --strict
 ```
+
+Then package the checked dry-run evidence for review:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-run-archive --plan reports\locality_connector_sidecar_harness_plan --out reports\locality_connector_sidecar_harness_run.zip
+```
+
+Verify the packet before sharing or trusting it:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-run-archive-check --archive reports\locality_connector_sidecar_harness_run.zip --strict
+```
+
+The archive contains the plan, run-check report, connect check, poll check and
+summary, and sidecar check and summary. Its manifest records hashes and repeats
+the non-mutating dry-run boundary; the archive check validates those hashes and
+rescans payloads for raw text, local paths, and secret-like strings.
 
 To run the first Locality sidecar loop over those hints:
 
@@ -1023,6 +1040,8 @@ packs, and live validation packets.
 | `locality connect-sidecar-plan` | Write a provider-neutral dry-run harness plan for a sandbox endpoint and sidecar loop. |
 | `locality connect-sidecar-plan-check` | Validate a connector sidecar harness plan before an operator runs it. |
 | `locality connect-sidecar-run-check` | Validate artifacts produced by running a connector sidecar harness plan. |
+| `locality connect-sidecar-run-archive` | Package a checked dry-run connector sidecar harness run for review. |
+| `locality connect-sidecar-run-archive-check` | Verify a connector sidecar harness run packet before trusting it. |
 | `locality connect-sidecar` | Dedupe connector poll action plans and write dry-run sidecar event/summary artifacts. |
 | `locality connect-sidecar-check` | Validate sidecar logs for Locality-only commands, privacy, and non-mutating boundaries. |
 | `locality connect-sidecar-harness-check` | Validate a Modal connector-sidecar harness zip or extracted directory. |

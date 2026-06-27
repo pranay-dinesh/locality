@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import stat
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from locality.live_connect_check import (
@@ -20,6 +23,13 @@ CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA = (
 CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA = (
     "locality-connector-sidecar-harness-run-check-v1"
 )
+CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA = (
+    "locality-connector-sidecar-harness-run-archive-manifest-v1"
+)
+CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA = (
+    "locality-connector-sidecar-harness-run-archive-check-v1"
+)
+MAX_CONNECTOR_SIDECAR_RUN_ARCHIVE_BYTES = 40 * 1024 * 1024
 Status = Literal["pass", "warn", "fail"]
 
 
@@ -38,6 +48,24 @@ class ConnectorSidecarHarnessRunValidationReport:
     status: Status
     plan_path: Path
     workspace_dir: Path
+    checks: tuple[LiveConnectCheck, ...]
+    outputs: dict[str, Path]
+
+
+@dataclass(frozen=True)
+class ConnectorSidecarHarnessRunArchiveResult:
+    plan_path: Path
+    workspace_dir: Path
+    archive_path: Path
+    run_validation: ConnectorSidecarHarnessRunValidationReport
+    artifact_count: int
+
+
+@dataclass(frozen=True)
+class ConnectorSidecarHarnessRunArchiveValidationReport:
+    generated_at_utc: str
+    status: Status
+    archive_path: Path
     checks: tuple[LiveConnectCheck, ...]
     outputs: dict[str, Path]
 
@@ -70,6 +98,7 @@ def build_connector_sidecar_harness_plan(
     connect_check_dir = out_root / "connect_check"
     poll_dir = out_root / "poll"
     sidecar_dir = out_root / "sidecar"
+    run_archive_path = out_root / "connector_sidecar_harness_run.zip"
     command_steps = [
         {
             "name": "start_locality_connect",
@@ -227,6 +256,34 @@ def build_connector_sidecar_harness_plan(
             ),
             "runs_until_stopped": False,
         },
+        {
+            "name": "connect_sidecar_run_archive",
+            "command": _command(
+                [
+                    "locality",
+                    "connect-sidecar-run-archive",
+                    "--plan",
+                    _path_label(plan_dir),
+                    "--out",
+                    _path_label(run_archive_path),
+                    "--strict",
+                ]
+            ),
+            "runs_until_stopped": False,
+        },
+        {
+            "name": "connect_sidecar_run_archive_check",
+            "command": _command(
+                [
+                    "locality",
+                    "connect-sidecar-run-archive-check",
+                    "--archive",
+                    _path_label(run_archive_path),
+                    "--strict",
+                ]
+            ),
+            "runs_until_stopped": False,
+        },
     ]
     return {
         "schema": CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA,
@@ -268,6 +325,7 @@ def build_connector_sidecar_harness_plan(
             "connect_check_dir": _path_label(connect_check_dir),
             "poll_dir": _path_label(poll_dir),
             "sidecar_dir": _path_label(sidecar_dir),
+            "run_archive": _path_label(run_archive_path),
         },
         "command_steps": command_steps,
         "privacy": {
@@ -287,8 +345,9 @@ def build_connector_sidecar_harness_plan(
         ),
         "evidence_boundary": (
             "The plan is an operator runbook and not an executed claim. Trust only "
-            "the artifacts produced after connect-check, connect-poll-check, and "
-            "connect-sidecar-check pass."
+            "the artifacts produced after connect-check, connect-poll-check, "
+            "connect-sidecar-check, connect-sidecar-run-check, and "
+            "connect-sidecar-run-archive-check pass."
         ),
     }
 
@@ -454,6 +513,110 @@ def validate_connector_sidecar_harness_run(
     return report
 
 
+def create_connector_sidecar_harness_run_archive(
+    *,
+    plan_path: Path,
+    workspace_dir: Path,
+    archive_path: Path,
+    strict: bool = True,
+) -> ConnectorSidecarHarnessRunArchiveResult:
+    """Create a shareable archive for a checked connector-sidecar harness run."""
+
+    run_validation = validate_connector_sidecar_harness_run(
+        plan_path=plan_path,
+        workspace_dir=workspace_dir,
+    )
+    if run_validation.status == "fail" or (strict and run_validation.status == "warn"):
+        rejected = ", ".join(
+            check.name
+            for check in run_validation.checks
+            if check.status == "fail" or (strict and check.status == "warn")
+        )
+        raise ValueError(f"connector sidecar run failed validation: {rejected}")
+    plan, load_error = _load_json(run_validation.plan_path)
+    if load_error is not None:
+        raise ValueError(load_error)
+    members = _collect_run_archive_members(
+        plan=plan,
+        plan_path=run_validation.plan_path,
+        run_validation=run_validation,
+        workspace_dir=workspace_dir.resolve(),
+    )
+    _raise_for_unsafe_run_archive_members(members)
+    manifest = _run_archive_manifest(
+        plan=plan,
+        run_validation=run_validation,
+        members=members,
+    )
+    archive_path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(
+        archive_path,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+        compresslevel=9,
+    ) as archive:
+        _write_archive_bytes(
+            archive,
+            "manifest.json",
+            json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"),
+        )
+        for archive_name, source_path in members.items():
+            _write_archive_bytes(archive, archive_name, source_path.read_bytes())
+    return ConnectorSidecarHarnessRunArchiveResult(
+        plan_path=run_validation.plan_path,
+        workspace_dir=workspace_dir.resolve(),
+        archive_path=archive_path,
+        run_validation=run_validation,
+        artifact_count=len(members),
+    )
+
+
+def validate_connector_sidecar_harness_run_archive(
+    *,
+    archive_path: Path,
+    out_dir: Path | None = None,
+    max_uncompressed_bytes: int = MAX_CONNECTOR_SIDECAR_RUN_ARCHIVE_BYTES,
+) -> ConnectorSidecarHarnessRunArchiveValidationReport:
+    """Validate a zipped connector-sidecar harness run packet."""
+
+    output_dir = out_dir or archive_path.parent / f"{archive_path.stem}_sidecar_run_archive_check"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    archive_members: dict[str, bytes] = {}
+    archive_error: str | None = None
+    if not archive_path.exists() or not archive_path.is_file():
+        archive_error = "archive is missing"
+    elif not zipfile.is_zipfile(archive_path):
+        archive_error = "archive is not a zip file"
+    else:
+        try:
+            archive_members = _read_archive_members(
+                archive_path=archive_path,
+                max_uncompressed_bytes=max_uncompressed_bytes,
+            )
+        except (OSError, zipfile.BadZipFile, ValueError) as exc:
+            archive_error = str(exc)
+    manifest = _archive_manifest_payload(archive_members)
+    checks = (
+        _check_run_archive_present(archive_path, archive_error, archive_members),
+        _check_run_archive_manifest(manifest),
+        _check_run_archive_members(manifest, archive_members),
+        _check_run_archive_hashes(manifest, archive_members),
+        _check_run_archive_payloads(archive_members),
+    )
+    report = ConnectorSidecarHarnessRunArchiveValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=_rollup_status(checks),
+        archive_path=archive_path,
+        checks=checks,
+        outputs={
+            "json": output_dir / "connector_sidecar_harness_run_archive_check.json",
+            "markdown": output_dir / "connector_sidecar_harness_run_archive_check.md",
+        },
+    )
+    _write_run_archive_validation_report(report)
+    return report
+
+
 def connector_sidecar_harness_plan_validation_report_to_dict(
     report: ConnectorSidecarHarnessPlanValidationReport,
 ) -> dict[str, Any]:
@@ -495,6 +658,33 @@ def connector_sidecar_harness_run_validation_report_to_dict(
         "workspace_dir": _shareable_path_label(
             report.workspace_dir,
             placeholder="<redacted-workspace>",
+        ),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {
+            key: _shareable_path_label(path, placeholder=f"<redacted-{key}-output>")
+            for key, path in report.outputs.items()
+        },
+    }
+
+
+def connector_sidecar_harness_run_archive_validation_report_to_dict(
+    report: ConnectorSidecarHarnessRunArchiveValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "archive_path": _shareable_path_label(
+            report.archive_path,
+            placeholder="<redacted-connector-sidecar-run-archive>",
         ),
         "checks": [
             {
@@ -570,6 +760,35 @@ def render_connector_sidecar_harness_run_validation_markdown(
     return "\n".join(lines) + "\n"
 
 
+def render_connector_sidecar_harness_run_archive_validation_markdown(
+    report: ConnectorSidecarHarnessRunArchiveValidationReport,
+) -> str:
+    lines = [
+        "# Connector Sidecar Harness Run Archive Check",
+        "",
+        f"Status: `{report.status}`",
+        "Archive: `"
+        + _shareable_path_label(
+            report.archive_path,
+            placeholder="<redacted-connector-sidecar-run-archive>",
+        )
+        + "`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
 def _write_plan_validation_report(
     report: ConnectorSidecarHarnessPlanValidationReport,
 ) -> None:
@@ -606,6 +825,24 @@ def _write_run_validation_report(
     )
 
 
+def _write_run_archive_validation_report(
+    report: ConnectorSidecarHarnessRunArchiveValidationReport,
+) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(
+            connector_sidecar_harness_run_archive_validation_report_to_dict(report),
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_connector_sidecar_harness_run_archive_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
 def _check_run_plan_loaded(path: Path, load_error: str | None) -> LiveConnectCheck:
     if load_error is not None:
         return LiveConnectCheck(
@@ -623,6 +860,405 @@ def _check_run_plan_loaded(path: Path, load_error: str | None) -> LiveConnectChe
         ),
         "Run plan is readable.",
     )
+
+
+def _collect_run_archive_members(
+    *,
+    plan: dict[str, Any],
+    plan_path: Path,
+    run_validation: ConnectorSidecarHarnessRunValidationReport,
+    workspace_dir: Path,
+) -> dict[str, Path]:
+    plan_dir = plan_path.parent
+    paths = _run_artifact_paths(plan, workspace_dir)
+    candidates = {
+        "plan/connector_sidecar_harness_plan.json": plan_path,
+        "plan/connector_sidecar_harness_plan.md": plan_dir
+        / "connector_sidecar_harness_plan.md",
+        "plan/connector_sidecar_harness_plan_check.json": plan_dir
+        / "connector_sidecar_harness_plan_check.json",
+        "plan/connector_sidecar_harness_plan_check.md": plan_dir
+        / "connector_sidecar_harness_plan_check.md",
+        "run_check/connector_sidecar_harness_run_check.json": run_validation.outputs[
+            "json"
+        ],
+        "run_check/connector_sidecar_harness_run_check.md": run_validation.outputs[
+            "markdown"
+        ],
+        "connect_check/live_connect_check.json": paths["connect_check_json"],
+        "connect_check/live_connect_check.md": paths["connect_check_json"].with_suffix(
+            ".md"
+        ),
+        "poll/connector_poll_check.json": paths["poll_check_json"],
+        "poll/connector_poll_check.md": paths["poll_check_json"].with_suffix(".md"),
+        "poll/connector_poll_summary.json": paths["poll_summary_json"],
+        "poll/connector_poll_summary.md": paths["poll_summary_json"].with_suffix(".md"),
+        "sidecar/sidecar_check.json": paths["sidecar_check_json"],
+        "sidecar/sidecar_check.md": paths["sidecar_check_json"].with_suffix(".md"),
+        "sidecar/sidecar_summary.json": paths["sidecar_summary_json"],
+        "sidecar/sidecar_summary.md": paths["sidecar_summary_json"].with_suffix(".md"),
+        "sidecar/sidecar_events.jsonl": paths["sidecar_summary_json"].parent
+        / "sidecar_events.jsonl",
+        "sidecar/sidecar_events.tsv": paths["sidecar_summary_json"].parent
+        / "sidecar_events.tsv",
+    }
+    return {
+        archive_name: path
+        for archive_name, path in candidates.items()
+        if path.exists() and path.is_file()
+    }
+
+
+def _raise_for_unsafe_run_archive_members(members: dict[str, Path]) -> None:
+    findings: list[str] = []
+    for archive_name, path in members.items():
+        if archive_name.endswith(".json"):
+            payload, error = _load_json(path)
+            if error is None:
+                findings.extend(_raw_text_and_secret_findings(payload, path=archive_name))
+        elif archive_name.endswith((".md", ".tsv", ".jsonl")):
+            findings.extend(_text_file_findings(path, archive_name=archive_name))
+    if findings:
+        raise ValueError(
+            "connector sidecar run archive contains unsafe strings: "
+            + "; ".join(findings[:5])
+        )
+
+
+def _run_archive_manifest(
+    *,
+    plan: dict[str, Any],
+    run_validation: ConnectorSidecarHarnessRunValidationReport,
+    members: dict[str, Path],
+) -> dict[str, Any]:
+    provider = _dict_value(plan.get("provider_context"))
+    target = _dict_value(plan.get("target"))
+    return {
+        "schema": CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA,
+        "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
+        "run_check_status": run_validation.status,
+        "dry_run_only": True,
+        "runtime_mutation_allowed": False,
+        "provider_mutation_allowed": False,
+        "provider_context": provider,
+        "target": {
+            "base_url": target.get("base_url"),
+            "model": target.get("model"),
+        },
+        "artifacts": {
+            archive_name: {
+                "sha256": _sha256_file(path),
+                "bytes": path.stat().st_size,
+            }
+            for archive_name, path in sorted(members.items())
+        },
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "stored_kv_tensors": False,
+            "stored_provider_secret": False,
+        },
+        "control_boundary": (
+            "This archive contains a checked connector-sidecar harness run. It "
+            "records Locality evidence automation only and does not authorize "
+            "provider/runtime mutation or production policy promotion."
+        ),
+    }
+
+
+def _check_run_archive_present(
+    archive_path: Path,
+    archive_error: str | None,
+    archive_members: dict[str, bytes],
+) -> LiveConnectCheck:
+    if archive_error is not None:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_present",
+            "fail",
+            archive_error,
+            "Provide the zip produced by `locality connect-sidecar-run-archive`.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_present",
+        "pass",
+        f"{len(archive_members)} files in "
+        + _shareable_path_label(
+            archive_path,
+            placeholder="<redacted-connector-sidecar-run-archive>",
+        ),
+        "Archive is readable.",
+    )
+
+
+def _check_run_archive_manifest(manifest: dict[str, Any] | None) -> LiveConnectCheck:
+    if manifest is None:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_manifest",
+            "fail",
+            "missing or unreadable manifest.json",
+            "Regenerate the archive with the current Locality version.",
+        )
+    failures = []
+    if manifest.get("schema") != CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA:
+        failures.append(f"schema={manifest.get('schema')!r}")
+    if manifest.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            f"runtime_mutation_allowed={manifest.get('runtime_mutation_allowed')!r}"
+        )
+    if manifest.get("provider_mutation_allowed") is not False:
+        failures.append(
+            f"provider_mutation_allowed={manifest.get('provider_mutation_allowed')!r}"
+        )
+    if failures:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_manifest",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the archive after a passing dry-run harness run check.",
+        )
+    if manifest.get("run_check_status") != "pass":
+        if manifest.get("run_check_status") == "warn":
+            return LiveConnectCheck(
+                "connector_sidecar_run_archive_manifest",
+                "warn",
+                "run_check_status='warn'",
+                "Review warnings before trusting this dry-run evidence packet.",
+            )
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_manifest",
+            "fail",
+            f"run_check_status={manifest.get('run_check_status')!r}",
+            "Regenerate the archive after a passing dry-run harness run check.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_manifest",
+        "pass",
+        "manifest schema and non-mutating boundary verified",
+        "Archive manifest is valid.",
+    )
+
+
+def _check_run_archive_members(
+    manifest: dict[str, Any] | None,
+    archive_members: dict[str, bytes],
+) -> LiveConnectCheck:
+    artifacts = _dict_value(_dict_value(manifest).get("artifacts"))
+    required = {
+        "plan/connector_sidecar_harness_plan.json",
+        "run_check/connector_sidecar_harness_run_check.json",
+        "connect_check/live_connect_check.json",
+        "poll/connector_poll_check.json",
+        "poll/connector_poll_summary.json",
+        "sidecar/sidecar_check.json",
+        "sidecar/sidecar_summary.json",
+    }
+    missing = sorted(required - set(archive_members))
+    manifest_missing = sorted(set(archive_members) - {"manifest.json"} - set(artifacts))
+    if missing or manifest_missing:
+        evidence = []
+        if missing:
+            evidence.append("missing: " + ", ".join(missing))
+        if manifest_missing:
+            evidence.append("not in manifest: " + ", ".join(manifest_missing[:5]))
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_members",
+            "fail",
+            "; ".join(evidence),
+            "Regenerate the archive with all required manifest-covered artifacts.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_members",
+        "pass",
+        f"{len(archive_members)} archive members covered",
+        "Required archive members are present.",
+    )
+
+
+def _check_run_archive_hashes(
+    manifest: dict[str, Any] | None,
+    archive_members: dict[str, bytes],
+) -> LiveConnectCheck:
+    artifacts = _dict_value(_dict_value(manifest).get("artifacts"))
+    mismatches = []
+    for archive_name, metadata in artifacts.items():
+        payload = archive_members.get(archive_name)
+        if payload is None:
+            mismatches.append(f"{archive_name}=missing")
+            continue
+        expected = _dict_value(metadata).get("sha256")
+        actual = hashlib.sha256(payload).hexdigest()
+        if expected != actual:
+            mismatches.append(f"{archive_name}=sha256")
+    if mismatches:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_hashes",
+            "fail",
+            ", ".join(mismatches[:5]),
+            "Regenerate the archive; manifest hashes do not match payloads.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_hashes",
+        "pass",
+        f"{len(artifacts)} manifest hashes verified",
+        "Archive payload hashes match the manifest.",
+    )
+
+
+def _check_run_archive_payloads(archive_members: dict[str, bytes]) -> LiveConnectCheck:
+    findings: list[str] = []
+    run_check = _json_member(
+        archive_members,
+        "run_check/connector_sidecar_harness_run_check.json",
+    )
+    sidecar_summary = _json_member(
+        archive_members,
+        "sidecar/sidecar_summary.json",
+    )
+    if run_check.get("status") != "pass":
+        findings.append(f"run_check.status={run_check.get('status')!r}")
+    if sidecar_summary.get("status") != "pass":
+        findings.append(f"sidecar_summary.status={sidecar_summary.get('status')!r}")
+    if sidecar_summary.get("mode") != "dry-run":
+        latest = _dict_value(sidecar_summary.get("latest_event"))
+        if latest.get("mode") != "dry-run":
+            findings.append("sidecar_mode!=dry-run")
+    for name, raw in archive_members.items():
+        if name.endswith(".json"):
+            payload = _json_member(archive_members, name)
+            findings.extend(_raw_text_and_secret_findings(payload, path=name))
+        elif name.endswith((".md", ".tsv", ".jsonl")):
+            findings.extend(_text_payload_findings(raw, archive_name=name))
+    if findings:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_payloads",
+            "fail",
+            "; ".join(findings[:5]),
+            "Remove unsafe strings or failed summaries and regenerate the archive.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_payloads",
+        "pass",
+        "run check, sidecar summary, and privacy scan passed",
+        "Archive payloads are consistent.",
+    )
+
+
+def _write_archive_bytes(
+    archive: zipfile.ZipFile,
+    archive_path: str,
+    data: bytes,
+) -> None:
+    info = zipfile.ZipInfo(archive_path)
+    info.date_time = (1980, 1, 1, 0, 0, 0)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = 0o600 << 16
+    archive.writestr(info, data)
+
+
+def _read_archive_members(
+    *,
+    archive_path: Path,
+    max_uncompressed_bytes: int,
+) -> dict[str, bytes]:
+    total_size = 0
+    members: dict[str, bytes] = {}
+    with zipfile.ZipFile(archive_path) as archive:
+        for info in archive.infolist():
+            member_name = _safe_archive_member_name(info)
+            if info.is_dir():
+                continue
+            total_size += info.file_size
+            if total_size > max_uncompressed_bytes:
+                raise ValueError(
+                    "archive exceeds "
+                    f"{max_uncompressed_bytes} uncompressed bytes"
+                )
+            if member_name in members:
+                raise ValueError(f"archive has duplicate file: {member_name}")
+            members[member_name] = archive.read(info)
+    return members
+
+
+def _safe_archive_member_name(info: zipfile.ZipInfo) -> str:
+    name = info.filename
+    if "\\" in name:
+        raise ValueError(f"archive member must use POSIX paths: {name}")
+    raw_path = PurePosixPath(name)
+    if raw_path.is_absolute():
+        raise ValueError(f"archive member must be relative: {name}")
+    parts = raw_path.parts
+    if not parts or any(part in {"", ".", ".."} or ":" in part for part in parts):
+        raise ValueError(f"archive member has unsafe path: {name}")
+    if stat.S_IFMT(info.external_attr >> 16) == stat.S_IFLNK:
+        raise ValueError(f"archive member must not be a symlink: {name}")
+    return raw_path.as_posix()
+
+
+def _archive_manifest_payload(
+    archive_members: dict[str, bytes],
+) -> dict[str, Any] | None:
+    raw_manifest = archive_members.get("manifest.json")
+    if raw_manifest is None:
+        return None
+    try:
+        payload = json.loads(raw_manifest.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _json_member(archive_members: dict[str, bytes], archive_name: str) -> dict[str, Any]:
+    raw_payload = archive_members.get(archive_name)
+    if raw_payload is None:
+        return {}
+    try:
+        payload = json.loads(raw_payload.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _text_file_findings(path: Path, *, archive_name: str) -> list[str]:
+    return _text_payload_findings(
+        path.read_bytes(),
+        archive_name=archive_name,
+    )
+
+
+def _text_payload_findings(data: bytes, *, archive_name: str) -> list[str]:
+    text = data.decode("utf-8", errors="replace")
+    findings = _raw_text_and_secret_findings(text, path=archive_name)
+    if archive_name.endswith(".jsonl"):
+        findings.extend(_jsonl_payload_findings(data, archive_name=archive_name))
+    return findings
+
+
+def _jsonl_payload_findings(data: bytes, *, archive_name: str) -> list[str]:
+    findings: list[str] = []
+    for line_number, line in enumerate(data.decode("utf-8-sig").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            payload = json.loads(line)
+        except json.JSONDecodeError as exc:
+            findings.append(f"{archive_name}:{line_number}: {exc}")
+            continue
+        findings.extend(
+            _raw_text_and_secret_findings(
+                payload,
+                path=f"{archive_name}:{line_number}",
+            )
+        )
+    return findings
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _check_run_required_artifacts(
@@ -839,6 +1475,10 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
         "connect_sidecar": "locality connect-sidecar",
         "connect_sidecar_check": "locality connect-sidecar-check",
         "connect_sidecar_run_check": "locality connect-sidecar-run-check",
+        "connect_sidecar_run_archive": "locality connect-sidecar-run-archive",
+        "connect_sidecar_run_archive_check": (
+            "locality connect-sidecar-run-archive-check"
+        ),
     }
     for name, expected_fragment in required_steps.items():
         command = command_by_name.get(name)

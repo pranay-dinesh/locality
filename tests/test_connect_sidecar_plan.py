@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 
 from typer.testing import CliRunner
@@ -8,9 +9,13 @@ from typer.testing import CliRunner
 from locality.cli import app
 from locality.live_connect_harness_plan import (
     CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA,
-    CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA,
     CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA,
+    CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA,
+    CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA,
+    CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA,
     build_connector_sidecar_harness_plan,
+    create_connector_sidecar_harness_run_archive,
+    validate_connector_sidecar_harness_run_archive,
     write_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_run,
@@ -57,14 +62,24 @@ def test_connector_sidecar_harness_plan_is_non_mutating() -> None:
         "connect_sidecar",
         "connect_sidecar_check",
         "connect_sidecar_run_check",
+        "connect_sidecar_run_archive",
+        "connect_sidecar_run_archive_check",
     }
     assert "locality connect " in commands["start_locality_connect"]
     assert "locality-packet-probe" in commands["run_sanitized_probe"]
     assert "--dry-run" in commands["connect_sidecar"]
     assert "connect-sidecar-run-check" in commands["connect_sidecar_run_check"]
+    assert "connect-sidecar-run-archive" in commands["connect_sidecar_run_archive"]
+    assert (
+        "connect-sidecar-run-archive-check"
+        in commands["connect_sidecar_run_archive_check"]
+    )
     assert "--execute" not in json.dumps(plan)
     assert "does not mutate provider/runtime state" in plan["control_boundary"]
     assert "runs/sidecar_harness/connect" in plan["artifacts"]["connect_dir"]
+    assert "runs/sidecar_harness/connector_sidecar_harness_run.zip" in plan[
+        "artifacts"
+    ]["run_archive"]
 
 
 def test_connector_sidecar_harness_plan_rejects_embedded_credentials() -> None:
@@ -287,6 +302,140 @@ def test_connector_sidecar_run_check_rejects_failed_sidecar_summary(
     assert "connector_sidecar_run_summary_boundary" in failed
 
 
+def test_connector_sidecar_run_archive_round_trip(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+
+    result = create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+
+    assert result.artifact_count >= 7
+    assert archive_path.exists()
+    with zipfile.ZipFile(archive_path) as archive:
+        names = set(archive.namelist())
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    assert manifest["schema"] == CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA
+    assert manifest["dry_run_only"] is True
+    assert manifest["provider_mutation_allowed"] is False
+    assert {
+        "manifest.json",
+        "plan/connector_sidecar_harness_plan.json",
+        "run_check/connector_sidecar_harness_run_check.json",
+        "connect_check/live_connect_check.json",
+        "poll/connector_poll_check.json",
+        "poll/connector_poll_summary.json",
+        "sidecar/sidecar_check.json",
+        "sidecar/sidecar_summary.json",
+    } <= names
+
+    validation = validate_connector_sidecar_harness_run_archive(
+        archive_path=archive_path,
+        out_dir=tmp_path / "archive_check",
+    )
+
+    assert validation.status == "pass"
+    check_payload = json.loads(
+        (tmp_path / "archive_check" / "connector_sidecar_harness_run_archive_check.json")
+        .read_text(encoding="utf-8")
+    )
+    assert check_payload["schema"] == CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA
+    assert {
+        check["name"] for check in check_payload["checks"] if check["status"] == "pass"
+    } >= {
+        "connector_sidecar_run_archive_present",
+        "connector_sidecar_run_archive_manifest",
+        "connector_sidecar_run_archive_members",
+        "connector_sidecar_run_archive_hashes",
+        "connector_sidecar_run_archive_payloads",
+    }
+
+
+def test_connect_sidecar_run_archive_cli_round_trip(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    runner = CliRunner()
+
+    archived = runner.invoke(
+        app,
+        [
+            "connect-sidecar-run-archive",
+            "--plan",
+            str(plan_dir),
+            "--workspace",
+            str(workspace),
+            "--out",
+            str(archive_path),
+        ],
+    )
+
+    assert archived.exit_code == 0, archived.output
+    assert archive_path.exists()
+    assert "Provider mutation" in archived.output
+
+    checked = runner.invoke(
+        app,
+        [
+            "connect-sidecar-run-archive-check",
+            "--archive",
+            str(archive_path),
+            "--out",
+            str(tmp_path / "archive_check"),
+            "--strict",
+        ],
+    )
+
+    assert checked.exit_code == 0, checked.output
+    assert "Connector Sidecar Harness Run Archive Check" in checked.output
+
+
+def test_connector_sidecar_run_archive_check_rejects_tampering(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    tampered_path = tmp_path / "sidecar_run_tampered.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+
+    _rewrite_zip_member(
+        source=archive_path,
+        target=tampered_path,
+        member_name="sidecar/sidecar_summary.json",
+        replacement=json.dumps(
+            {
+                "schema": "locality-connector-sidecar-summary-v1",
+                "status": "fail",
+                "mode": "dry-run",
+                "event_count": 2,
+                "latest_event": {"mode": "dry-run"},
+            },
+            sort_keys=True,
+        ).encode("utf-8"),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=tampered_path,
+        out_dir=tmp_path / "tampered_check",
+    )
+
+    assert report.status == "fail"
+    failed = {check.name for check in report.checks if check.status == "fail"}
+    assert "connector_sidecar_run_archive_hashes" in failed
+    assert "connector_sidecar_run_archive_payloads" in failed
+
+
 def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
     plan = build_connector_sidecar_harness_plan(
         target_url="http://127.0.0.1:8000/v1",
@@ -347,3 +496,27 @@ def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
         ),
         encoding="utf-8",
     )
+
+
+def _rewrite_zip_member(
+    *,
+    source: Path,
+    target: Path,
+    member_name: str,
+    replacement: bytes,
+) -> None:
+    with zipfile.ZipFile(source) as source_zip:
+        payloads = {
+            name: source_zip.read(name)
+            for name in source_zip.namelist()
+            if not name.endswith("/")
+        }
+    payloads[member_name] = replacement
+    with zipfile.ZipFile(
+        target,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+        compresslevel=9,
+    ) as target_zip:
+        for name, payload in sorted(payloads.items()):
+            target_zip.writestr(name, payload)
