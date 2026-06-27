@@ -6,7 +6,8 @@ recorded serving evidence. It is the falsifiable step after replay:
 1. Replay a sanitized trace and predict the policy.
 2. Run or load a validation probe summary.
 3. Compare predicted winner versus observed winner.
-4. Emit `confirmed`, `partially_confirmed`, `failed`, or `inconclusive`.
+4. Emit `confirmed`, `confirmed_refinement`, `partially_confirmed`, `failed`,
+   or `inconclusive`.
 
 ## Demo
 
@@ -49,6 +50,12 @@ When the prediction comes from AutoLocality, the ledger also preserves
 prefix-token, cache-hot follow-up, prefill/decode proxy, response-cache, and
 compaction counters that made the policy worth validating.
 
+If AutoLocality's pause/resume sidecar predeclares a
+`resume-aware-locality-lease` validation arm and live evidence selects that arm,
+the ledger emits `confirmed_refinement`. That verdict means the offline replay
+winner was refined by a planned live arm; it does not claim the original replay
+winner alone was sufficient.
+
 ## Input
 
 Prediction input can be:
@@ -73,7 +80,10 @@ locality policy-validation-ledger --prediction reports/autolocality_suite_demo/a
 ```
 
 Validation input can be a comparison summary with a `summaries` object keyed by
-policy. This matches the shape written by the vLLM agent-locality lease probe:
+policy. The ledger accepts `round-robin`, `session-affinity`,
+`agent-locality-lease`, `prefix-aware-load-fallback`, and the planned
+`resume-aware-locality-lease` refinement arm. This matches the shape written by
+the vLLM agent-locality lease probe:
 
 - `agent_locality_lease_comparison_summary.json`
 - per-policy `agent_locality_lease_summary.json` entries embedded under
@@ -94,5 +104,5 @@ artifacts.
 
 The replay lab is useful only if its predictions can be checked. The ledger is
 the bridge from "offline simulator" to "systems evidence": every recommendation
-can now be confirmed, partially confirmed, failed, or marked inconclusive against
-live or recorded probe output.
+can now be confirmed, refined by a planned live arm, partially confirmed, failed,
+or marked inconclusive against live or recorded probe output.

@@ -409,6 +409,7 @@ def _suite_scenario_to_dict(scenario: AutoLocalitySuiteScenario) -> dict[str, An
         "best_baseline": scenario.best_policy["best_baseline"],
         "baseline_deltas": scenario.best_policy["baseline_deltas"],
         "context_phase_signals": scenario.best_policy.get("context_phase_signals"),
+        "pause_resume_validation": scenario.best_policy.get("pause_resume_validation"),
         "outcome": _scenario_outcome(scenario),
         "failure_mode": _scenario_failure_mode(scenario),
     }

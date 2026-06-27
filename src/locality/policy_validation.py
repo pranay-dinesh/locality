@@ -9,13 +9,21 @@ from typing import Any, Literal, cast
 from locality.policy_replay import ReplayPolicy, _shareable_path_label
 from locality.trace_check import RAW_TEXT_KEYS, SECRET_PATTERNS
 
-ValidationVerdict = Literal["confirmed", "partially_confirmed", "failed", "inconclusive"]
+ValidationPolicy = ReplayPolicy | Literal["resume-aware-locality-lease"]
+ValidationVerdict = Literal[
+    "confirmed",
+    "confirmed_refinement",
+    "partially_confirmed",
+    "failed",
+    "inconclusive",
+]
 
 
 @dataclass(frozen=True)
 class PolicyValidationObservation:
-    policy: ReplayPolicy
+    policy: ValidationPolicy
     lease_ms: int | None
+    min_prefix_tokens: int | None
     session_worker_switch_count: int | None
     worker_distribution_imbalance: int | None
     locality_hit_ratio: float | None
@@ -26,14 +34,24 @@ class PolicyValidationObservation:
 
 
 @dataclass(frozen=True)
+class PolicyValidationPlannedRefinement:
+    policy: ValidationPolicy
+    lease_ms: int | None
+    min_prefix_tokens: int | None
+    status: str | None
+    reason: str | None
+
+
+@dataclass(frozen=True)
 class PolicyValidationLedger:
     prediction_path: Path
     validation_path: Path
     out_dir: Path
     prediction_scenario: str | None
-    predicted_policy: ReplayPolicy
+    predicted_policy: ValidationPolicy
     predicted_lease_ms: int | None
     prediction_context_phase_signals: dict[str, Any] | None
+    planned_refinement: PolicyValidationPlannedRefinement | None
     observed_winner: PolicyValidationObservation | None
     observations: tuple[PolicyValidationObservation, ...]
     verdict: ValidationVerdict
@@ -61,11 +79,16 @@ def run_policy_validation_ledger(
         prediction,
         scenario_name=prediction_scenario,
     )
+    planned_refinement = _planned_refinement_from_report(
+        prediction,
+        scenario_name=prediction_scenario,
+    )
     observations = _observations_from_validation(validation)
     observed_winner = _select_observed_winner(observations)
     verdict, reason = _validation_verdict(
         predicted_policy=predicted_policy,
         predicted_lease_ms=predicted_lease_ms,
+        planned_refinement=planned_refinement,
         observed_winner=observed_winner,
         observations=observations,
     )
@@ -77,6 +100,7 @@ def run_policy_validation_ledger(
         predicted_policy=predicted_policy,
         predicted_lease_ms=predicted_lease_ms,
         prediction_context_phase_signals=prediction_context_phase_signals,
+        planned_refinement=planned_refinement,
         observed_winner=observed_winner,
         observations=observations,
         verdict=verdict,
@@ -117,6 +141,11 @@ def policy_validation_ledger_to_dict(ledger: PolicyValidationLedger) -> dict[str
             "label": _policy_label(ledger.predicted_policy, ledger.predicted_lease_ms),
         },
         "prediction_context_phase_signals": ledger.prediction_context_phase_signals,
+        "planned_refinement": (
+            _planned_refinement_to_dict(ledger.planned_refinement)
+            if ledger.planned_refinement is not None
+            else None
+        ),
         "observed_winner": (
             _observation_to_dict(ledger.observed_winner)
             if ledger.observed_winner is not None
@@ -141,6 +170,11 @@ def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> 
         _observation_label(ledger.observed_winner)
         if ledger.observed_winner is not None
         else "none"
+    )
+    planned_refinement_label = (
+        _planned_refinement_label(ledger.planned_refinement)
+        if ledger.planned_refinement is not None
+        else None
     )
     lines = [
         "# Locality Policy Validation Ledger",
@@ -168,6 +202,11 @@ def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> 
         f"**{ledger.verdict}**",
         "",
         f"Predicted winner: `{predicted_label}`",
+        *(
+            [f"Planned refinement: `{planned_refinement_label}`"]
+            if planned_refinement_label is not None
+            else []
+        ),
         f"Observed winner: `{observed_label}`",
         "",
         ledger.reason,
@@ -203,7 +242,7 @@ def render_policy_validation_ledger_markdown(ledger: PolicyValidationLedger) -> 
             "",
             "## Validation Deltas",
             "",
-            "Direction: `prediction_minus_baseline`.",
+            f"Direction: `{metric_summary['delta_direction']}`.",
             "",
             (
                 "| Baseline | Prefix hit | Warm TTFT | p95 TTFT | Tokens/sec | "
@@ -289,7 +328,7 @@ def _predicted_policy_from_report(
     payload: dict[str, Any],
     *,
     scenario_name: str | None = None,
-) -> tuple[ReplayPolicy, int | None]:
+) -> tuple[ValidationPolicy, int | None]:
     schema = str(payload.get("schema") or "")
     if schema == "locality-policy-sweep-v1":
         recommendation = _dict_value(payload.get("recommendation"))
@@ -332,6 +371,40 @@ def _predicted_policy_from_report(
         winner = _dict_value(scenario.get("winner"))
         return _coerce_policy(winner.get("policy")), _optional_int(winner.get("lease_ms"))
     raise ValueError(f"unsupported prediction schema: {schema or '<missing>'}")
+
+
+def _planned_refinement_from_report(
+    payload: dict[str, Any],
+    *,
+    scenario_name: str | None = None,
+) -> PolicyValidationPlannedRefinement | None:
+    scoped_payload = _prediction_scope(payload, scenario_name=scenario_name)
+    pause_resume = _dict_value(scoped_payload.get("pause_resume_validation"))
+    if pause_resume.get("include_in_live_plan") is not True:
+        return None
+    candidate = _dict_value(pause_resume.get("candidate"))
+    if not candidate:
+        return None
+    return PolicyValidationPlannedRefinement(
+        policy=_coerce_policy(candidate.get("replay_policy") or candidate.get("policy_name")),
+        lease_ms=_optional_int(candidate.get("lease_ms")),
+        min_prefix_tokens=_optional_int(candidate.get("min_prefix_tokens")),
+        status=_optional_str(pause_resume.get("status")),
+        reason=_optional_str(pause_resume.get("why")),
+    )
+
+
+def _prediction_scope(
+    payload: dict[str, Any],
+    *,
+    scenario_name: str | None,
+) -> dict[str, Any]:
+    if str(payload.get("schema") or "") == "locality-autolocality-suite-v1":
+        return _prediction_scenario_from_autolocality_suite(
+            payload,
+            scenario_name=scenario_name,
+        )
+    return payload
 
 
 def _prediction_context_phase_signals(
@@ -422,9 +495,16 @@ def _observation_from_summary(
     summary: dict[str, Any],
 ) -> PolicyValidationObservation:
     policy = _coerce_policy(summary.get("policy") or policy_name)
+    has_lease_parameters = policy in {
+        "agent-locality-lease",
+        "resume-aware-locality-lease",
+    }
     return PolicyValidationObservation(
         policy=policy,
-        lease_ms=_optional_int(summary.get("lease_ms")) if policy == "agent-locality-lease" else None,
+        lease_ms=_optional_int(summary.get("lease_ms")) if has_lease_parameters else None,
+        min_prefix_tokens=(
+            _summary_min_prefix_tokens(summary) if has_lease_parameters else None
+        ),
         session_worker_switch_count=_optional_int(summary.get("session_worker_switch_count")),
         worker_distribution_imbalance=_worker_distribution_imbalance(summary),
         locality_hit_ratio=_optional_float(summary.get("expected_worker_prefix_hit_ratio")),
@@ -462,8 +542,9 @@ def _observed_winner_rank(
 
 def _validation_verdict(
     *,
-    predicted_policy: ReplayPolicy,
+    predicted_policy: ValidationPolicy,
     predicted_lease_ms: int | None,
+    planned_refinement: PolicyValidationPlannedRefinement | None,
     observed_winner: PolicyValidationObservation | None,
     observations: tuple[PolicyValidationObservation, ...],
 ) -> tuple[ValidationVerdict, str]:
@@ -492,6 +573,24 @@ def _validation_verdict(
             (
                 f"Replay predicted `{predicted_label}`, and validation selected "
                 f"`{observed_label}` using locality hit ratio, warm TTFT, switches, and balance."
+            ),
+        )
+
+    if planned_refinement is not None and _policy_matches_observation(
+        observed_winner,
+        policy=planned_refinement.policy,
+        lease_ms=planned_refinement.lease_ms,
+        min_prefix_tokens=planned_refinement.min_prefix_tokens,
+    ):
+        planned_label = _planned_refinement_label(planned_refinement)
+        return (
+            "confirmed_refinement",
+            (
+                f"Replay predicted `{predicted_label}`. AutoLocality's pause/resume "
+                f"sidecar predeclared `{planned_label}` as an extra live validation arm, "
+                f"and validation selected `{observed_label}`. Treat this as a live-selected "
+                "refinement of the offline hypothesis, not proof that the original replay "
+                "winner alone was sufficient."
             ),
         )
 
@@ -526,14 +625,20 @@ def _validation_verdict(
 def _matching_observation(
     observations: tuple[PolicyValidationObservation, ...],
     *,
-    policy: ReplayPolicy,
+    policy: ValidationPolicy,
     lease_ms: int | None,
+    min_prefix_tokens: int | None = None,
 ) -> PolicyValidationObservation | None:
     policy_only_match: PolicyValidationObservation | None = None
     for observation in observations:
         if observation.policy != policy:
             continue
-        if lease_ms is None or observation.lease_ms == lease_ms:
+        lease_matches = lease_ms is None or observation.lease_ms in {None, lease_ms}
+        min_prefix_matches = (
+            min_prefix_tokens is None
+            or observation.min_prefix_tokens in {None, min_prefix_tokens}
+        )
+        if lease_matches and min_prefix_matches:
             return observation
         policy_only_match = observation
     return policy_only_match
@@ -545,18 +650,45 @@ def _validation_metric_summary(ledger: PolicyValidationLedger) -> dict[str, Any]
         policy=ledger.predicted_policy,
         lease_ms=ledger.predicted_lease_ms,
     )
+    planned_refinement = (
+        _matching_observation(
+            ledger.observations,
+            policy=ledger.planned_refinement.policy,
+            lease_ms=ledger.planned_refinement.lease_ms,
+            min_prefix_tokens=ledger.planned_refinement.min_prefix_tokens,
+        )
+        if ledger.planned_refinement is not None
+        else None
+    )
+    subject = (
+        ledger.observed_winner
+        if ledger.verdict == "confirmed_refinement"
+        else predicted
+    )
     return {
-        "delta_direction": "prediction_minus_baseline",
+        "delta_direction": (
+            "selected_minus_baseline"
+            if ledger.verdict == "confirmed_refinement"
+            else "prediction_minus_baseline"
+        ),
         "predicted_observation": (
             _observation_to_dict(predicted) if predicted is not None else None
         ),
+        "planned_refinement_observation": (
+            _observation_to_dict(planned_refinement)
+            if planned_refinement is not None
+            else None
+        ),
+        "selected_observation": (
+            _observation_to_dict(subject) if subject is not None else None
+        ),
         "baseline_deltas": (
             [
-                _observation_delta(predicted=predicted, baseline=baseline)
+                _observation_delta(predicted=subject, baseline=baseline)
                 for baseline in ledger.observations
-                if baseline is not predicted
+                if baseline is not subject
             ]
-            if predicted is not None
+            if subject is not None
             else []
         ),
     }
@@ -609,12 +741,18 @@ def _optional_number_delta(
 def _policy_matches_observation(
     observation: PolicyValidationObservation,
     *,
-    policy: ReplayPolicy,
+    policy: ValidationPolicy,
     lease_ms: int | None,
+    min_prefix_tokens: int | None = None,
 ) -> bool:
     if observation.policy != policy:
         return False
-    return lease_ms is None or observation.lease_ms in {None, lease_ms}
+    lease_matches = lease_ms is None or observation.lease_ms in {None, lease_ms}
+    min_prefix_matches = (
+        min_prefix_tokens is None
+        or observation.min_prefix_tokens in {None, min_prefix_tokens}
+    )
+    return lease_matches and min_prefix_matches
 
 
 def _worker_distribution_imbalance(summary: dict[str, Any]) -> int | None:
@@ -636,6 +774,7 @@ def _observation_to_dict(observation: PolicyValidationObservation) -> dict[str, 
         "label": _observation_label(observation),
         "policy": observation.policy,
         "lease_ms": observation.lease_ms,
+        "min_prefix_tokens": observation.min_prefix_tokens,
         "session_worker_switch_count": observation.session_worker_switch_count,
         "worker_distribution_imbalance": observation.worker_distribution_imbalance,
         "locality_hit_ratio": observation.locality_hit_ratio,
@@ -647,7 +786,35 @@ def _observation_to_dict(observation: PolicyValidationObservation) -> dict[str, 
 
 
 def _observation_label(observation: PolicyValidationObservation) -> str:
-    return _policy_label(observation.policy, observation.lease_ms)
+    return _policy_label(
+        observation.policy,
+        observation.lease_ms,
+        observation.min_prefix_tokens,
+    )
+
+
+def _planned_refinement_to_dict(
+    planned_refinement: PolicyValidationPlannedRefinement,
+) -> dict[str, Any]:
+    return {
+        "label": _planned_refinement_label(planned_refinement),
+        "policy": planned_refinement.policy,
+        "lease_ms": planned_refinement.lease_ms,
+        "min_prefix_tokens": planned_refinement.min_prefix_tokens,
+        "source": "pause_resume_validation",
+        "status": planned_refinement.status,
+        "reason": planned_refinement.reason,
+    }
+
+
+def _planned_refinement_label(
+    planned_refinement: PolicyValidationPlannedRefinement,
+) -> str:
+    return _policy_label(
+        planned_refinement.policy,
+        planned_refinement.lease_ms,
+        planned_refinement.min_prefix_tokens,
+    )
 
 
 def _raw_text_and_secret_findings(value: Any, *, path: str) -> list[str]:
@@ -673,9 +840,18 @@ def _allowed_structural_text_key(key: str, value: Any) -> bool:
     return key == "outputs" and isinstance(value, dict)
 
 
-def _policy_label(policy: ReplayPolicy, lease_ms: int | None) -> str:
+def _policy_label(
+    policy: ValidationPolicy,
+    lease_ms: int | None,
+    min_prefix_tokens: int | None = None,
+) -> str:
     if policy == "agent-locality-lease" and lease_ms is not None:
         return f"{policy}@{lease_ms}ms"
+    if policy == "resume-aware-locality-lease":
+        label = f"{policy}@{lease_ms}ms" if lease_ms is not None else policy
+        if min_prefix_tokens is not None:
+            return f"{label}/min_prefix={min_prefix_tokens}"
+        return label
     return policy
 
 
@@ -686,10 +862,14 @@ def _policy_complexity_rank(observation: PolicyValidationObservation) -> int:
         return 1
     if observation.policy == "prefix-aware-load-fallback":
         return 2
-    return 3
+    if observation.policy == "agent-locality-lease":
+        return 3
+    if observation.policy == "resume-aware-locality-lease":
+        return 4
+    return 5
 
 
-def _coerce_policy(value: Any) -> ReplayPolicy:
+def _coerce_policy(value: Any) -> ValidationPolicy:
     if isinstance(value, str):
         normalized = value.strip().lower().replace("_", "-")
         if normalized in {
@@ -697,8 +877,9 @@ def _coerce_policy(value: Any) -> ReplayPolicy:
             "session-affinity",
             "prefix-aware-load-fallback",
             "agent-locality-lease",
+            "resume-aware-locality-lease",
         }:
-            return cast(ReplayPolicy, normalized)
+            return cast(ValidationPolicy, normalized)
         if normalized == "affinity":
             return "session-affinity"
     raise ValueError(f"unsupported policy: {value!r}")
@@ -732,6 +913,19 @@ def _optional_int(value: Any) -> int | None:
         except ValueError:
             return None
     return None
+
+
+def _optional_str(value: Any) -> str | None:
+    if isinstance(value, str):
+        return value
+    return None
+
+
+def _summary_min_prefix_tokens(summary: dict[str, Any]) -> int | None:
+    direct = _optional_int(summary.get("agent_locality_min_prefix_tokens"))
+    if direct is not None:
+        return direct
+    return _optional_int(summary.get("min_prefix_tokens"))
 
 
 def _optional_float(value: Any) -> float | None:
