@@ -365,6 +365,12 @@ artifacts, running `connect-sidecar --dry-run`, and checking sidecar artifacts.
 It rejects target URLs with embedded credentials and remains an operator
 runbook, not an executed claim or provider mutation request.
 
+Check the generated plan before running it:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-plan-check --plan reports\locality_connector_sidecar_harness_plan --strict
+```
+
 Run the sidecar loop over a validated poll directory:
 
 ```powershell

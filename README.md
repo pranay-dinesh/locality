@@ -746,6 +746,12 @@ steps for `connect`, a sanitized packet probe, `connect-check`, `connect-poll`,
 `connect-sidecar-check`. It rejects target URLs with embedded credentials and
 does not authorize provider/runtime mutation.
 
+Check the plan before running it:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-plan-check --plan reports\locality_connector_sidecar_harness_plan --strict
+```
+
 To run the first Locality sidecar loop over those hints:
 
 ```powershell
@@ -1008,6 +1014,7 @@ packs, and live validation packets.
 | `locality connect-poll` | Poll a running connector and write a provider-sandbox control snapshot. |
 | `locality connect-poll-check` | Validate connector-poll history, fingerprints, and automation hints before trusting them. |
 | `locality connect-sidecar-plan` | Write a provider-neutral dry-run harness plan for a sandbox endpoint and sidecar loop. |
+| `locality connect-sidecar-plan-check` | Validate a connector sidecar harness plan before an operator runs it. |
 | `locality connect-sidecar` | Dedupe connector poll action plans and write dry-run sidecar event/summary artifacts. |
 | `locality connect-sidecar-check` | Validate sidecar logs for Locality-only commands, privacy, and non-mutating boundaries. |
 | `locality connect-sidecar-harness-check` | Validate a Modal connector-sidecar harness zip or extracted directory. |

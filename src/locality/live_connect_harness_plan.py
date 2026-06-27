@@ -1,11 +1,32 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from locality.live_connect_check import (
+    LiveConnectCheck,
+    _raw_text_and_secret_findings,
+    _rollup_status,
+    _shareable_path_label,
+)
 
 CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA = "locality-connector-sidecar-harness-plan-v1"
+CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA = (
+    "locality-connector-sidecar-harness-plan-check-v1"
+)
+Status = Literal["pass", "warn", "fail"]
+
+
+@dataclass(frozen=True)
+class ConnectorSidecarHarnessPlanValidationReport:
+    generated_at_utc: str
+    status: Status
+    plan_path: Path
+    checks: tuple[LiveConnectCheck, ...]
+    outputs: dict[str, Path]
 
 
 def build_connector_sidecar_harness_plan(
@@ -318,6 +339,245 @@ def write_connector_sidecar_harness_plan(
     return {"json": json_path, "markdown": markdown_path}
 
 
+def validate_connector_sidecar_harness_plan(
+    *,
+    plan_path: Path,
+    out_dir: Path | None = None,
+) -> ConnectorSidecarHarnessPlanValidationReport:
+    """Validate a connector-sidecar harness plan before an operator runs it."""
+
+    output_dir = out_dir or (
+        plan_path if plan_path.is_dir() else plan_path.parent
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    effective_plan_path = (
+        plan_path / "connector_sidecar_harness_plan.json"
+        if plan_path.is_dir()
+        else plan_path
+    )
+    plan, load_error = _load_json(effective_plan_path)
+    checks = (
+        _check_plan_present(effective_plan_path, load_error),
+        _check_plan_schema_and_boundary(plan),
+        _check_plan_command_steps(plan),
+        _check_plan_privacy(plan),
+    )
+    report = ConnectorSidecarHarnessPlanValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=_rollup_status(checks),
+        plan_path=effective_plan_path,
+        checks=checks,
+        outputs={
+            "json": output_dir / "connector_sidecar_harness_plan_check.json",
+            "markdown": output_dir / "connector_sidecar_harness_plan_check.md",
+        },
+    )
+    _write_plan_validation_report(report)
+    return report
+
+
+def connector_sidecar_harness_plan_validation_report_to_dict(
+    report: ConnectorSidecarHarnessPlanValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "plan_path": _shareable_path_label(
+            report.plan_path,
+            placeholder="<redacted-connector-sidecar-plan>",
+        ),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {
+            key: _shareable_path_label(path, placeholder=f"<redacted-{key}-output>")
+            for key, path in report.outputs.items()
+        },
+    }
+
+
+def render_connector_sidecar_harness_plan_validation_markdown(
+    report: ConnectorSidecarHarnessPlanValidationReport,
+) -> str:
+    lines = [
+        "# Connector Sidecar Harness Plan Check",
+        "",
+        f"Status: `{report.status}`",
+        "Plan: `"
+        + _shareable_path_label(
+            report.plan_path,
+            placeholder="<redacted-connector-sidecar-plan>",
+        )
+        + "`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _write_plan_validation_report(
+    report: ConnectorSidecarHarnessPlanValidationReport,
+) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(
+            connector_sidecar_harness_plan_validation_report_to_dict(report),
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_connector_sidecar_harness_plan_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def _check_plan_present(path: Path, load_error: str | None) -> LiveConnectCheck:
+    if load_error is not None:
+        return LiveConnectCheck(
+            "connector_sidecar_plan_present",
+            "fail",
+            load_error,
+            "Run `locality connect-sidecar-plan` to generate a plan JSON.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_plan_present",
+        "pass",
+        _shareable_path_label(
+            path,
+            placeholder="<redacted-connector-sidecar-plan>",
+        ),
+        "Plan JSON is present.",
+    )
+
+
+def _check_plan_schema_and_boundary(plan: dict[str, Any]) -> LiveConnectCheck:
+    failures = []
+    if plan.get("schema") != CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA:
+        failures.append(f"schema={plan.get('schema')!r}")
+    if plan.get("dry_run_only") is not True:
+        failures.append(f"dry_run_only={plan.get('dry_run_only')!r}")
+    if plan.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            f"runtime_mutation_allowed={plan.get('runtime_mutation_allowed')!r}"
+        )
+    if plan.get("provider_mutation_allowed") is not False:
+        failures.append(
+            f"provider_mutation_allowed={plan.get('provider_mutation_allowed')!r}"
+        )
+    if plan.get("sidecar_execute_mode") != "dry-run":
+        failures.append(f"sidecar_execute_mode={plan.get('sidecar_execute_mode')!r}")
+    if failures:
+        return LiveConnectCheck(
+            "connector_sidecar_plan_boundary",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the plan; it must remain dry-run and non-mutating.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_plan_boundary",
+        "pass",
+        "plan is dry-run with runtime/provider mutation disabled",
+        "Plan control boundary is explicit.",
+    )
+
+
+def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
+    steps = [item for item in _list_value(plan.get("command_steps")) if isinstance(item, dict)]
+    command_by_name = {
+        str(item.get("name") or ""): str(item.get("command") or "")
+        for item in steps
+    }
+    failures = []
+    required_steps = {
+        "start_locality_connect": "locality connect ",
+        "run_sanitized_probe": "locality-packet-probe",
+        "connect_check": "locality connect-check",
+        "connect_poll": "locality connect-poll",
+        "connect_poll_check": "locality connect-poll-check",
+        "connect_sidecar": "locality connect-sidecar",
+        "connect_sidecar_check": "locality connect-sidecar-check",
+    }
+    for name, expected_fragment in required_steps.items():
+        command = command_by_name.get(name)
+        if command is None:
+            failures.append(f"missing step: {name}")
+            break
+        if expected_fragment not in command:
+            failures.append(f"{name}.command={command!r}")
+            break
+    sidecar_command = command_by_name.get("connect_sidecar", "")
+    if "--dry-run" not in sidecar_command:
+        failures.append("connect-sidecar.--dry-run=missing")
+    if any("--execute" in command for command in command_by_name.values()):
+        failures.append("connect-sidecar.--execute=present")
+    if any("@" in command and "://" in command for command in command_by_name.values()):
+        failures.append("credential-like-url=present")
+    if failures:
+        return LiveConnectCheck(
+            "connector_sidecar_plan_commands",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the plan; command steps must be complete and dry-run only.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_plan_commands",
+        "pass",
+        f"{len(required_steps)} command steps verified",
+        "Plan command sequence is complete.",
+    )
+
+
+def _check_plan_privacy(plan: dict[str, Any]) -> LiveConnectCheck:
+    findings = _raw_text_and_secret_findings(
+        plan,
+        path="connector_sidecar_harness_plan.json",
+    )
+    if findings:
+        return LiveConnectCheck(
+            "connector_sidecar_plan_raw_text_and_secret_absent",
+            "fail",
+            "; ".join(findings[:5]),
+            "Remove raw text fields, local paths, or secrets and regenerate the plan.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_plan_raw_text_and_secret_absent",
+        "pass",
+        "checked plan JSON",
+        "No raw text fields, local paths, or common secret patterns were found.",
+    )
+
+
+def _load_json(path: Path) -> tuple[dict[str, Any], str | None]:
+    if not path.exists():
+        return {}, f"missing {path.name}"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {}, str(exc)
+    if not isinstance(payload, dict):
+        return {}, f"{path.name} must contain a JSON object"
+    return payload, None
+
+
 def _command(parts: list[str]) -> str:
     return " ".join(parts)
 
@@ -346,3 +606,7 @@ def _format_text(value: Any) -> str:
     if value is None:
         return "n/a"
     return str(value).replace("|", "\\|")
+
+
+def _escape_table(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")

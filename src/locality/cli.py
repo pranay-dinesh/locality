@@ -110,7 +110,9 @@ from locality.live_connect_check import (
     validate_live_connect_run,
 )
 from locality.live_connect_harness_plan import (
+    ConnectorSidecarHarnessPlanValidationReport,
     build_connector_sidecar_harness_plan,
+    validate_connector_sidecar_harness_plan,
     write_connector_sidecar_harness_plan,
 )
 from locality.live_connect_modal_harness import (
@@ -2144,6 +2146,59 @@ def connect_sidecar_plan_cmd(
     table.add_row("Sidecar mode", str(plan["sidecar_execute_mode"]))
     console.print(table)
     console.print(f"Plan: {outputs['markdown']}")
+
+
+@app.command("connect-sidecar-plan-check")
+def connect_sidecar_plan_check_cmd(
+    plan: Path = typer.Option(
+        ...,
+        "--plan",
+        help="Plan JSON or directory produced by `locality connect-sidecar-plan`.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for connector_sidecar_harness_plan_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate a connector sidecar harness plan before running it."""
+
+    try:
+        validation = validate_connector_sidecar_harness_plan(
+            plan_path=plan,
+            out_dir=out,
+        )
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar plan check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_connector_sidecar_harness_plan_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_connector_sidecar_harness_plan_validation(
+    validation: ConnectorSidecarHarnessPlanValidationReport,
+) -> None:
+    table = Table(title="Connector Sidecar Harness Plan Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
 
 
 @app.command("connect-sidecar")

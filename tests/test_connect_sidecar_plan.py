@@ -7,8 +7,10 @@ from typer.testing import CliRunner
 
 from locality.cli import app
 from locality.live_connect_harness_plan import (
+    CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA,
     CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA,
     build_connector_sidecar_harness_plan,
+    validate_connector_sidecar_harness_plan,
 )
 
 
@@ -129,6 +131,33 @@ def test_connect_sidecar_plan_cli_writes_artifacts(tmp_path: Path) -> None:
     assert "connect-sidecar --poll-dir" in markdown
     assert "Provider mutation allowed: `False`" in markdown
 
+    checked = CliRunner().invoke(
+        app,
+        [
+            "connect-sidecar-plan-check",
+            "--plan",
+            str(out_dir),
+            "--strict",
+        ],
+    )
+
+    assert checked.exit_code == 0, checked.output
+    check_payload = json.loads(
+        (out_dir / "connector_sidecar_harness_plan_check.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert check_payload["schema"] == CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA
+    assert check_payload["status"] == "pass"
+    assert {
+        check["name"] for check in check_payload["checks"] if check["status"] == "pass"
+    } >= {
+        "connector_sidecar_plan_present",
+        "connector_sidecar_plan_boundary",
+        "connector_sidecar_plan_commands",
+        "connector_sidecar_plan_raw_text_and_secret_absent",
+    }
+
 
 def test_connect_sidecar_plan_cli_rejects_secret_url(tmp_path: Path) -> None:
     result = CliRunner().invoke(
@@ -144,3 +173,38 @@ def test_connect_sidecar_plan_cli_rejects_secret_url(tmp_path: Path) -> None:
 
     assert result.exit_code == 2
     assert "must not include credentials" in result.output
+
+
+def test_connector_sidecar_plan_check_rejects_execute_mode(tmp_path: Path) -> None:
+    out_dir = tmp_path / "plan"
+    plan = build_connector_sidecar_harness_plan(
+        target_url="http://127.0.0.1:8000/v1",
+        model="unit",
+        provider_label="local",
+        accelerator_label=None,
+        deployment_label=None,
+        out_root=Path("runs") / "sidecar_harness",
+        calls=1,
+        max_tokens=1,
+        static_context_repetitions=0,
+        min_requests=1,
+        lease_ms=0,
+        min_prefix_tokens=0,
+        poll_samples=1,
+        sidecar_iterations=1,
+        connect_port=8088,
+    )
+    plan["sidecar_execute_mode"] = "execute"
+    for step in plan["command_steps"]:
+        if step["name"] == "connect_sidecar":
+            step["command"] = step["command"].replace("--dry-run", "--execute")
+    out_dir.mkdir()
+    plan_path = out_dir / "connector_sidecar_harness_plan.json"
+    plan_path.write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_connector_sidecar_harness_plan(plan_path=out_dir)
+
+    assert report.status == "fail"
+    failed = {check.name for check in report.checks if check.status == "fail"}
+    assert "connector_sidecar_plan_boundary" in failed
+    assert "connector_sidecar_plan_commands" in failed
