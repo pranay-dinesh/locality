@@ -111,8 +111,10 @@ from locality.live_connect_check import (
 )
 from locality.live_connect_harness_plan import (
     ConnectorSidecarHarnessPlanValidationReport,
+    ConnectorSidecarHarnessRunValidationReport,
     build_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_plan,
+    validate_connector_sidecar_harness_run,
     write_connector_sidecar_harness_plan,
 )
 from locality.live_connect_modal_harness import (
@@ -2186,6 +2188,65 @@ def _print_connector_sidecar_harness_plan_validation(
     validation: ConnectorSidecarHarnessPlanValidationReport,
 ) -> None:
     table = Table(title="Connector Sidecar Harness Plan Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
+
+
+@app.command("connect-sidecar-run-check")
+def connect_sidecar_run_check_cmd(
+    plan: Path = typer.Option(
+        ...,
+        "--plan",
+        help="Plan JSON or directory produced by `locality connect-sidecar-plan`.",
+    ),
+    workspace: Path = typer.Option(
+        Path("."),
+        "--workspace",
+        help="Workspace root used to resolve relative artifact paths in the plan.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for connector_sidecar_harness_run_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate artifacts produced by running a connector sidecar harness plan."""
+
+    try:
+        validation = validate_connector_sidecar_harness_run(
+            plan_path=plan,
+            workspace_dir=workspace,
+            out_dir=out,
+        )
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar run check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_connector_sidecar_harness_run_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_connector_sidecar_harness_run_validation(
+    validation: ConnectorSidecarHarnessRunValidationReport,
+) -> None:
+    table = Table(title="Connector Sidecar Harness Run Check")
     table.add_column("Check")
     table.add_column("Status", no_wrap=True)
     table.add_column("Evidence")

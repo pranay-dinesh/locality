@@ -371,6 +371,12 @@ Check the generated plan before running it:
 .venv\Scripts\locality.exe connect-sidecar-plan-check --plan reports\locality_connector_sidecar_harness_plan --strict
 ```
 
+After following the plan, verify the resulting connect/poll/sidecar artifacts:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-run-check --plan reports\locality_connector_sidecar_harness_plan --strict
+```
+
 Run the sidecar loop over a validated poll directory:
 
 ```powershell

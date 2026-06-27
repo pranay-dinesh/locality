@@ -8,9 +8,12 @@ from typer.testing import CliRunner
 from locality.cli import app
 from locality.live_connect_harness_plan import (
     CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA,
+    CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA,
     CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA,
     build_connector_sidecar_harness_plan,
+    write_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_plan,
+    validate_connector_sidecar_harness_run,
 )
 
 
@@ -208,3 +211,133 @@ def test_connector_sidecar_plan_check_rejects_execute_mode(tmp_path: Path) -> No
     failed = {check.name for check in report.checks if check.status == "fail"}
     assert "connector_sidecar_plan_boundary" in failed
     assert "connector_sidecar_plan_commands" in failed
+
+
+def test_connector_sidecar_run_check_accepts_completed_dry_run(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "connect-sidecar-run-check",
+            "--plan",
+            str(plan_dir),
+            "--workspace",
+            str(workspace),
+            "--strict",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(
+        (
+            plan_dir
+            / "connector_sidecar_harness_run_check"
+            / "connector_sidecar_harness_run_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert payload["schema"] == CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA
+    assert payload["status"] == "pass"
+    assert {
+        check["name"] for check in payload["checks"] if check["status"] == "pass"
+    } >= {
+        "connector_sidecar_run_plan_check",
+        "connector_sidecar_run_plan_loaded",
+        "connector_sidecar_run_required_artifacts",
+        "connector_sidecar_run_validation_statuses",
+        "connector_sidecar_run_summary_boundary",
+        "connector_sidecar_run_raw_text_and_secret_absent",
+    }
+
+
+def test_connector_sidecar_run_check_rejects_failed_sidecar_summary(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    sidecar_summary = (
+        workspace
+        / "runs"
+        / "unit_sidecar_harness"
+        / "sidecar"
+        / "sidecar_summary.json"
+    )
+    payload = json.loads(sidecar_summary.read_text(encoding="utf-8"))
+    payload["status"] = "fail"
+    sidecar_summary.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    report = validate_connector_sidecar_harness_run(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    failed = {check.name for check in report.checks if check.status == "fail"}
+    assert "connector_sidecar_run_summary_boundary" in failed
+
+
+def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
+    plan = build_connector_sidecar_harness_plan(
+        target_url="http://127.0.0.1:8000/v1",
+        model="unit",
+        provider_label="local",
+        accelerator_label=None,
+        deployment_label="unit",
+        out_root=Path("runs") / "unit_sidecar_harness",
+        calls=3,
+        max_tokens=32,
+        static_context_repetitions=4,
+        min_requests=1,
+        lease_ms=250,
+        min_prefix_tokens=0,
+        poll_samples=2,
+        sidecar_iterations=2,
+        connect_port=8088,
+    )
+    write_connector_sidecar_harness_plan(out_dir=plan_dir, plan=plan)
+    run_root = workspace / "runs" / "unit_sidecar_harness"
+    connect_check_dir = run_root / "connect_check"
+    poll_dir = run_root / "poll"
+    sidecar_dir = run_root / "sidecar"
+    connect_check_dir.mkdir(parents=True, exist_ok=True)
+    poll_dir.mkdir(parents=True, exist_ok=True)
+    sidecar_dir.mkdir(parents=True, exist_ok=True)
+    (connect_check_dir / "live_connect_check.json").write_text(
+        json.dumps({"schema": "locality-live-connect-check-v1", "status": "warn"}),
+        encoding="utf-8",
+    )
+    (poll_dir / "connector_poll_check.json").write_text(
+        json.dumps({"schema": "locality-live-connector-poll-check-v1", "status": "pass"}),
+        encoding="utf-8",
+    )
+    (poll_dir / "connector_poll_summary.json").write_text(
+        json.dumps(
+            {
+                "schema": "locality-live-connector-poll-history-summary-v1",
+                "poll_count": 2,
+            }
+        ),
+        encoding="utf-8",
+    )
+    (sidecar_dir / "sidecar_check.json").write_text(
+        json.dumps({"schema": "locality-connector-sidecar-check-v1", "status": "pass"}),
+        encoding="utf-8",
+    )
+    (sidecar_dir / "sidecar_summary.json").write_text(
+        json.dumps(
+            {
+                "schema": "locality-connector-sidecar-summary-v1",
+                "status": "pass",
+                "mode": "dry-run",
+                "event_count": 2,
+                "latest_event": {"mode": "dry-run"},
+            }
+        ),
+        encoding="utf-8",
+    )

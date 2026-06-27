@@ -17,6 +17,9 @@ CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA = "locality-connector-sidecar-harness-plan
 CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA = (
     "locality-connector-sidecar-harness-plan-check-v1"
 )
+CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA = (
+    "locality-connector-sidecar-harness-run-check-v1"
+)
 Status = Literal["pass", "warn", "fail"]
 
 
@@ -25,6 +28,16 @@ class ConnectorSidecarHarnessPlanValidationReport:
     generated_at_utc: str
     status: Status
     plan_path: Path
+    checks: tuple[LiveConnectCheck, ...]
+    outputs: dict[str, Path]
+
+
+@dataclass(frozen=True)
+class ConnectorSidecarHarnessRunValidationReport:
+    generated_at_utc: str
+    status: Status
+    plan_path: Path
+    workspace_dir: Path
     checks: tuple[LiveConnectCheck, ...]
     outputs: dict[str, Path]
 
@@ -376,6 +389,57 @@ def validate_connector_sidecar_harness_plan(
     return report
 
 
+def validate_connector_sidecar_harness_run(
+    *,
+    plan_path: Path,
+    workspace_dir: Path = Path("."),
+    out_dir: Path | None = None,
+) -> ConnectorSidecarHarnessRunValidationReport:
+    """Validate artifacts produced by running a connector-sidecar harness plan."""
+
+    effective_plan_path = (
+        plan_path / "connector_sidecar_harness_plan.json"
+        if plan_path.is_dir()
+        else plan_path
+    )
+    output_dir = out_dir or (
+        effective_plan_path.parent / "connector_sidecar_harness_run_check"
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+    plan_report = validate_connector_sidecar_harness_plan(
+        plan_path=effective_plan_path,
+        out_dir=output_dir / "plan_check",
+    )
+    plan, load_error = _load_json(effective_plan_path)
+    resolved_workspace = workspace_dir.resolve()
+    checks = [
+        LiveConnectCheck(
+            "connector_sidecar_run_plan_check",
+            plan_report.status,
+            f"plan_check={plan_report.status}",
+            "Fix the plan before trusting run artifacts.",
+        ),
+        _check_run_plan_loaded(effective_plan_path, load_error),
+        _check_run_required_artifacts(plan, resolved_workspace),
+        _check_run_validation_statuses(plan, resolved_workspace),
+        _check_run_sidecar_summary(plan, resolved_workspace),
+        _check_run_privacy(plan, resolved_workspace),
+    ]
+    report = ConnectorSidecarHarnessRunValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=_rollup_status(tuple(checks)),
+        plan_path=effective_plan_path,
+        workspace_dir=resolved_workspace,
+        checks=tuple(checks),
+        outputs={
+            "json": output_dir / "connector_sidecar_harness_run_check.json",
+            "markdown": output_dir / "connector_sidecar_harness_run_check.md",
+        },
+    )
+    _write_run_validation_report(report)
+    return report
+
+
 def connector_sidecar_harness_plan_validation_report_to_dict(
     report: ConnectorSidecarHarnessPlanValidationReport,
 ) -> dict[str, Any]:
@@ -386,6 +450,37 @@ def connector_sidecar_harness_plan_validation_report_to_dict(
         "plan_path": _shareable_path_label(
             report.plan_path,
             placeholder="<redacted-connector-sidecar-plan>",
+        ),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {
+            key: _shareable_path_label(path, placeholder=f"<redacted-{key}-output>")
+            for key, path in report.outputs.items()
+        },
+    }
+
+
+def connector_sidecar_harness_run_validation_report_to_dict(
+    report: ConnectorSidecarHarnessRunValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "plan_path": _shareable_path_label(
+            report.plan_path,
+            placeholder="<redacted-connector-sidecar-plan>",
+        ),
+        "workspace_dir": _shareable_path_label(
+            report.workspace_dir,
+            placeholder="<redacted-workspace>",
         ),
         "checks": [
             {
@@ -432,6 +527,35 @@ def render_connector_sidecar_harness_plan_validation_markdown(
     return "\n".join(lines) + "\n"
 
 
+def render_connector_sidecar_harness_run_validation_markdown(
+    report: ConnectorSidecarHarnessRunValidationReport,
+) -> str:
+    lines = [
+        "# Connector Sidecar Harness Run Check",
+        "",
+        f"Status: `{report.status}`",
+        "Plan: `"
+        + _shareable_path_label(
+            report.plan_path,
+            placeholder="<redacted-connector-sidecar-plan>",
+        )
+        + "`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
 def _write_plan_validation_report(
     report: ConnectorSidecarHarnessPlanValidationReport,
 ) -> None:
@@ -448,6 +572,191 @@ def _write_plan_validation_report(
         render_connector_sidecar_harness_plan_validation_markdown(report),
         encoding="utf-8",
     )
+
+
+def _write_run_validation_report(
+    report: ConnectorSidecarHarnessRunValidationReport,
+) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(
+            connector_sidecar_harness_run_validation_report_to_dict(report),
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_connector_sidecar_harness_run_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def _check_run_plan_loaded(path: Path, load_error: str | None) -> LiveConnectCheck:
+    if load_error is not None:
+        return LiveConnectCheck(
+            "connector_sidecar_run_plan_loaded",
+            "fail",
+            load_error,
+            "Provide a readable connector_sidecar_harness_plan.json.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_plan_loaded",
+        "pass",
+        _shareable_path_label(
+            path,
+            placeholder="<redacted-connector-sidecar-plan>",
+        ),
+        "Run plan is readable.",
+    )
+
+
+def _check_run_required_artifacts(
+    plan: dict[str, Any],
+    workspace_dir: Path,
+) -> LiveConnectCheck:
+    paths = _run_artifact_paths(plan, workspace_dir)
+    missing = [label for label, path in paths.items() if not path.exists()]
+    if missing:
+        return LiveConnectCheck(
+            "connector_sidecar_run_required_artifacts",
+            "fail",
+            "missing: " + ", ".join(missing),
+            "Run the harness plan through connect, poll, sidecar, and all checks.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_required_artifacts",
+        "pass",
+        f"{len(paths)} required artifacts present",
+        "Required run artifacts are present.",
+    )
+
+
+def _check_run_validation_statuses(
+    plan: dict[str, Any],
+    workspace_dir: Path,
+) -> LiveConnectCheck:
+    paths = _run_artifact_paths(plan, workspace_dir)
+    connect_check = _load_json(paths["connect_check_json"])[0]
+    poll_check = _load_json(paths["poll_check_json"])[0]
+    sidecar_check = _load_json(paths["sidecar_check_json"])[0]
+    failures = []
+    if not connect_check:
+        failures.append("connect_check=missing")
+    elif connect_check.get("status") == "fail":
+        failures.append("connect_check.status=fail")
+    if poll_check.get("status") != "pass":
+        failures.append(f"poll_check.status={poll_check.get('status')!r}")
+    if sidecar_check.get("status") != "pass":
+        failures.append(f"sidecar_check.status={sidecar_check.get('status')!r}")
+    if failures:
+        return LiveConnectCheck(
+            "connector_sidecar_run_validation_statuses",
+            "fail",
+            ", ".join(failures),
+            "Fix failed connect, poll, or sidecar checks before trusting run evidence.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_validation_statuses",
+        "pass",
+        (
+            f"connect={connect_check.get('status')}, "
+            f"poll={poll_check.get('status')}, "
+            f"sidecar={sidecar_check.get('status')}"
+        ),
+        "Run validation statuses are acceptable.",
+    )
+
+
+def _check_run_sidecar_summary(
+    plan: dict[str, Any],
+    workspace_dir: Path,
+) -> LiveConnectCheck:
+    paths = _run_artifact_paths(plan, workspace_dir)
+    poll_summary = _load_json(paths["poll_summary_json"])[0]
+    sidecar_summary = _load_json(paths["sidecar_summary_json"])[0]
+    latest = _dict_value(sidecar_summary.get("latest_event"))
+    failures = []
+    if poll_summary.get("schema") != "locality-live-connector-poll-history-summary-v1":
+        failures.append(f"poll_summary.schema={poll_summary.get('schema')!r}")
+    if sidecar_summary.get("schema") != "locality-connector-sidecar-summary-v1":
+        failures.append(f"sidecar_summary.schema={sidecar_summary.get('schema')!r}")
+    if sidecar_summary.get("status") != "pass":
+        failures.append(f"sidecar_summary.status={sidecar_summary.get('status')!r}")
+    if sidecar_summary.get("mode") != "dry-run" and latest.get("mode") != "dry-run":
+        failures.append("sidecar_mode!=dry-run")
+    if failures:
+        return LiveConnectCheck(
+            "connector_sidecar_run_summary_boundary",
+            "fail",
+            ", ".join(failures),
+            "Regenerate poll and sidecar summaries with the dry-run sidecar loop.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_summary_boundary",
+        "pass",
+        (
+            f"polls={poll_summary.get('poll_count', 'n/a')}, "
+            f"sidecar_events={sidecar_summary.get('event_count', 'n/a')}"
+        ),
+        "Poll and sidecar summaries preserve the dry-run boundary.",
+    )
+
+
+def _check_run_privacy(
+    plan: dict[str, Any],
+    workspace_dir: Path,
+) -> LiveConnectCheck:
+    paths = _run_artifact_paths(plan, workspace_dir)
+    findings: list[str] = []
+    for label, path in paths.items():
+        if not path.exists():
+            continue
+        payload, error = _load_json(path)
+        if error is None:
+            findings.extend(_raw_text_and_secret_findings(payload, path=label))
+    if findings:
+        return LiveConnectCheck(
+            "connector_sidecar_run_raw_text_and_secret_absent",
+            "fail",
+            "; ".join(findings[:5]),
+            "Remove raw text fields, local paths, or secrets and regenerate run artifacts.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_raw_text_and_secret_absent",
+        "pass",
+        "checked connect/poll/sidecar check and summary JSON",
+        "No raw text fields, local paths, or common secret patterns were found.",
+    )
+
+
+def _run_artifact_paths(plan: dict[str, Any], workspace_dir: Path) -> dict[str, Path]:
+    artifacts = _dict_value(plan.get("artifacts"))
+    connect_check_dir = _resolve_workspace_path(
+        workspace_dir,
+        str(artifacts.get("connect_check_dir") or ""),
+    )
+    poll_dir = _resolve_workspace_path(workspace_dir, str(artifacts.get("poll_dir") or ""))
+    sidecar_dir = _resolve_workspace_path(
+        workspace_dir,
+        str(artifacts.get("sidecar_dir") or ""),
+    )
+    return {
+        "connect_check_json": connect_check_dir / "live_connect_check.json",
+        "poll_check_json": poll_dir / "connector_poll_check.json",
+        "poll_summary_json": poll_dir / "connector_poll_summary.json",
+        "sidecar_check_json": sidecar_dir / "sidecar_check.json",
+        "sidecar_summary_json": sidecar_dir / "sidecar_summary.json",
+    }
+
+
+def _resolve_workspace_path(workspace_dir: Path, label: str) -> Path:
+    if not label:
+        return workspace_dir / "<missing>"
+    path = Path(label)
+    if path.is_absolute():
+        return path
+    return workspace_dir / path
 
 
 def _check_plan_present(path: Path, load_error: str | None) -> LiveConnectCheck:
