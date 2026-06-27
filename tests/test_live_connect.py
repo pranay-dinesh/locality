@@ -548,6 +548,11 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         "agent-locality-lease"
     )
     assert manifest["plan_evaluation"]["status"] == "mixed"
+    assert manifest["planned_refinement"] == {}
+    assert manifest["observed_winner"]["label"] == "agent-locality-lease@250ms"
+    assert manifest["selected_validation_subject"]["label"] == (
+        "agent-locality-lease@250ms"
+    )
     assert manifest["privacy"]["stored_prompt_text"] is False
     assert manifest["artifact_count"] == len(manifest["artifacts"])
     assert all("C:\\Users\\" not in artifact["path"] for artifact in manifest["artifacts"])
@@ -734,6 +739,44 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
         if check["status"] == "fail"
     }
     assert "payload_consistency" in failed_selected_archive_checks
+
+    tampered_manifest_archive = tmp_path / "tampered-manifest-selected-packet.zip"
+    with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
+        tampered_manifest_archive,
+        "w",
+    ) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "manifest.json":
+                manifest_payload = json.loads(payload.decode("utf-8"))
+                manifest_payload["selected_validation_subject"]["label"] = "round-robin"
+                payload = json.dumps(manifest_payload, indent=2).encode("utf-8")
+            target.writestr(info, payload)
+    tampered_manifest_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(tampered_manifest_archive),
+            "--out",
+            str(tmp_path / "tampered-manifest-archive-check"),
+            "--strict",
+        ],
+    )
+    assert tampered_manifest_checked.exit_code == 2, tampered_manifest_checked.output
+    tampered_manifest_check = json.loads(
+        (
+            tmp_path
+            / "tampered-manifest-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    failed_manifest_archive_checks = {
+        check["name"]
+        for check in tampered_manifest_check["checks"]
+        if check["status"] == "fail"
+    }
+    assert "payload_consistency" in failed_manifest_archive_checks
 
     tampered_plan_archive = tmp_path / "tampered-plan-packet.zip"
     with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
@@ -1026,6 +1069,56 @@ def test_live_connect_adds_resume_aware_validation_arm_for_pause_trace(
     assert status_after_validation["runtime_control_state"]["candidate"][
         "replay_policy"
     ] == "resume-aware-locality-lease"
+
+    archive_path = tmp_path / "resume-aware-validation-packet.zip"
+    archived = CliRunner().invoke(
+        app,
+        [
+            "connect-archive",
+            "--run",
+            str(artifacts.out_dir),
+            "--validation-dir",
+            str(validation_out),
+            "--out",
+            str(archive_path),
+            "--allow-warnings",
+        ],
+    )
+    assert archived.exit_code == 0, archived.output
+    with zipfile.ZipFile(archive_path) as zipped:
+        manifest = json.loads(zipped.read("manifest.json").decode("utf-8"))
+    assert manifest["status"] == "confirmed_refinement"
+    assert manifest["verdict"] == "confirmed_refinement"
+    assert manifest["experiment_plan"]["candidate"]["replay_policy"] == (
+        candidate["replay_policy"]
+    )
+    assert manifest["planned_refinement"]["label"] == resume_candidate["label"]
+    assert manifest["observed_winner"]["label"] == resume_candidate["label"]
+    assert manifest["selected_validation_subject"]["label"] == resume_candidate["label"]
+    assert manifest["plan_evaluation"]["status"] == "pass"
+
+    checked_archive = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(archive_path),
+            "--out",
+            str(tmp_path / "resume-aware-archive-check"),
+        ],
+    )
+    assert checked_archive.exit_code == 0, checked_archive.output
+    archive_check = json.loads(
+        (
+            tmp_path
+            / "resume-aware-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert archive_check["status"] in {"pass", "warn"}
+    assert "payload_consistency" in {
+        check["name"] for check in archive_check["checks"] if check["status"] != "fail"
+    }
 
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:

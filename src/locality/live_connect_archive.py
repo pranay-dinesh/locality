@@ -860,6 +860,19 @@ def _recommendation_payload_failures(
         summary.get("plan_evaluation")
     ):
         failures.append("manifest.plan_evaluation_mismatch")
+    if _dict_value(manifest.get("planned_refinement")) != _dict_value(
+        summary.get("planned_refinement")
+    ):
+        failures.append("manifest.planned_refinement_mismatch")
+    if _dict_value(manifest.get("observed_winner")) != _dict_value(
+        summary.get("observed_winner")
+    ):
+        failures.append("manifest.observed_winner_mismatch")
+    selected_observation = _dict_value(
+        _dict_value(summary.get("validation_metrics")).get("selected_observation")
+    )
+    if _dict_value(manifest.get("selected_validation_subject")) != selected_observation:
+        failures.append("manifest.selected_validation_subject_mismatch")
     if experiment_plan.get("dry_run_only") is not True:
         failures.append(f"experiment_plan.dry_run_only={experiment_plan.get('dry_run_only')!r}")
     if runtime_control_state.get("dry_run_only") is not True:
@@ -1264,6 +1277,9 @@ def _archive_manifest(
     trace_validation: TraceValidationReport,
     members: tuple[_ArchiveMember, ...],
 ) -> dict[str, Any]:
+    selected_observation = _dict_value(
+        _dict_value(summary.get("validation_metrics")).get("selected_observation")
+    )
     return {
         "schema": LIVE_CONNECT_VALIDATION_PACKET_MANIFEST_SCHEMA,
         "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -1281,6 +1297,9 @@ def _archive_manifest(
         "provider_context": _dict_value(live_report.get("provider_context")),
         "experiment_plan": _summary_experiment_plan(experiment_plan),
         "plan_evaluation": _dict_value(summary.get("plan_evaluation")),
+        "planned_refinement": _dict_value(summary.get("planned_refinement")),
+        "observed_winner": _dict_value(summary.get("observed_winner")),
+        "selected_validation_subject": selected_observation,
         "connect_check_status": connect_validation.status,
         "trace_check_status": trace_validation.status,
         "artifact_count": len(members),

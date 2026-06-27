@@ -207,8 +207,11 @@ Create a single review packet after the validation ledger is written:
 that the live validation summary, ledger, and current `autolocality/best_policy.json`
 agree, then zips only allowlisted artifacts. The packet includes the sanitized
 current-window trace, AutoLocality winner, connector check, trace check,
-validation ledger, and validation summary. It deliberately excludes raw request
-dumps and unrelated sandbox files.
+validation ledger, and validation summary. Its `manifest.json` repeats the
+plan evaluation, planned refinement, observed winner, and selected validation
+subject so reviewers can see whether a planned live arm replaced the original
+offline candidate without opening every artifact. It deliberately excludes raw
+request dumps and unrelated sandbox files.
 
 Verify a received packet before trusting it:
 

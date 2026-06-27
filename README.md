@@ -682,7 +682,9 @@ validation ledger into a single review packet:
 ```
 
 The archive is allowlisted; it includes the evidence needed to reproduce the
-claim review and excludes raw request dumps or unrelated sandbox files.
+claim review and excludes raw request dumps or unrelated sandbox files. Its
+manifest repeats the plan evaluation, planned refinement, observed winner, and
+selected validation subject for quick provider-wrapper review.
 Recipients can verify the packet without extracting it manually:
 
 ```powershell
