@@ -377,6 +377,20 @@ def _check_validation_summary(
         raise ValueError("live validation summary does not match the current best policy")
     if summary.get("verdict") != ledger.get("verdict"):
         raise ValueError("live validation summary verdict does not match the ledger")
+    if _dict_value(summary.get("planned_refinement")) != _dict_value(
+        ledger.get("planned_refinement")
+    ):
+        raise ValueError(
+            "live validation summary planned refinement does not match the ledger"
+        )
+    if _dict_value(summary.get("observed_winner")) != _dict_value(
+        ledger.get("observed_winner")
+    ):
+        raise ValueError("live validation summary observed winner does not match the ledger")
+    if _dict_value(summary.get("validation_metrics")) != _dict_value(
+        ledger.get("validation_metrics")
+    ):
+        raise ValueError("live validation summary metrics do not match the ledger")
     best_phase = _shareable_context_phase_signals(
         best_policy.get("context_phase_signals")
     )

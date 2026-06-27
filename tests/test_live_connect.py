@@ -695,6 +695,46 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     }
     assert "payload_consistency" in failed_evaluation_archive_checks
 
+    tampered_selected_archive = tmp_path / "tampered-selected-packet.zip"
+    with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
+        tampered_selected_archive,
+        "w",
+    ) as target:
+        for info in source.infolist():
+            payload = source.read(info.filename)
+            if info.filename == "validation/live_connect_validation_summary.json":
+                summary_payload = json.loads(payload.decode("utf-8"))
+                summary_payload["validation_metrics"]["selected_observation"][
+                    "label"
+                ] = "round-robin"
+                payload = json.dumps(summary_payload, indent=2).encode("utf-8")
+            target.writestr(info, payload)
+    tampered_selected_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(tampered_selected_archive),
+            "--out",
+            str(tmp_path / "tampered-selected-archive-check"),
+            "--strict",
+        ],
+    )
+    assert tampered_selected_checked.exit_code == 2, tampered_selected_checked.output
+    tampered_selected_check = json.loads(
+        (
+            tmp_path
+            / "tampered-selected-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    failed_selected_archive_checks = {
+        check["name"]
+        for check in tampered_selected_check["checks"]
+        if check["status"] == "fail"
+    }
+    assert "payload_consistency" in failed_selected_archive_checks
+
     tampered_plan_archive = tmp_path / "tampered-plan-packet.zip"
     with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(
         tampered_plan_archive,

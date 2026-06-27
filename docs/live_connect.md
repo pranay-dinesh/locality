@@ -233,7 +233,9 @@ The packet check recomputes `plan_evaluation` from the archived validation
 deltas, so edited summaries cannot overstate a mixed result as a pass.
 It preserves the same selected-minus-baseline boundary for planned refinements,
 so a review packet cannot silently promote the original offline candidate when
-live evidence selected a different planned arm.
+live evidence selected a different planned arm. It also checks that the live
+summary's planned refinement, observed winner, and validation metrics match the
+policy-validation ledger exactly.
 
 ## Runtime Inspection
 
