@@ -770,6 +770,72 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "payload_consistency" in failed_provider_archive_checks
 
 
+def test_live_connect_adds_resume_aware_validation_arm_for_pause_trace(
+    tmp_path: Path,
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    fixture = repo_root / "data" / "agent_trace_examples" / "pause_resume_lab" / "agent_trace.jsonl"
+    trace_dir = tmp_path / "packet"
+    trace_dir.mkdir()
+    (trace_dir / "agent_trace.jsonl").write_text(
+        fixture.read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+
+    artifacts = write_live_window_artifacts(
+        trace_dir=trace_dir,
+        out_dir=tmp_path / "connect",
+        analysis_window_sec=None,
+        min_requests=3,
+        lease_ms_candidates=(250, 500),
+        min_prefix_tokens_candidates=(0, 1000, 1600),
+    )
+
+    pause_resume = artifacts.recommendation["pause_resume_validation"]
+    assert pause_resume["status"] == "resume-aware-candidate"
+    assert pause_resume["include_in_live_plan"] is True
+    assert pause_resume["candidate"]["replay_policy"] == "resume-aware-locality-lease"
+
+    trial_policies = {arm["replay_policy"] for arm in artifacts.experiment_plan["trial_arms"]}
+    assert trial_policies >= {
+        "round-robin",
+        "session-affinity",
+        "agent-locality-lease",
+        "resume-aware-locality-lease",
+    }
+    primary_metrics = {
+        metric["name"]
+        for metric in artifacts.experiment_plan["success_metrics"]
+        if metric["primary"] is True
+    }
+    assert primary_metrics >= {
+        "resume_warm_prefix_tokens_delta",
+        "resume_cold_prefix_recompute_tokens_delta",
+    }
+    assert artifacts.experiment_plan["pause_resume_validation"][
+        "include_in_live_plan"
+    ] is True
+
+    live_probe = artifacts.validation_handoff["live_probe"]
+    assert live_probe["recommended_policy_set"] == [
+        "round-robin",
+        "session-affinity",
+        "agent-locality-lease",
+        "resume-aware-locality-lease",
+    ]
+    collect_commands = artifacts.validation_handoff["commands"]["collect"]
+    assert [command["policy"] for command in collect_commands] == [
+        "round-robin",
+        "session-affinity",
+        "agent-locality-lease",
+        "resume-aware-locality-lease",
+    ]
+    assert "--policy resume-aware-locality-lease" in collect_commands[-1]["command"]
+    assert (
+        artifacts.out_dir / "autolocality" / "pause_resume_lab" / "pause_resume_lab.json"
+    ).exists()
+
+
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:
     trace_dir = tmp_path / "packet"
 

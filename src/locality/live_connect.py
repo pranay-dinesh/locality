@@ -57,6 +57,10 @@ _LIVE_VALIDATION_PROBE_POLICIES = (
     "session-affinity",
     "agent-locality-lease",
 )
+_LIVE_VALIDATION_SUPPORTED_PROBE_POLICIES = (
+    *_LIVE_VALIDATION_PROBE_POLICIES,
+    "resume-aware-locality-lease",
+)
 _LIVE_VALIDATION_PROBE_SUMMARY = "agent_locality_lease_summary.json"
 _LIVE_VALIDATION_DEFAULT_WORKLOAD_SHAPE = "skewed-agent"
 _LIVE_VALIDATION_DEFAULT_SESSIONS = 5
@@ -1300,6 +1304,7 @@ def _build_live_validation_handoff(
     baseline_deltas = _dict_value(recommendation.get("baseline_deltas"))
     candidate_replay_policy = _candidate_replay_policy(policy)
     candidate_supported = _is_supported_validation_probe_policy(candidate_replay_policy)
+    probe_policies = _recommended_validation_probe_policies(recommendation)
     blockers = _validation_handoff_blockers(
         recommendation=recommendation,
         readiness=readiness,
@@ -1337,9 +1342,9 @@ def _build_live_validation_handoff(
         "experiment_plan": _dict_value(recommendation.get("experiment_plan")),
         "connector_control": _dict_value(recommendation.get("connector_control")),
         "live_probe": {
-            "supported_probe_policies": list(_LIVE_VALIDATION_PROBE_POLICIES),
-            "recommended_policy_set": list(_LIVE_VALIDATION_PROBE_POLICIES),
-            "single_policy_summaries": _validation_handoff_probe_inputs(),
+            "supported_probe_policies": list(_LIVE_VALIDATION_SUPPORTED_PROBE_POLICIES),
+            "recommended_policy_set": list(probe_policies),
+            "single_policy_summaries": _validation_handoff_probe_inputs(probe_policies),
             "template_parameters": _validation_handoff_probe_template_parameters(policy),
             "comparison_summary_path": (
                 "reports/agent_locality_compare/"
@@ -1350,6 +1355,7 @@ def _build_live_validation_handoff(
         "commands": _validation_handoff_commands(
             candidate_supported=candidate_supported,
             policy=policy,
+            probe_policies=probe_policies,
         ),
         "blockers": blockers,
         "required_artifacts": {
@@ -1524,14 +1530,16 @@ def render_live_validation_handoff_markdown(handoff: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
-def _validation_handoff_probe_inputs() -> list[dict[str, str]]:
+def _validation_handoff_probe_inputs(
+    probe_policies: tuple[str, ...],
+) -> list[dict[str, str]]:
     return [
         {
             "policy": probe_policy,
             "out_dir": _validation_probe_out_dir(probe_policy),
             "summary_path": _validation_probe_summary_path(probe_policy),
         }
-        for probe_policy in _LIVE_VALIDATION_PROBE_POLICIES
+        for probe_policy in probe_policies
     ]
 
 
@@ -1593,6 +1601,7 @@ def _validation_handoff_commands(
     *,
     candidate_supported: bool,
     policy: dict[str, Any],
+    probe_policies: tuple[str, ...],
 ) -> dict[str, Any]:
     if not candidate_supported:
         return {}
@@ -1602,7 +1611,7 @@ def _validation_handoff_commands(
             "summary_path": _validation_probe_summary_path(probe_policy),
             "command": _validation_probe_command(probe_policy, policy),
         }
-        for probe_policy in _LIVE_VALIDATION_PROBE_POLICIES
+        for probe_policy in probe_policies
     ]
     compare_args = " ".join(
         f"--summary {item['policy']}={item['summary_path']}" for item in collect
@@ -1730,7 +1739,23 @@ def _candidate_replay_policy(policy: dict[str, Any]) -> str | None:
 
 
 def _is_supported_validation_probe_policy(policy: str | None) -> bool:
-    return policy in _LIVE_VALIDATION_PROBE_POLICIES
+    return policy in _LIVE_VALIDATION_SUPPORTED_PROBE_POLICIES
+
+
+def _recommended_validation_probe_policies(
+    recommendation: dict[str, Any],
+) -> tuple[str, ...]:
+    policies = list(_LIVE_VALIDATION_PROBE_POLICIES)
+    pause_resume = _dict_value(recommendation.get("pause_resume_validation"))
+    candidate = _dict_value(pause_resume.get("candidate"))
+    replay_policy = _candidate_replay_policy(candidate)
+    if (
+        pause_resume.get("include_in_live_plan") is True
+        and replay_policy in _LIVE_VALIDATION_SUPPORTED_PROBE_POLICIES
+        and replay_policy not in policies
+    ):
+        policies.append(replay_policy)
+    return tuple(policies)
 
 
 def _build_live_validation_readiness(
@@ -3477,6 +3502,7 @@ def _build_current_recommendation(
         "policy": best_policy["policy"],
         "best_baseline": best_policy["best_baseline"],
         "baseline_deltas": best_policy["baseline_deltas"],
+        "pause_resume_validation": best_policy.get("pause_resume_validation"),
         "optimization_hypothesis": _current_optimization_hypothesis(
             autotune_report=autotune_report,
             best_policy=best_policy,
@@ -3499,6 +3525,9 @@ def _build_live_experiment_plan(
     control = _dict_value(recommendation.get("connector_control"))
     policy = _dict_value(recommendation.get("policy"))
     hypothesis = _dict_value(recommendation.get("optimization_hypothesis"))
+    pause_resume_validation = _dict_value(
+        recommendation.get("pause_resume_validation")
+    )
     candidate_replay_policy = _candidate_replay_policy(policy)
     candidate_supported = _is_supported_validation_probe_policy(candidate_replay_policy)
     blockers = _experiment_plan_blockers(
@@ -3509,7 +3538,10 @@ def _build_live_experiment_plan(
         candidate_supported=candidate_supported,
     )
     candidate = _experiment_candidate(policy)
-    trial_arms = _experiment_trial_arms(candidate)
+    trial_arms = _experiment_trial_arms(
+        candidate,
+        extra_arms=_pause_resume_trial_arms(pause_resume_validation),
+    )
     policy_label = str(
         _dict_value(candidate).get("label")
         or policy.get("label")
@@ -3531,7 +3563,12 @@ def _build_live_experiment_plan(
         "provider_context": _normalized_provider_context(provider_context),
         "candidate": candidate,
         "trial_arms": trial_arms,
-        "success_metrics": _experiment_success_metrics(),
+        "pause_resume_validation": pause_resume_validation or None,
+        "success_metrics": _experiment_success_metrics(
+            include_pause_resume=bool(
+                pause_resume_validation.get("include_in_live_plan")
+            )
+        ),
         "promotion_gate": {
             "connect_check_status": "pass",
             "trace_check_status": "pass",
@@ -3552,6 +3589,7 @@ def _build_live_experiment_plan(
             "live_connect_check.json",
             "trace_check/agent_trace_check.json",
             "autolocality/best_policy.json",
+            "autolocality/pause_resume_lab/pause_resume_lab.json",
             "reports/agent_locality_compare/agent_locality_lease_comparison_summary.json",
             "reports/locality_live_validation_ledger/policy_validation_ledger.json",
             "reports/locality_live_validation_packet.zip",
@@ -3657,7 +3695,11 @@ def _experiment_candidate(policy: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def _experiment_trial_arms(candidate: dict[str, Any] | None) -> list[dict[str, Any]]:
+def _experiment_trial_arms(
+    candidate: dict[str, Any] | None,
+    *,
+    extra_arms: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
     arms: list[dict[str, Any]] = [
         {
             "label": "round-robin",
@@ -3673,20 +3715,60 @@ def _experiment_trial_arms(candidate: dict[str, Any] | None) -> list[dict[str, A
         },
     ]
     if candidate:
-        candidate_key = (
-            str(candidate.get("label")),
-            str(candidate.get("replay_policy")),
-        )
-        baseline_keys = {
-            (str(arm.get("label")), str(arm.get("replay_policy"))) for arm in arms
-        }
-        if candidate_key not in baseline_keys:
-            arms.append(candidate)
+        _append_unique_trial_arm(arms, candidate)
+    for extra_arm in extra_arms or []:
+        _append_unique_trial_arm(arms, extra_arm)
     return arms
 
 
-def _experiment_success_metrics() -> list[dict[str, Any]]:
+def _append_unique_trial_arm(
+    arms: list[dict[str, Any]],
+    arm: dict[str, Any],
+) -> None:
+    arm_key = (str(arm.get("label")), str(arm.get("replay_policy")))
+    existing_keys = {
+        (str(candidate.get("label")), str(candidate.get("replay_policy")))
+        for candidate in arms
+    }
+    if arm_key not in existing_keys:
+        arms.append(arm)
+
+
+def _pause_resume_trial_arms(
+    pause_resume_validation: dict[str, Any],
+) -> list[dict[str, Any]]:
+    if pause_resume_validation.get("include_in_live_plan") is not True:
+        return []
+    candidate = _dict_value(pause_resume_validation.get("candidate"))
+    if not candidate:
+        return []
     return [
+        {
+            "label": "agent-locality-lease",
+            "role": "pause-resume-baseline",
+            "policy_name": "agent-locality-lease",
+            "replay_policy": "agent-locality-lease",
+            "lease_ms": candidate.get("lease_ms"),
+            "min_prefix_tokens": candidate.get("min_prefix_tokens"),
+            "reason": "Ordinary lease baseline for post-pause recompute.",
+        },
+        {
+            "label": candidate.get("label") or candidate.get("policy_name"),
+            "role": "pause-resume-candidate",
+            "policy_name": candidate.get("policy_name"),
+            "replay_policy": candidate.get("replay_policy"),
+            "lease_ms": candidate.get("lease_ms"),
+            "min_prefix_tokens": candidate.get("min_prefix_tokens"),
+            "reason": "Pause/resume sidecar found real-pause sensitivity.",
+        }
+    ]
+
+
+def _experiment_success_metrics(
+    *,
+    include_pause_resume: bool = False,
+) -> list[dict[str, Any]]:
+    metrics = [
         {
             "name": "locality_hit_ratio_delta",
             "direction": "increase",
@@ -3730,6 +3812,32 @@ def _experiment_success_metrics() -> list[dict[str, Any]]:
             "acceptance": "candidate should avoid unnecessary cache-destroying switches",
         },
     ]
+    if include_pause_resume:
+        metrics.extend(
+            [
+                {
+                    "name": "resume_warm_prefix_tokens_delta",
+                    "direction": "increase",
+                    "primary": True,
+                    "source": "pause-resume-lab and agent-locality-compare",
+                    "acceptance": (
+                        "resume-aware arm should recover post-pause warm-prefix "
+                        "tokens without hiding latency regressions"
+                    ),
+                },
+                {
+                    "name": "resume_cold_prefix_recompute_tokens_delta",
+                    "direction": "decrease",
+                    "primary": True,
+                    "source": "pause-resume-lab and policy-validation-ledger",
+                    "acceptance": (
+                        "resume-aware arm should reduce post-pause cold-prefix "
+                        "recompute versus the ordinary lease"
+                    ),
+                },
+            ]
+        )
+    return metrics
 
 
 def _experiment_guardrails(control: dict[str, Any]) -> list[dict[str, Any]]:

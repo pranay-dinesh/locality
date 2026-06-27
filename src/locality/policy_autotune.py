@@ -9,6 +9,13 @@ from typing import Any, Iterable, Literal
 
 from locality.agent_gateway import DEFAULT_AGENT_LOCALITY_LEASE_MS
 from locality.context_phase import context_phase_signals_for_replay_requests
+from locality.pause_resume_lab import (
+    PAUSE_RESUME_REPORT_JSON,
+    PAUSE_RESUME_REPORT_MD,
+    PAUSE_RESUME_RESULTS_TSV,
+    PauseResumeLabReport,
+    run_pause_resume_lab,
+)
 from locality.policy_replay import (
     DEFAULT_POLICY_SWEEP_LEASE_MS,
     PolicyReplayResult,
@@ -90,6 +97,7 @@ class PolicyAutotuneReport:
     winner: PolicyAutotuneCandidate
     recommendation: dict[str, Any]
     context_phase_signals: dict[str, Any]
+    pause_resume_validation: dict[str, Any]
 
 
 def run_policy_autotune(
@@ -103,6 +111,7 @@ def run_policy_autotune(
 ) -> PolicyAutotuneReport:
     """Search a small phase-locality policy space against sanitized agent traces."""
 
+    worker_candidates = tuple(workers)
     lease_candidates = _normalize_nonnegative_candidates(
         lease_ms_candidates,
         label="lease candidates",
@@ -119,7 +128,10 @@ def run_policy_autotune(
     if not requests:
         raise ValueError("agent trace does not contain any LLM rows to autotune")
 
-    worker_ids, warnings, inferred_worker_count = infer_replay_workers(requests, workers)
+    worker_ids, warnings, inferred_worker_count = infer_replay_workers(
+        requests,
+        worker_candidates,
+    )
     round_robin = simulate_policy(policy="round-robin", requests=requests, worker_ids=worker_ids)
     session_affinity = simulate_policy(
         policy="session-affinity",
@@ -204,6 +216,12 @@ def run_policy_autotune(
         session_affinity=session_affinity,
         max_static_locality=max_static_locality,
     )
+    pause_resume = run_pause_resume_lab(
+        trace_path=resolved_trace_path,
+        out_dir=out_dir / "pause_resume_lab",
+        workers=worker_candidates,
+        default_lease_ms=default_lease_ms,
+    )
     report = PolicyAutotuneReport(
         trace_path=resolved_trace_path,
         out_dir=out_dir,
@@ -217,6 +235,10 @@ def run_policy_autotune(
         winner=winner,
         recommendation=recommendation,
         context_phase_signals=context_phase_signals_for_replay_requests(requests),
+        pause_resume_validation=_pause_resume_validation_to_dict(
+            pause_resume,
+            winner=winner,
+        ),
     )
     write_policy_autotune_report(report)
     return report
@@ -310,6 +332,7 @@ def policy_autotune_report_to_dict(report: PolicyAutotuneReport) -> dict[str, An
         "worker_inference_warnings": list(report.worker_inference_warnings),
         "recommendation": report.recommendation,
         "context_phase_signals": report.context_phase_signals,
+        "pause_resume_validation": report.pause_resume_validation,
         "winner": _autotune_candidate_to_dict(report.winner),
         "best_baseline": _autotune_candidate_to_dict(_best_baseline_candidate(report)),
         "winner_baseline_deltas": _baseline_deltas_for_candidate(report, report.winner),
@@ -320,6 +343,7 @@ def policy_autotune_report_to_dict(report: PolicyAutotuneReport) -> dict[str, An
             "best_policy_json": "best_policy.json",
             "report_json": "policy_autotune_report.json",
             "report_markdown": "policy_autotune_report.md",
+            "pause_resume_lab": "pause_resume_lab/",
         },
         "privacy": {
             "stored_prompt_text": False,
@@ -378,6 +402,7 @@ def autolocality_progress_to_dict(report: PolicyAutotuneReport) -> dict[str, Any
         "winner_label": _candidate_label(report.winner),
         "best_baseline_label": _candidate_label(_best_baseline_candidate(report)),
         "context_phase_signals": report.context_phase_signals,
+        "pause_resume_validation": report.pause_resume_validation,
         "events": [
             {
                 "event": "candidate_evaluated",
@@ -419,6 +444,7 @@ def autolocality_best_policy_to_dict(report: PolicyAutotuneReport) -> dict[str, 
         "baseline_deltas": _baseline_deltas_for_candidate(report, winner),
         "recommendation": report.recommendation,
         "context_phase_signals": report.context_phase_signals,
+        "pause_resume_validation": report.pause_resume_validation,
         "evidence_boundary": (
             "Offline replay over sanitized counters only. Treat this as a policy "
             "hypothesis generator; validate against vLLM, Ollama, SGLang, Modal, "
@@ -438,6 +464,7 @@ def autolocality_best_policy_to_dict(report: PolicyAutotuneReport) -> dict[str, 
             "watch_metrics": [
                 "worker-local prefix-cache value or hit ratio",
                 "cold-prefix recompute tokens",
+                "post-pause resume warm-prefix tokens",
                 "p95 latency",
                 "worker distribution imbalance",
                 "session worker switches",
@@ -525,6 +552,31 @@ def render_policy_autotune_markdown(report: PolicyAutotuneReport) -> str:
         f"| Missed duplicate-response token proxy | {phase['response_cache_missed_duplicate_tokens_proxy']} |",
         f"| Compaction opportunity tokens | {phase['compaction_opportunity_tokens']} |",
         "",
+        "## Pause/Resume Validation",
+        "",
+        f"Status: `{report.pause_resume_validation['status']}`",
+        "",
+        str(report.pause_resume_validation["why"]),
+        "",
+        "| Signal | Value |",
+        "|---|---:|",
+        (
+            "| Resume requests | "
+            f"{report.pause_resume_validation['resume_request_count']} |"
+        ),
+        (
+            "| Lease real resume warm-prefix tokens | "
+            f"{report.pause_resume_validation['observed']['lease_real_resume_warm_prefix_tokens']} |"
+        ),
+        (
+            "| Lease compressed resume warm-prefix tokens | "
+            f"{report.pause_resume_validation['observed']['lease_compressed_resume_warm_prefix_tokens']} |"
+        ),
+        (
+            "| Resume-aware real resume warm-prefix tokens | "
+            f"{report.pause_resume_validation['observed']['resume_aware_real_resume_warm_prefix_tokens']} |"
+        ),
+        "",
         "## Top Candidates",
         "",
         (
@@ -556,6 +608,7 @@ def render_policy_autotune_markdown(report: PolicyAutotuneReport) -> str:
             "- `results.tsv`: ranked candidates and baseline deltas.",
             "- `progress.json`: completed candidate-evaluation log and search space.",
             "- `best_policy.json`: winner, baseline comparison, and validation boundary.",
+            "- `pause_resume_lab/`: real-pause vs compressed-pause counterfactual evidence.",
         ]
     )
 
@@ -612,6 +665,52 @@ def _candidate_from_result(
             result.session_worker_switch_count - round_robin.session_worker_switch_count
         ),
     )
+
+
+def _pause_resume_validation_to_dict(
+    pause_resume: PauseResumeLabReport,
+    *,
+    winner: PolicyAutotuneCandidate,
+) -> dict[str, Any]:
+    status = str(pause_resume.recommendation["status"])
+    include_in_live_plan = status in {
+        "resume-aware-candidate",
+        "pause-degrades-lease",
+        "pause-sensitive-ranking",
+    }
+    lease_ms = winner.lease_ms if winner.lease_ms is not None else DEFAULT_AGENT_LOCALITY_LEASE_MS
+    min_prefix_tokens = winner.min_prefix_tokens if winner.min_prefix_tokens is not None else 0
+    candidate = {
+        "policy_name": "resume-aware-locality-lease",
+        "replay_policy": "resume-aware-locality-lease",
+        "lease_ms": lease_ms,
+        "min_prefix_tokens": min_prefix_tokens,
+        "label": f"resume-aware-locality-lease@{lease_ms}ms/min_prefix={min_prefix_tokens}",
+    }
+    return {
+        "schema": "locality-autolocality-pause-resume-validation-v1",
+        "status": status,
+        "include_in_live_plan": include_in_live_plan,
+        "candidate": candidate if include_in_live_plan else None,
+        "resume_request_count": len(pause_resume.resume_events),
+        "real_pause_winner": pause_resume.recommendation["real_pause_winner"],
+        "compressed_pause_winner": pause_resume.recommendation[
+            "compressed_pause_winner"
+        ],
+        "ranking_flip": pause_resume.recommendation["ranking_flip"],
+        "why": pause_resume.recommendation["why"],
+        "observed": pause_resume.recommendation["observed"],
+        "artifacts": {
+            "json": f"pause_resume_lab/{PAUSE_RESUME_REPORT_JSON}",
+            "markdown": f"pause_resume_lab/{PAUSE_RESUME_REPORT_MD}",
+            "results_tsv": f"pause_resume_lab/{PAUSE_RESUME_RESULTS_TSV}",
+        },
+        "evidence_boundary": (
+            "Offline pause/resume replay over sanitized counters only. Include "
+            "resume-aware locality as a live validation arm only when this block "
+            "shows real-pause sensitivity; do not promote it without live evidence."
+        ),
+    }
 
 
 def _ranked_candidates(report: PolicyAutotuneReport) -> tuple[PolicyAutotuneCandidate, ...]:

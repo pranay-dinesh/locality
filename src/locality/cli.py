@@ -4716,7 +4716,8 @@ def policy_autotune_cmd(
         "AutoLocality artifacts: "
         f"{report.out_dir / 'results.tsv'}, "
         f"{report.out_dir / 'progress.json'}, "
-        f"{report.out_dir / 'best_policy.json'}"
+        f"{report.out_dir / 'best_policy.json'}, "
+        f"{report.out_dir / 'pause_resume_lab'}"
     )
 
 

@@ -389,6 +389,8 @@ It writes:
 - timestamped `windows/<timestamp>/` snapshots
 - AutoLocality `results.tsv`, `progress.json`, and `best_policy.json` once the
   current window has enough replayable rows.
+- pause/resume sidecar evidence when real agent pauses may change the live
+  validation policy set.
 
 It is dry-run advisory by default: `observe-only` routing, no connector response
 cache, no production mutation claim. Exact per-request KV-cache attribution
@@ -414,6 +416,9 @@ AutoLocality artifacts include `context_phase_signals` so the winner is tied to
 sanitized phase shifts, phase-entry prefix tokens, cache-hot follow-up tokens,
 prefill/decode proxy rows, response-cache opportunities, and compaction
 opportunity tokens.
+They also include `pause_resume_validation`; when that block finds real-pause
+sensitivity, Connect adds `resume-aware-locality-lease` as an extra validation
+arm rather than treating the offline winner as final.
 
 This is the fastest way to test whether a trace contains useful locality
 signal.
@@ -639,6 +644,9 @@ would poll without Locality becoming an automatic production scheduler.
 phase-shift, phase-entry prefix-token, cache-hot follow-up, prefill/decode proxy,
 response-cache, and compaction opportunity counters for reviewing where agent
 context is wasting serving work.
+`autolocality/pause_resume_lab/` records whether real pauses make an ordinary
+lease look too optimistic and whether `resume-aware-locality-lease` should be
+tested as an additional live arm.
 
 Before sharing or trusting a connector run:
 

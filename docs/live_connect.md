@@ -117,8 +117,11 @@ probe policy set, the comparison summary to collect, and the
 `policy-validation-ledger` command template. The handoff's `commands.collect`
 entries are concrete per-policy probe commands for `round-robin`,
 `session-affinity`, and `agent-locality-lease`; replace only `<base-urls>`,
-`<model>`, and `<connect-run>` before running them. When the window is still
-thin, the handoff lists blockers instead of pretending a policy claim is ready.
+`<model>`, and `<connect-run>` before running them. If AutoLocality's
+`pause_resume_validation` block finds real-pause sensitivity, the handoff adds
+`resume-aware-locality-lease` as a fourth validation arm. When the window is
+still thin, the handoff lists blockers instead of pretending a policy claim is
+ready.
 It also includes `history_stability`, which requires repeated validation-ready
 windows before labeling the evidence stable enough for stronger claims. The
 handoff repeats `optimization_hypothesis` and `connector_control` from the
@@ -360,6 +363,11 @@ tokens, prefill-bound proxy rows, decode-bound proxy rows, response-cache saved
 token proxies, missed duplicate-response token proxies, and compaction
 opportunity tokens. These are reviewable waste hypotheses for policy discovery,
 not exact engine scheduler or KV-cache events.
+
+`autolocality/pause_resume_lab/` adds the real-pause vs compressed-pause
+counterfactual. If that sidecar finds real-pause sensitivity, the connector adds
+`resume-aware-locality-lease` to the validation handoff as an extra arm without
+promoting it.
 
 With `--metrics`, it can also record a sanitized inventory of relevant aggregate
 Prometheus metric names from a local vLLM/SGLang/NIM/provider sidecar endpoint.

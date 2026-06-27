@@ -40,12 +40,16 @@ The report writes:
 - `results.tsv`
 - `progress.json`
 - `best_policy.json`
+- `pause_resume_lab/`
 
 `results.tsv` is the plot-and-diff surface: every baseline and candidate is
 ranked with locality-token, missed-locality, imbalance, switch, lease-reuse, and
 baseline-delta fields. `progress.json` records the completed search space and
 candidate evaluations. `best_policy.json` is the concise policy hypothesis with
 the winner, best baseline, deltas, phase evidence, and validation boundary.
+`pause_resume_lab/` is a sidecar falsification harness: it compares real pause
+timing with compressed-pause replay and marks whether a
+`resume-aware-locality-lease` arm should be included in live validation.
 
 `policy_autotune_report.json`, `progress.json`, and `best_policy.json` include
 `context_phase_signals`: distinct sanitized locality phases, same-session phase
@@ -53,6 +57,8 @@ shifts, phase-entry prefix tokens, cache-hot follow-up tokens, prefill/decode
 proxy row counts, response-cache token proxies, missed duplicate-response token
 proxies, and context-compaction opportunity tokens. These fields explain why a
 candidate is worth validating; they do not claim exact engine KV-cache events.
+They also include `pause_resume_validation`, which is evidence for adding a
+resume-aware validation arm, not for promoting that arm.
 
 For multiple scenarios, run:
 
