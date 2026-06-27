@@ -41,6 +41,7 @@ LIVE_VALIDATION_HISTORY_ROW_SCHEMA = "locality-live-validation-history-row-v1"
 LIVE_VALIDATION_HISTORY_SUMMARY_SCHEMA = "locality-live-validation-history-summary-v1"
 LIVE_RUNTIME_CONTROL_STATE_SCHEMA = "locality-live-runtime-control-state-v1"
 LIVE_CONNECTOR_CONTRACT_SCHEMA = "locality-live-connector-contract-v1"
+LIVE_CONNECTOR_ACTION_PLAN_SCHEMA = "locality-connector-action-plan-v1"
 LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA = "locality-live-connector-poll-snapshot-v1"
 LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA = "locality-live-connector-poll-history-row-v1"
 LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA = (
@@ -788,6 +789,7 @@ def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> st
     state = _dict_value(snapshot.get("current_state"))
     behavior = _dict_value(snapshot.get("wrapper_behavior"))
     automation = _dict_value(snapshot.get("automation_hint"))
+    action_plan = _dict_value(automation.get("action_plan"))
     provider_context = _dict_value(snapshot.get("provider_context"))
     evidence = _dict_value(snapshot.get("evidence_sources"))
     lines = [
@@ -813,7 +815,39 @@ def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> st
         f"Launch validation: `{_format_optional_text(automation.get('should_launch_validation'))}`",
         f"Prepare review: `{_format_optional_text(automation.get('should_prepare_review'))}`",
         f"Revert external candidate: `{_format_optional_text(automation.get('should_revert_external_candidate'))}`",
+        f"Action plan: `{_format_optional_text(action_plan.get('action'))}`",
         "",
+    ]
+    if action_plan:
+        required_artifacts = [
+            item
+            for item in _list_value(action_plan.get("required_artifacts"))
+            if isinstance(item, str)
+        ]
+        command_templates = [
+            item
+            for item in _list_value(action_plan.get("command_templates"))
+            if isinstance(item, str)
+        ]
+        lines.extend(
+            [
+                "## Action Plan",
+                "",
+                f"Schema: `{_format_optional_text(action_plan.get('schema'))}`",
+                f"Runtime mutation allowed: `{_format_optional_text(action_plan.get('runtime_mutation_allowed'))}`",
+                f"Operator review required: `{_format_optional_text(action_plan.get('operator_review_required'))}`",
+                "Required artifacts: `"
+                + "`, `".join(required_artifacts or ["none"])
+                + "`",
+                "",
+            ]
+        )
+        if command_templates:
+            lines.extend(["Command templates:", ""])
+            lines.extend(f"- `{command}`" for command in command_templates)
+            lines.append("")
+    lines.extend(
+        [
         "## Evidence",
         "",
         "| Source | Status |",
@@ -830,7 +864,8 @@ def render_live_connector_poll_snapshot_markdown(snapshot: dict[str, Any]) -> st
         f"Accelerator: `{_format_optional_text(provider_context.get('accelerator_label'))}`",
         f"Deployment: `{_format_optional_text(provider_context.get('deployment_label'))}`",
         "",
-    ]
+        ]
+    )
     risk_flags = [
         item for item in _list_value(state.get("risk_flags")) if isinstance(item, str)
     ]
@@ -928,10 +963,107 @@ def _connector_poll_automation_hint(
         "should_prepare_review": prepare_review,
         "should_revert_external_candidate": revert,
         "dedupe_key": "decision_fingerprint",
+        "action_plan": _connector_poll_action_plan(
+            state_name=state_name,
+            allowed_next_action=allowed_next_action,
+            primary_action=primary_action,
+            trigger=trigger,
+        ),
         "boundary": (
             "Automation hints are advisory. Use decision_fingerprint to suppress "
             "duplicate events, and do not promote production policy without the "
             "validated evidence packet and operator review."
+        ),
+    }
+
+
+def _connector_poll_action_plan(
+    *,
+    state_name: str,
+    allowed_next_action: str,
+    primary_action: str,
+    trigger: str,
+) -> dict[str, Any]:
+    check_run = "locality connect-check --run <connect-run> --strict"
+    validate_prediction = (
+        "locality connect-validate --run <connect-run> --validation "
+        "<comparison-summary> --out reports\\locality_live_validation_ledger"
+    )
+    archive_packet = (
+        "locality connect-archive --run <connect-run> --validation-dir "
+        "reports\\locality_live_validation_ledger --out "
+        "reports\\locality_live_validation_packet.zip"
+    )
+    archive_check = (
+        "locality connect-archive-check --archive "
+        "reports\\locality_live_validation_packet.zip --out "
+        "reports\\locality_live_validation_packet_check --strict"
+    )
+    poll_watch = (
+        "locality connect-poll --connector <connector-url> --out "
+        "reports\\locality_connector_poll --watch"
+    )
+    required_artifacts = ["connector_contract.json", "runtime_control_state.json"]
+    command_templates: list[str] = []
+    evidence_goal = "continue polling sanitized connector state"
+    if state_name == "validation-ready":
+        required_artifacts = [
+            "runtime_control_state.json",
+            "connector_contract.json",
+            "validation_handoff.json",
+            "experiment_plan.json",
+        ]
+        command_templates = [check_run, validate_prediction]
+        evidence_goal = "collect controlled validation for the current plan candidate"
+    elif state_name == "hold":
+        required_artifacts = [
+            "runtime_control_state.json",
+            "connector_contract.json",
+            "validation_handoff.json",
+            "validation_history_summary.json",
+        ]
+        command_templates = [check_run, validate_prediction]
+        evidence_goal = "collect follow-up validation before any stronger claim"
+    elif state_name == "validated":
+        required_artifacts = [
+            "runtime_control_state.json",
+            "connector_contract.json",
+            "validation_history_summary.json",
+            "live_window_report.json",
+        ]
+        command_templates = [archive_packet, archive_check]
+        evidence_goal = "prepare an evidence packet for human review"
+    elif state_name == "rollback-required":
+        required_artifacts = [
+            "runtime_control_state.json",
+            "connector_contract.json",
+            "validation_history_summary.json",
+        ]
+        command_templates = [check_run, poll_watch]
+        evidence_goal = "ask the external wrapper to revert its sandbox candidate"
+    elif state_name == "blocked":
+        required_artifacts = [
+            "runtime_control_state.json",
+            "connector_contract.json",
+            "live_window_report.json",
+        ]
+        command_templates = [check_run]
+        evidence_goal = "fix connector artifacts before collecting policy evidence"
+    return {
+        "schema": LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
+        "action": trigger,
+        "state": state_name,
+        "allowed_next_action": allowed_next_action,
+        "primary_action": primary_action,
+        "runtime_mutation_allowed": False,
+        "operator_review_required": state_name in {"validated", "rollback-required"},
+        "required_artifacts": required_artifacts,
+        "command_templates": command_templates,
+        "evidence_goal": evidence_goal,
+        "evidence_boundary": (
+            "Action plans are symbolic evidence steps for an external wrapper. "
+            "Locality does not issue provider mutation commands or promote "
+            "production policy from a poll snapshot."
         ),
     }
 
@@ -978,6 +1110,8 @@ def render_connector_poll_history_summary_markdown(summary: dict[str, Any]) -> s
         f"| Decision fingerprint | {_format_optional_text(latest.get('decision_fingerprint'))} |",
         f"| Event | {_format_optional_text(latest.get('event'))} |",
         f"| Automation trigger | {_format_optional_text(automation.get('trigger'))} |",
+        f"| Action plan | {_format_optional_text(automation.get('action_plan_action'))} |",
+        f"| Action commands | {_format_optional_text(automation.get('action_plan_command_count'))} |",
         f"| State | {_format_optional_text(latest.get('state'))} |",
         f"| Allowed next action | {_format_optional_text(latest.get('allowed_next_action'))} |",
         f"| Wrapper action | {_format_optional_text(latest.get('primary_action'))} |",
@@ -1009,6 +1143,12 @@ def _connector_poll_history_row(
     state = _dict_value(snapshot.get("current_state"))
     behavior = _dict_value(snapshot.get("wrapper_behavior"))
     automation = _dict_value(snapshot.get("automation_hint"))
+    action_plan = _dict_value(automation.get("action_plan"))
+    action_plan_commands = [
+        item
+        for item in _list_value(action_plan.get("command_templates"))
+        if isinstance(item, str)
+    ]
     provider_context = _dict_value(snapshot.get("provider_context"))
     candidate = _dict_value(state.get("candidate"))
     validation = _dict_value(state.get("validation_history"))
@@ -1036,6 +1176,12 @@ def _connector_poll_history_row(
         "should_prepare_review": automation.get("should_prepare_review"),
         "should_revert_external_candidate": automation.get(
             "should_revert_external_candidate"
+        ),
+        "action_plan_schema": action_plan.get("schema"),
+        "action_plan_action": action_plan.get("action"),
+        "action_plan_command_count": len(action_plan_commands),
+        "action_plan_runtime_mutation_allowed": action_plan.get(
+            "runtime_mutation_allowed"
         ),
         "state": state.get("state") or snapshot.get("status"),
         "allowed_next_action": state.get("allowed_next_action"),
@@ -1094,6 +1240,9 @@ def _summarize_connector_poll_history_rows(
                 "should_launch_validation",
                 "should_prepare_review",
                 "should_revert_external_candidate",
+                "action_plan_action",
+                "action_plan_command_count",
+                "action_plan_runtime_mutation_allowed",
                 "state",
                 "allowed_next_action",
                 "primary_action",
@@ -1123,6 +1272,11 @@ def _summarize_connector_poll_history_rows(
             "should_prepare_review": latest.get("should_prepare_review"),
             "should_revert_external_candidate": latest.get(
                 "should_revert_external_candidate"
+            ),
+            "action_plan_action": latest.get("action_plan_action"),
+            "action_plan_command_count": latest.get("action_plan_command_count"),
+            "action_plan_runtime_mutation_allowed": latest.get(
+                "action_plan_runtime_mutation_allowed"
             ),
         },
         "latest_state_streak": _latest_value_streak(known_states),
@@ -1156,6 +1310,9 @@ def _render_connector_poll_history_tsv(rows: list[dict[str, Any]]) -> str:
         "should_launch_validation",
         "should_prepare_review",
         "should_revert_external_candidate",
+        "action_plan_action",
+        "action_plan_command_count",
+        "action_plan_runtime_mutation_allowed",
         "state",
         "allowed_next_action",
         "primary_action",

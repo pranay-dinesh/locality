@@ -19,6 +19,7 @@ from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect_check import LIVE_CONNECTOR_POLL_CHECK_SCHEMA
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
+    LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
     LIVE_CONNECTOR_CONTRACT_SCHEMA,
     LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
     LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
@@ -1660,6 +1661,20 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "collect_followup_validation"
         )
         assert poll_snapshot["automation_hint"]["should_launch_validation"] is True
+        action_plan = poll_snapshot["automation_hint"]["action_plan"]
+        assert action_plan["schema"] == LIVE_CONNECTOR_ACTION_PLAN_SCHEMA
+        assert action_plan["action"] == "collect_followup_validation"
+        assert action_plan["runtime_mutation_allowed"] is False
+        assert action_plan["operator_review_required"] is False
+        assert "validation_history_summary.json" in action_plan["required_artifacts"]
+        assert any(
+            "connect-validate" in command
+            for command in action_plan["command_templates"]
+        )
+        assert all(
+            command.startswith("locality ")
+            for command in action_plan["command_templates"]
+        )
         assert poll_snapshot["provider_context"]["provider_label"] == "local"
         assert poll_snapshot["runtime_mutation_allowed"] is False
         assert "Locality Connector Poll Snapshot" in (
@@ -1672,6 +1687,9 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert poll_history[0]["decision_changed"] is False
         assert poll_history[0]["automation_trigger"] == "collect_followup_validation"
         assert poll_history[0]["automation_event"] is True
+        assert poll_history[0]["action_plan_action"] == "collect_followup_validation"
+        assert poll_history[0]["action_plan_command_count"] == 2
+        assert poll_history[0]["action_plan_runtime_mutation_allowed"] is False
         assert poll_history[1]["event"] == "sample"
         assert poll_history[1]["decision_changed"] is False
         assert poll_history[1]["automation_trigger"] == "collect_followup_validation"
@@ -1690,6 +1708,13 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         assert poll_summary["latest_automation"]["trigger"] == (
             "collect_followup_validation"
         )
+        assert poll_summary["latest_automation"]["action_plan_action"] == (
+            "collect_followup_validation"
+        )
+        assert poll_summary["latest_automation"]["action_plan_command_count"] == 2
+        assert poll_summary["latest_automation"][
+            "action_plan_runtime_mutation_allowed"
+        ] is False
         assert len(poll_summary["latest_poll"]["decision_fingerprint"]) == 64
         assert "Locality Connector Poll History" in (
             poll_dir / "connector_poll_summary.md"
@@ -1715,6 +1740,7 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "poll_artifacts_present",
             "poll_decision_fingerprints",
             "poll_history_consistency",
+            "poll_action_plan_boundary",
             "poll_raw_text_and_secret_absent",
         }
         selected_tampered_summary = {

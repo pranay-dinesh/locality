@@ -718,7 +718,10 @@ Each poll carries a deterministic `decision_fingerprint`; the history marks
 `decision_changed` events when the wrapper action or candidate-relevant state
 changes, including a live-selected planned refinement. The snapshot also
 includes an `automation_hint` so sidecars can dedupe operator notifications,
-validation jobs, and sandbox rollback actions by the fingerprint.
+validation jobs, and sandbox rollback actions by the fingerprint. The hint also
+contains a `locality-connector-action-plan-v1` payload with symbolic required
+artifacts and Locality command templates for the next evidence step; it remains
+read-only with `runtime_mutation_allowed: false`.
 
 Before trusting sidecar automation hints:
 
@@ -727,8 +730,8 @@ Before trusting sidecar automation hints:
 ```
 
 The poll check verifies fingerprints, history rollups, dry-run boundaries, and
-candidate/selected-policy consistency before a wrapper acts on an automation
-hint.
+action-plan boundaries, plus candidate/selected-policy consistency, before a
+wrapper acts on an automation hint.
 
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.

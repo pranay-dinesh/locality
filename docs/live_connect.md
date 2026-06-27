@@ -332,7 +332,12 @@ the same fingerprint, while changed wrapper guidance is marked as a
 `decision_changed` event in the history. Snapshots and history rows also include
 an `automation_hint`/`automation_trigger` for deduped sidecar actions such as
 notifying an operator, launching controlled validation, preparing review, or
-reverting an externally applied sandbox candidate.
+reverting an externally applied sandbox candidate. The hint includes a
+`locality-connector-action-plan-v1` payload with symbolic required artifacts and
+Locality command templates for the next evidence step. These plans are
+machine-readable wrapper guidance only: they keep `runtime_mutation_allowed=false`,
+avoid provider mutation commands, and still require validation/archive
+checks before a claim is trusted.
 
 Validate a poll directory before trusting those sidecar automation hints:
 
@@ -341,9 +346,10 @@ Validate a poll directory before trusting those sidecar automation hints:
 ```
 
 The check verifies required poll artifacts, schemas, dry-run control boundaries,
-decision fingerprints, history rollups, automation-event dedupe state, and
-raw-text/secret absence. It also verifies that the latest poll summary matches
-the history row for candidate and selected-policy fields.
+action-plan boundaries, decision fingerprints, history rollups,
+automation-event dedupe state, and raw-text/secret absence. It also verifies
+that the latest poll summary matches the history row for candidate,
+selected-policy, and action-plan fields.
 
 The status response also links the history artifacts:
 

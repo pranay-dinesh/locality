@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
+    LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
     LIVE_CONNECTOR_CONTRACT_SCHEMA,
     LIVE_CONNECTOR_POLL_HISTORY_ROW_SCHEMA,
     LIVE_CONNECTOR_POLL_HISTORY_SUMMARY_SCHEMA,
@@ -219,6 +220,7 @@ def validate_live_connector_poll(
             history_rows_error=history_rows_error,
         ),
         _check_poll_dry_run_boundary(snapshot),
+        _check_poll_action_plan_boundary(snapshot),
         _check_poll_fingerprint_consistency(snapshot, history_rows, history_rows_error),
         _check_poll_history_consistency(summary, history_rows, history_rows_error),
         _check_poll_privacy(snapshot, summary, history_rows),
@@ -576,6 +578,48 @@ def _check_poll_dry_run_boundary(snapshot: Any) -> LiveConnectCheck:
     )
 
 
+def _check_poll_action_plan_boundary(snapshot: Any) -> LiveConnectCheck:
+    payload = _dict_value(snapshot)
+    automation = _dict_value(payload.get("automation_hint"))
+    action_plan = _dict_value(automation.get("action_plan"))
+    failures = []
+    if not action_plan:
+        failures.append("automation_hint.action_plan=missing")
+    else:
+        if action_plan.get("schema") != LIVE_CONNECTOR_ACTION_PLAN_SCHEMA:
+            failures.append(f"schema={action_plan.get('schema')!r}")
+        if action_plan.get("runtime_mutation_allowed") is not False:
+            failures.append(
+                "runtime_mutation_allowed="
+                f"{action_plan.get('runtime_mutation_allowed')!r}"
+            )
+        if action_plan.get("action") != automation.get("trigger"):
+            failures.append("action!=automation_hint.trigger")
+        if action_plan.get("allowed_next_action") != automation.get(
+            "allowed_next_action"
+        ):
+            failures.append("allowed_next_action")
+        for index, command in enumerate(_list_value(action_plan.get("command_templates"))):
+            if not isinstance(command, str) or not command.strip():
+                failures.append(f"command_templates[{index}]")
+                continue
+            if not command.startswith("locality "):
+                failures.append(f"command_templates[{index}].non_locality_command")
+    if failures:
+        return _check(
+            "poll_action_plan_boundary",
+            "fail",
+            ", ".join(failures),
+            "Regenerate poll artifacts; action plans must remain Locality-only advice.",
+        )
+    return _check(
+        "poll_action_plan_boundary",
+        "pass",
+        "action plan is advisory, Locality-only, and trigger-aligned",
+        "Poll action plan boundary is explicit.",
+    )
+
+
 def _check_poll_fingerprint_consistency(
     snapshot: Any,
     history_rows: list[dict[str, Any]],
@@ -684,6 +728,9 @@ def _check_poll_history_consistency(
         "primary_action",
         "automation_trigger",
         "automation_event",
+        "action_plan_action",
+        "action_plan_command_count",
+        "action_plan_runtime_mutation_allowed",
         "candidate_replay_policy",
         "selected_label",
         "selected_replay_policy",
