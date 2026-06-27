@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import stat
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -602,6 +603,7 @@ def validate_connector_sidecar_harness_run_archive(
         _check_run_archive_members(manifest, archive_members),
         _check_run_archive_hashes(manifest, archive_members),
         _check_run_archive_payloads(archive_members),
+        _check_run_archive_replay(archive_members, output_dir=output_dir),
     )
     report = ConnectorSidecarHarnessRunArchiveValidationReport(
         generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -1148,6 +1150,147 @@ def _check_run_archive_payloads(archive_members: dict[str, bytes]) -> LiveConnec
         "run check, sidecar summary, and privacy scan passed",
         "Archive payloads are consistent.",
     )
+
+
+def _check_run_archive_replay(
+    archive_members: dict[str, bytes],
+    *,
+    output_dir: Path,
+) -> LiveConnectCheck:
+    plan = _json_member(archive_members, "plan/connector_sidecar_harness_plan.json")
+    if not plan:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_replay",
+            "fail",
+            "sidecar harness plan is missing or unreadable",
+            "Regenerate the archive with a valid sidecar harness plan.",
+        )
+    with tempfile.TemporaryDirectory(prefix="locality-sidecar-archive-run-") as temp_dir:
+        workspace_dir = Path(temp_dir)
+        try:
+            plan_path = _materialize_run_archive_workspace(
+                archive_members=archive_members,
+                plan=plan,
+                workspace_dir=workspace_dir,
+            )
+            report = validate_connector_sidecar_harness_run(
+                plan_path=plan_path,
+                workspace_dir=workspace_dir,
+                out_dir=output_dir / "replayed_sidecar_run_validation",
+            )
+        except Exception as exc:
+            return LiveConnectCheck(
+                "connector_sidecar_run_archive_replay",
+                "fail",
+                str(exc),
+                "Regenerate the archive so embedded artifacts can be replay-validated.",
+            )
+    if report.status != "pass":
+        failed = ", ".join(
+            check.name for check in report.checks if check.status == "fail"
+        )
+        evidence = failed or f"status={report.status}"
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_replay",
+            "fail" if report.status == "fail" else "warn",
+            evidence,
+            "Fix archived run artifacts before trusting the sidecar run packet.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_replay",
+        "pass",
+        "embedded sidecar run artifacts replay-validated",
+        "Archived run evidence matches the provider-neutral run validator.",
+    )
+
+
+def _materialize_run_archive_workspace(
+    *,
+    archive_members: dict[str, bytes],
+    plan: dict[str, Any],
+    workspace_dir: Path,
+) -> Path:
+    plan_path = workspace_dir / "plan" / "connector_sidecar_harness_plan.json"
+    _write_materialized_payload(
+        path=plan_path,
+        payload=archive_members["plan/connector_sidecar_harness_plan.json"],
+        workspace_dir=workspace_dir,
+    )
+    paths = _run_artifact_paths_for_materialization(plan, workspace_dir)
+    archive_to_workspace = {
+        "connect_check/live_connect_check.json": paths["connect_check_json"],
+        "poll/connector_poll_check.json": paths["poll_check_json"],
+        "poll/connector_poll_summary.json": paths["poll_summary_json"],
+        "sidecar/sidecar_check.json": paths["sidecar_check_json"],
+        "sidecar/sidecar_summary.json": paths["sidecar_summary_json"],
+    }
+    for archive_name, path in archive_to_workspace.items():
+        payload = archive_members.get(archive_name)
+        if payload is None:
+            continue
+        _write_materialized_payload(
+            path=path,
+            payload=payload,
+            workspace_dir=workspace_dir,
+        )
+    return plan_path
+
+
+def _run_artifact_paths_for_materialization(
+    plan: dict[str, Any],
+    workspace_dir: Path,
+) -> dict[str, Path]:
+    artifacts = _dict_value(plan.get("artifacts"))
+    connect_check_dir = _resolve_materialized_workspace_path(
+        workspace_dir,
+        str(artifacts.get("connect_check_dir") or ""),
+    )
+    poll_dir = _resolve_materialized_workspace_path(
+        workspace_dir,
+        str(artifacts.get("poll_dir") or ""),
+    )
+    sidecar_dir = _resolve_materialized_workspace_path(
+        workspace_dir,
+        str(artifacts.get("sidecar_dir") or ""),
+    )
+    return {
+        "connect_check_json": connect_check_dir / "live_connect_check.json",
+        "poll_check_json": poll_dir / "connector_poll_check.json",
+        "poll_summary_json": poll_dir / "connector_poll_summary.json",
+        "sidecar_check_json": sidecar_dir / "sidecar_check.json",
+        "sidecar_summary_json": sidecar_dir / "sidecar_summary.json",
+    }
+
+
+def _resolve_materialized_workspace_path(workspace_dir: Path, label: str) -> Path:
+    if not label:
+        raise ValueError("archive plan artifact label is missing")
+    raw_path = Path(label)
+    if raw_path.is_absolute():
+        raise ValueError(f"archive plan artifact must be relative: {label}")
+    target = (workspace_dir / raw_path).resolve()
+    workspace_root = workspace_dir.resolve()
+    try:
+        target.relative_to(workspace_root)
+    except ValueError as exc:
+        raise ValueError(f"archive plan artifact escapes workspace: {label}") from exc
+    return target
+
+
+def _write_materialized_payload(
+    *,
+    path: Path,
+    payload: bytes,
+    workspace_dir: Path,
+) -> None:
+    workspace_root = workspace_dir.resolve()
+    target = path.resolve()
+    try:
+        target.relative_to(workspace_root)
+    except ValueError as exc:
+        raise ValueError(f"archive member escapes replay workspace: {path}") from exc
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(payload)
 
 
 def _write_archive_bytes(

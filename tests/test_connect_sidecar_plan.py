@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import zipfile
 from pathlib import Path
@@ -352,6 +353,7 @@ def test_connector_sidecar_run_archive_round_trip(tmp_path: Path) -> None:
         "connector_sidecar_run_archive_members",
         "connector_sidecar_run_archive_hashes",
         "connector_sidecar_run_archive_payloads",
+        "connector_sidecar_run_archive_replay",
     }
 
 
@@ -436,6 +438,45 @@ def test_connector_sidecar_run_archive_check_rejects_tampering(
     assert "connector_sidecar_run_archive_payloads" in failed
 
 
+def test_connector_sidecar_run_archive_check_replays_embedded_artifacts(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    stale_path = tmp_path / "sidecar_run_stale.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+
+    _rewrite_zip_member_and_manifest_hash(
+        source=archive_path,
+        target=stale_path,
+        member_name="poll/connector_poll_check.json",
+        replacement=json.dumps(
+            {
+                "schema": "locality-live-connector-poll-check-v1",
+                "status": "warn",
+            },
+            sort_keys=True,
+        ).encode("utf-8"),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=stale_path,
+        out_dir=tmp_path / "stale_check",
+    )
+
+    assert report.status == "fail"
+    statuses = {check.name: check.status for check in report.checks}
+    assert statuses["connector_sidecar_run_archive_hashes"] == "pass"
+    assert statuses["connector_sidecar_run_archive_payloads"] == "pass"
+    assert statuses["connector_sidecar_run_archive_replay"] == "fail"
+
+
 def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
     plan = build_connector_sidecar_harness_plan(
         target_url="http://127.0.0.1:8000/v1",
@@ -512,6 +553,40 @@ def _rewrite_zip_member(
             if not name.endswith("/")
         }
     payloads[member_name] = replacement
+    with zipfile.ZipFile(
+        target,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+        compresslevel=9,
+    ) as target_zip:
+        for name, payload in sorted(payloads.items()):
+            target_zip.writestr(name, payload)
+
+
+def _rewrite_zip_member_and_manifest_hash(
+    *,
+    source: Path,
+    target: Path,
+    member_name: str,
+    replacement: bytes,
+) -> None:
+    with zipfile.ZipFile(source) as source_zip:
+        payloads = {
+            name: source_zip.read(name)
+            for name in source_zip.namelist()
+            if not name.endswith("/")
+        }
+    payloads[member_name] = replacement
+    manifest = json.loads(payloads["manifest.json"].decode("utf-8"))
+    manifest["artifacts"][member_name]["sha256"] = hashlib.sha256(
+        replacement
+    ).hexdigest()
+    manifest["artifacts"][member_name]["bytes"] = len(replacement)
+    payloads["manifest.json"] = json.dumps(
+        manifest,
+        indent=2,
+        sort_keys=True,
+    ).encode("utf-8")
     with zipfile.ZipFile(
         target,
         "w",
