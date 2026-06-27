@@ -118,6 +118,7 @@ def test_modal_connector_sidecar_harness_check_accepts_directory_and_zip(
         "modal_harness_evidence_present",
         "modal_harness_manifest",
         "modal_harness_required_artifacts",
+        "modal_harness_manifest_artifacts",
         "modal_harness_sidecar_run_archive",
         "modal_harness_command_boundary",
         "modal_harness_validation_statuses",
@@ -200,6 +201,29 @@ def test_modal_connector_sidecar_harness_check_requires_connect_step(
     )
     assert boundary.status == "fail"
     assert "missing step: start_locality_connect" in boundary.evidence
+
+
+def test_modal_connector_sidecar_harness_check_rejects_stale_manifest_artifact_label(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["artifacts"]["sidecar_run_archive"] = "reports/stale_sidecar_run.zip"
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    failed = {check.name for check in report.checks if check.status == "fail"}
+    assert "modal_harness_manifest_artifacts" in failed
 
 
 def test_modal_connector_sidecar_harness_check_revalidates_nested_archive(

@@ -255,6 +255,7 @@ def validate_modal_connector_sidecar_harness_evidence(
         [
             _check_manifest(manifest_member, manifest),
             _check_required_harness_artifacts(members),
+            _check_manifest_artifact_labels(manifest, members),
             _check_nested_sidecar_run_archive(
                 members=members,
                 archive_member=sidecar_run_archive_member,
@@ -527,6 +528,59 @@ def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectC
         f"{len(required_suffixes)} required artifacts found",
         "Required harness artifacts are present.",
     )
+
+
+def _check_manifest_artifact_labels(
+    manifest: dict[str, Any],
+    members: dict[str, bytes],
+) -> LiveConnectCheck:
+    artifacts = _dict_value(manifest.get("artifacts"))
+    required_keys = {
+        "run_root",
+        "connect_check_dir",
+        "poll_dir",
+        "sidecar_dir",
+        "sidecar_plan_dir",
+        "sidecar_run_check_dir",
+        "sidecar_run_archive",
+        "sidecar_run_archive_check_dir",
+    }
+    missing_keys = sorted(required_keys - set(artifacts))
+    failures = [f"missing artifact label: {key}" for key in missing_keys]
+    for key, raw_label in sorted(artifacts.items()):
+        if not isinstance(raw_label, str) or not raw_label.strip():
+            failures.append(f"{key}=empty")
+            continue
+        try:
+            label = _safe_posix_member_name(raw_label.strip().rstrip("/"))
+        except ValueError as exc:
+            failures.append(f"{key}: {exc}")
+            continue
+        if _artifact_label_is_file(label):
+            if label not in members:
+                failures.append(f"{key}=missing file {label}")
+            continue
+        prefix = label + "/"
+        if not any(name.startswith(prefix) for name in members):
+            failures.append(f"{key}=missing directory {label}")
+    if failures:
+        return LiveConnectCheck(
+            "modal_harness_manifest_artifacts",
+            "fail",
+            "; ".join(failures[:5]),
+            "Regenerate the Modal harness packet so manifest artifact labels match packet members.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_manifest_artifacts",
+        "pass",
+        f"{len(artifacts)} manifest artifact labels matched packet members",
+        "Manifest artifact labels are consistent with packet contents.",
+    )
+
+
+def _artifact_label_is_file(label: str) -> bool:
+    suffix = PurePosixPath(label).suffix
+    return bool(suffix)
 
 
 def _check_nested_sidecar_run_archive(
