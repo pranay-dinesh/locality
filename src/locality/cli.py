@@ -109,6 +109,14 @@ from locality.live_connect_check import (
     validate_live_connector_poll,
     validate_live_connect_run,
 )
+from locality.pause_resume_lab import (
+    DEFAULT_COMPRESSED_GAP_MS,
+    DEFAULT_PAUSE_THRESHOLD_MS,
+    DEFAULT_RESUME_MAX_PROJECTED_IMBALANCE,
+    PAUSE_RESUME_POLICIES,
+    TIMELINE_VARIANTS,
+    run_pause_resume_lab,
+)
 from locality.policy_autotune import (
     DEFAULT_AUTOTUNE_MIN_PREFIX_TOKENS,
     autolocality_best_policy_to_dict,
@@ -4180,6 +4188,100 @@ def policy_replay_lab_cmd(
     console.print(table)
     console.print(f"Recommendation: {report.recommendation['preferred_policy']}")
     console.print(str(report.recommendation["reason"]), soft_wrap=True)
+    console.print(f"Report: {report.out_dir}")
+
+
+@app.command("pause-resume-lab")
+def pause_resume_lab_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized gateway agent_trace.jsonl path, or a directory containing it.",
+    ),
+    out: Path = typer.Option(..., "--out", help="Output pause/resume lab directory."),
+    worker: Optional[list[str]] = typer.Option(
+        None,
+        "--worker",
+        help=(
+            "Repeatable worker id for replay. When omitted, workers are inferred from "
+            "sanitized upstream/worker ids in the trace."
+        ),
+    ),
+    pause_threshold_ms: int = typer.Option(
+        DEFAULT_PAUSE_THRESHOLD_MS,
+        "--pause-threshold-ms",
+        help="Same-session gap treated as a pause/resume boundary.",
+    ),
+    compressed_gap_ms: int = typer.Option(
+        DEFAULT_COMPRESSED_GAP_MS,
+        "--compressed-gap-ms",
+        help="Counterfactual same-session gap used for pause-compressed replay.",
+    ),
+    resume_max_projected_imbalance: int = typer.Option(
+        DEFAULT_RESUME_MAX_PROJECTED_IMBALANCE,
+        "--resume-max-projected-imbalance",
+        help="Maximum projected worker-count imbalance allowed for resume-aware routing.",
+    ),
+    default_lease_ms: int = typer.Option(
+        DEFAULT_AGENT_LOCALITY_LEASE_MS,
+        "--default-lease-ms",
+        help="Lease duration to use when a trace row has locality signal but no lease field.",
+    ),
+) -> None:
+    """Compare real pause timing with compressed-pause replay."""
+
+    if pause_threshold_ms < 0:
+        console.print("[red]Invalid pause threshold:[/red] must be >= 0")
+        raise typer.Exit(code=2)
+    if compressed_gap_ms < 0:
+        console.print("[red]Invalid compressed gap:[/red] must be >= 0")
+        raise typer.Exit(code=2)
+    if resume_max_projected_imbalance < 0:
+        console.print("[red]Invalid resume imbalance:[/red] must be >= 0")
+        raise typer.Exit(code=2)
+    if default_lease_ms < 0:
+        console.print("[red]Invalid lease duration:[/red] --default-lease-ms must be >= 0")
+        raise typer.Exit(code=2)
+    try:
+        report = run_pause_resume_lab(
+            trace_path=trace,
+            out_dir=out,
+            workers=worker or (),
+            pause_threshold_ms=pause_threshold_ms,
+            compressed_gap_ms=compressed_gap_ms,
+            resume_max_projected_imbalance=resume_max_projected_imbalance,
+            default_lease_ms=default_lease_ms,
+        )
+    except Exception as exc:
+        console.print(f"[red]Pause/resume lab failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Pause/Resume Evidence Lab")
+    table.add_column("Variant", no_wrap=True)
+    table.add_column("Policy", no_wrap=True)
+    table.add_column("Resume warm", justify="right")
+    table.add_column("Resume cold", justify="right")
+    table.add_column("Imbal", justify="right")
+    table.add_column("Switches", justify="right")
+    for variant in TIMELINE_VARIANTS:
+        for policy in PAUSE_RESUME_POLICIES:
+            result = report.results[variant][policy]
+            table.add_row(
+                variant,
+                policy,
+                str(result.estimated_resume_warm_prefix_tokens),
+                str(result.estimated_resume_cold_prefix_recompute_tokens),
+                str(result.worker_distribution_imbalance),
+                str(result.session_worker_switch_count),
+            )
+    console.print(table)
+    console.print(f"Status: {report.recommendation['status']}")
+    console.print(str(report.recommendation["why"]), soft_wrap=True)
+    console.print(
+        "Winners: "
+        f"real={report.recommendation['real_pause_winner']}, "
+        f"compressed={report.recommendation['compressed_pause_winner']}"
+    )
     console.print(f"Report: {report.out_dir}")
 
 

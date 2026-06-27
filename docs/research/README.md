@@ -13,3 +13,9 @@ Start with:
 The rule is simple: a Locality research claim should cite prior art, point to a
 checked-in or archived experiment artifact, include baselines, include a
 negative control, and describe when the policy fails.
+
+Current narrow lab threads:
+
+- LOC-H001 pause/resume locality: use `locality pause-resume-lab` to compare
+  real agent pauses with compressed-pause replay and test whether a
+  resume-aware locality candidate avoids post-pause prefix recompute.

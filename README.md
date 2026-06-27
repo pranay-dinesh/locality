@@ -188,12 +188,18 @@ For the underlying commands, run the no-GPU proof path manually:
 ```powershell
 .venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
 .venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
+.venv\Scripts\locality.exe pause-resume-lab --trace data\agent_trace_examples\pause_resume_lab --out reports\pause_resume_lab_demo
 .venv\Scripts\locality.exe agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 ```
 
 `policy-autotune` also writes `results.tsv`, `progress.json`, and
 `best_policy.json`, so the offline AutoLocality winner and its baseline deltas
 can be inspected without parsing the Markdown report.
+
+`pause-resume-lab` compares the real pause timing in an agent trace against a
+compressed-pause counterfactual, then checks whether a resume-aware locality
+candidate recovers warm-prefix tokens that an ordinary short lease would
+recompute.
 
 Read:
 
@@ -507,6 +513,7 @@ Use this when someone wants to understand the core idea quickly.
 ```powershell
 .venv\Scripts\locality.exe policy-replay-lab --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_replay_lab_demo
 .venv\Scripts\locality.exe policy-autotune --trace data\agent_trace_examples\policy_replay_lab --out reports\policy_autotune_demo
+.venv\Scripts\locality.exe pause-resume-lab --trace data\agent_trace_examples\pause_resume_lab --out reports\pause_resume_lab_demo
 .venv\Scripts\locality.exe agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 .venv\Scripts\locality.exe agent-locality-repeat-summary --expect-negative-control --evidence data\agent_trace_examples\agent_locality_negative_control\run_1\agent_locality_lease_comparison_summary.json --evidence data\agent_trace_examples\agent_locality_negative_control\run_2\agent_locality_lease_comparison_summary.json --out reports\agent_locality_negative_control
 ```
@@ -516,9 +523,11 @@ What happens:
 1. `policy-replay-lab` replays the bundled trace across routing policies,
    including a prefix-aware load-fallback prior-art baseline.
 2. `policy-autotune` searches the phase-locality lease parameter space.
-3. `agent-locality-proof` packages checked-in live Modal/vLLM evidence into a
+3. `pause-resume-lab` falsifies the compressed-pause assumption by comparing
+   real pause timing with a pause-compressed counterfactual.
+4. `agent-locality-proof` packages checked-in live Modal/vLLM evidence into a
    concise report.
-4. `agent-locality-repeat-summary --expect-negative-control` verifies that a
+5. `agent-locality-repeat-summary --expect-negative-control` verifies that a
    no-locality holdout does not promote the lease policy.
 
 Main output:
@@ -526,6 +535,7 @@ Main output:
 ```text
 reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md
 reports/agent_locality_negative_control/agent_locality_repeat_summary.md
+reports/pause_resume_lab_demo/pause_resume_lab.md
 ```
 
 ### Workflow 2: Run The Agent Gateway Locally
@@ -924,6 +934,7 @@ packs, and live validation packets.
 | Command | Purpose |
 |---|---|
 | `locality policy-replay-lab` | Replay a sanitized trace across `round-robin`, `session-affinity`, `prefix-aware-load-fallback`, and `agent-locality-lease`. |
+| `locality pause-resume-lab` | Compare real pause timing against compressed-pause replay, then test a resume-aware locality candidate for post-pause warm-prefix recovery. |
 | `locality policy-sweep` | Sweep lease durations against non-lease baselines to find the shortest useful bounded lease. |
 | `locality policy-discovery-suite` | Run replay/sweep across multiple scenario directories. |
 | `locality policy-autotune` | Run the offline AutoLocality search over `lease_ms` and `min_prefix_tokens`, then write ranked TSV/progress/best-policy artifacts. |
@@ -1257,6 +1268,7 @@ src/locality/
 
 data/agent_trace_examples/
   policy_replay_lab/         Minimal replay/autotune trace
+  pause_resume_lab/          Agent pause/resume trace for real-vs-compressed timing tests
   policy_discovery_suite/    Scenario traces for mixed policy outcomes
   policy_validation_ledger/  Recorded validation fixture
   agent_locality_skewed_proof/       Checked-in Modal/vLLM skewed proof summary

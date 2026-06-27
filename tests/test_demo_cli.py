@@ -31,6 +31,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "connect-archive",
         "connect-archive-check",
         "policy-replay-lab",
+        "pause-resume-lab",
         "policy-autotune",
         "autolocality-suite",
         "agent-locality-proof",

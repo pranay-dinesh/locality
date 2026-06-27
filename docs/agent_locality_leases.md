@@ -172,6 +172,20 @@ locality agent-locality-repeat-summary --expect-negative-control --evidence data
 This should pass only when observed reusable prefix/cache signal is weak or
 absent and the lease policy is not promoted.
 
+To check whether long agent pauses make an ordinary short lease look too good in
+offline replay, run the pause/resume lab:
+
+```powershell
+locality pause-resume-lab --trace data\agent_trace_examples\pause_resume_lab --out reports\pause_resume_lab_demo
+```
+
+This writes `pause_resume_lab.json`, `pause_resume_lab.md`, and
+`pause_resume_results.tsv`. It compares the real trace timeline against a
+compressed-pause counterfactual, then tests a resume-aware locality candidate
+that can return a post-pause request to a worker with the same session/prefix
+already warm. Treat the result as a hypothesis for live validation, not a
+production routing claim.
+
 The current proof report is
 `reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`. It records
 only aggregate routing counters, latency summaries, token counts, and worker id

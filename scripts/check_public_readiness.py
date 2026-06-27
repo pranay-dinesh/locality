@@ -75,6 +75,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "connect-archive",
     "connect-archive-check",
     "policy-replay-lab",
+    "pause-resume-lab",
     "policy-sweep",
     "policy-discovery-suite",
     "policy-validation-ledger",
