@@ -9,7 +9,12 @@ from typing import Any, cast
 PROBE_COMPARISON_SCHEMA = "locality-agent-locality-probe-comparison-v1"
 SINGLE_POLICY_SUMMARY_NAME = "agent_locality_lease_summary.json"
 COMPARISON_SUMMARY_NAME = "agent_locality_lease_comparison_summary.json"
-POLICY_ORDER = ("round-robin", "session-affinity", "agent-locality-lease")
+POLICY_ORDER = (
+    "round-robin",
+    "session-affinity",
+    "agent-locality-lease",
+    "resume-aware-locality-lease",
+)
 MetricValue = float | int | None
 MetricDelta = dict[str, MetricValue]
 MetricDeltaGroup = dict[str, MetricDelta]
@@ -142,7 +147,8 @@ def render_agent_locality_probe_comparison_markdown(
         (
             "This report compares single-policy live probe summaries. Use it after "
             "running the same workload shape against round-robin, static session "
-            "affinity, and agent-locality leases."
+            "affinity, agent-locality leases, and opt-in resume-aware locality "
+            "leases."
         ),
         "",
         "## Recommendation",
@@ -201,7 +207,9 @@ def render_agent_locality_probe_comparison_markdown(
             "```powershell",
             "locality agent-locality-compare --summary round-robin=<path> "
             "--summary session-affinity=<path> "
-            "--summary agent-locality-lease=<path> --out reports\\agent_locality_compare",
+            "--summary agent-locality-lease=<path> "
+            "--summary resume-aware-locality-lease=<path> "
+            "--out reports\\agent_locality_compare",
             "```",
             "",
             "The comparison also writes `agent_locality_lease_comparison_summary.json`, "
@@ -327,41 +335,45 @@ def _build_key_deltas(
 ) -> dict[str, MetricDeltaGroup]:
     by_policy = {item.policy: item for item in observations}
     groups: dict[str, MetricDeltaGroup] = {}
-    lease = by_policy.get("agent-locality-lease")
-    if lease is None:
-        return groups
     affinity = by_policy.get("session-affinity")
-    if affinity is not None:
-        groups["lease_vs_session_affinity"] = _comparison_deltas(
-            baseline=affinity,
-            candidate=lease,
-            metric_names=(
-                "worker_request_imbalance",
-                "estimated_prefill_token_imbalance",
-                "latency_p95_ms",
-                "ttft_p95_ms",
-                "duration_sec",
-                "estimated_cold_prefix_recompute_tokens",
-                "estimated_worker_prefix_cache_value_tokens",
-                "max_worker_request_share",
-            ),
-        )
     round_robin = by_policy.get("round-robin")
-    if round_robin is not None:
-        groups["lease_vs_round_robin"] = _comparison_deltas(
-            baseline=round_robin,
-            candidate=lease,
-            metric_names=(
-                "session_worker_switch_count",
-                "worker_request_imbalance",
-                "estimated_cold_prefix_recompute_tokens",
-                "expected_worker_prefix_hit_ratio",
-                "latency_p95_ms",
-                "ttft_p95_ms",
-                "duration_sec",
-                "estimated_worker_prefix_cache_value_tokens",
-            ),
-        )
+    for policy, label in (
+        ("agent-locality-lease", "lease"),
+        ("resume-aware-locality-lease", "resume_aware"),
+    ):
+        candidate = by_policy.get(policy)
+        if candidate is None:
+            continue
+        if affinity is not None:
+            groups[f"{label}_vs_session_affinity"] = _comparison_deltas(
+                baseline=affinity,
+                candidate=candidate,
+                metric_names=(
+                    "worker_request_imbalance",
+                    "estimated_prefill_token_imbalance",
+                    "latency_p95_ms",
+                    "ttft_p95_ms",
+                    "duration_sec",
+                    "estimated_cold_prefix_recompute_tokens",
+                    "estimated_worker_prefix_cache_value_tokens",
+                    "max_worker_request_share",
+                ),
+            )
+        if round_robin is not None:
+            groups[f"{label}_vs_round_robin"] = _comparison_deltas(
+                baseline=round_robin,
+                candidate=candidate,
+                metric_names=(
+                    "session_worker_switch_count",
+                    "worker_request_imbalance",
+                    "estimated_cold_prefix_recompute_tokens",
+                    "expected_worker_prefix_hit_ratio",
+                    "latency_p95_ms",
+                    "ttft_p95_ms",
+                    "duration_sec",
+                    "estimated_worker_prefix_cache_value_tokens",
+                ),
+            )
     return groups
 
 
@@ -401,46 +413,48 @@ def _build_recommendation(
     observations: tuple[AgentLocalityProbeObservation, ...],
 ) -> dict[str, Any]:
     by_policy = {item.policy: item for item in observations}
-    lease = by_policy.get("agent-locality-lease")
     affinity = by_policy.get("session-affinity")
     round_robin = by_policy.get("round-robin")
-    if lease is None:
+    candidates = tuple(
+        item
+        for policy in ("agent-locality-lease", "resume-aware-locality-lease")
+        if (item := by_policy.get(policy)) is not None
+    )
+    if not candidates:
         return {
             "status": "incomplete",
             "policy": "no-clear-winner",
-            "why": "No agent-locality-lease summary was supplied.",
+            "why": "No locality-lease candidate summary was supplied.",
         }
     if affinity is None or round_robin is None:
+        candidate = candidates[0]
         return {
             "status": "incomplete",
-            "policy": "agent-locality-lease",
+            "policy": candidate.policy,
             "why": (
-                "Agent-locality lease was supplied, but both round-robin and "
+                "A locality candidate was supplied, but both round-robin and "
                 "session-affinity baselines are required for a bounded recommendation."
             ),
         }
-    keeps_locality = (
-        lease.session_worker_switch_count < round_robin.session_worker_switch_count
-        and lease.expected_worker_prefix_hit_ratio > round_robin.expected_worker_prefix_hit_ratio
-    )
-    releases_stickiness = (
-        lease.worker_request_imbalance < affinity.worker_request_imbalance
-        or lease.max_worker_request_share < affinity.max_worker_request_share
-    )
-    if keeps_locality and releases_stickiness:
+    viable = [
+        candidate
+        for candidate in candidates
+        if _keeps_locality(candidate=candidate, round_robin=round_robin)
+        and _releases_stickiness(candidate=candidate, affinity=affinity)
+    ]
+    if viable:
+        candidate = sorted(viable, key=_candidate_rank)[0]
         return {
             "status": "candidate",
-            "policy": "agent-locality-lease",
-            "lease_ms": lease.lease_ms,
-            "min_prefix_tokens": lease.min_prefix_tokens,
-            "policy_label": (
-                f"phase-locality-lease@{lease.lease_ms}ms/"
-                f"min_prefix={lease.min_prefix_tokens}"
-            ),
+            "policy": candidate.policy,
+            "lease_ms": candidate.lease_ms,
+            "min_prefix_tokens": candidate.min_prefix_tokens,
+            "policy_label": _candidate_policy_label(candidate),
             "why": (
-                "Lease preserved more worker-local prefix signal than round-robin while "
-                "reducing static-affinity stickiness. Validate this policy on a repeated "
-                "or warmed run before changing production routing."
+                "The selected locality candidate preserved more worker-local prefix "
+                "signal than round-robin while reducing static-affinity stickiness. "
+                "Validate this policy on repeated, warmed, or order-balanced runs "
+                "before changing production routing."
             ),
         }
     return {
@@ -451,6 +465,57 @@ def _build_recommendation(
             "round-robin and sticky session-affinity on the core locality/balance tests."
         ),
     }
+
+
+def _keeps_locality(
+    *,
+    candidate: AgentLocalityProbeObservation,
+    round_robin: AgentLocalityProbeObservation,
+) -> bool:
+    return (
+        candidate.session_worker_switch_count < round_robin.session_worker_switch_count
+        and candidate.expected_worker_prefix_hit_ratio
+        > round_robin.expected_worker_prefix_hit_ratio
+    )
+
+
+def _releases_stickiness(
+    *,
+    candidate: AgentLocalityProbeObservation,
+    affinity: AgentLocalityProbeObservation,
+) -> bool:
+    return (
+        candidate.worker_request_imbalance < affinity.worker_request_imbalance
+        or candidate.max_worker_request_share < affinity.max_worker_request_share
+    )
+
+
+def _candidate_rank(
+    observation: AgentLocalityProbeObservation,
+) -> tuple[int, float, float, int, int]:
+    return (
+        observation.estimated_cold_prefix_recompute_tokens,
+        -observation.expected_worker_prefix_hit_ratio,
+        observation.latency_p95_ms,
+        observation.worker_request_imbalance,
+        _candidate_complexity(observation.policy),
+    )
+
+
+def _candidate_complexity(policy: str) -> int:
+    return 1 if policy == "resume-aware-locality-lease" else 0
+
+
+def _candidate_policy_label(observation: AgentLocalityProbeObservation) -> str:
+    if observation.policy == "resume-aware-locality-lease":
+        return (
+            f"resume-aware-locality-lease@{observation.lease_ms}ms/"
+            f"min_prefix={observation.min_prefix_tokens}"
+        )
+    return (
+        f"phase-locality-lease@{observation.lease_ms}ms/"
+        f"min_prefix={observation.min_prefix_tokens}"
+    )
 
 
 def _build_caveats(

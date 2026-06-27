@@ -360,8 +360,9 @@ It can:
 - canonicalize stable system/developer context;
 - map `developer` messages to `system` for local engine compatibility;
 - deduplicate deterministic repeated calls when `temperature=0`;
-- route across workers with `round-robin`, `session-affinity`, or
-  `agent-locality-lease`;
+- route across workers with `round-robin`, `session-affinity`,
+  `agent-locality-lease`, or the experimental
+  `resume-aware-locality-lease`;
 - write sanitized packet files under `runs/locality_gateway_<timestamp>/`.
 
 It should not record prompts, completions, raw tool output, secrets, or
@@ -813,6 +814,11 @@ policy and compare the generated summaries:
 .venv\Scripts\locality.exe agent-locality-compare --summary runs\agent_locality_round_robin --summary runs\agent_locality_session_affinity --summary runs\agent_locality_lease --out reports\agent_locality_compare
 ```
 
+To validate the pause/resume candidate, run the same probe with
+`--policy resume-aware-locality-lease` and compare it as an additional policy.
+The default Modal runner does not include it unless `policies` is set
+explicitly, to avoid surprise GPU spend.
+
 The comparison report writes `agent_locality_probe_comparison.md` plus a
 proof-compatible `agent_locality_lease_comparison_summary.json`.
 
@@ -967,7 +973,7 @@ See [Archived Research Notes](docs/archive/README.md).
 | `scripts/run_agent_gateway_smoke.py` | Smoke test the gateway and validate the packet. |
 | `scripts/run_agent_gateway_routing_probe.py` | Compare local round-robin vs session-affinity routing labels. |
 | `scripts/run_agent_gateway_lease_probe.py` | Compare local round-robin, static affinity, and locality leases. |
-| `scripts/run_agent_locality_lease_vllm_probe.py` | Stream real calls against vLLM/SGLang/Ollama endpoints for one lease policy. |
+| `scripts/run_agent_locality_lease_vllm_probe.py` | Stream real calls against vLLM/SGLang/Ollama endpoints for one lease or resume-aware locality policy. |
 | `scripts/validate_design_partner_import.ps1` | Windows wrapper for strict design-partner import checks. |
 | `scripts/create_public_demo_packet.ps1` | Build the public demo packet and readiness report. |
 
@@ -981,7 +987,7 @@ These run vLLM on Modal and may spend cloud credits.
 
 | Script | Purpose |
 |---|---|
-| `scripts/modal_vllm_agent_locality_lease_probe.py` | Compare round-robin, static affinity, and locality leases on Modal/vLLM. |
+| `scripts/modal_vllm_agent_locality_lease_probe.py` | Compare round-robin, static affinity, locality leases, and opt-in resume-aware leases on Modal/vLLM. |
 | `scripts/modal_vllm_packet_probe.py` | Run a general Modal/vLLM packet probe. |
 
 Additional Modal probes are retained for research continuity, but the checked-in

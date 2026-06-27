@@ -33,7 +33,12 @@ from run_agent_packet_probe import (
 )
 
 
-SUPPORTED_POLICIES = ("round-robin", "session-affinity", "agent-locality-lease")
+SUPPORTED_POLICIES = (
+    "round-robin",
+    "session-affinity",
+    "agent-locality-lease",
+    "resume-aware-locality-lease",
+)
 SUPPORTED_WORKLOAD_SHAPES = ("uniform", "skewed-agent")
 
 
@@ -67,10 +72,13 @@ class AgentLocalityLease:
 class RoutingState:
     round_robin_index: int = 0
     leases: dict[str, AgentLocalityLease] | None = None
+    session_prefix_endpoint_indexes: dict[tuple[str, str], int] | None = None
 
     def __post_init__(self) -> None:
         if self.leases is None:
             self.leases = {}
+        if self.session_prefix_endpoint_indexes is None:
+            self.session_prefix_endpoint_indexes = {}
 
 
 @dataclass(frozen=True)
@@ -84,6 +92,8 @@ class RoutingDecision:
     lease_expires_at_ms: int | None
     lease_score: int
     lease_reason: str
+    resume_aware_route: bool = False
+    resume_aware_reason: str = "not_evaluated"
 
 
 def parse_base_urls(raw: str) -> list[str]:
@@ -150,10 +160,11 @@ def select_endpoint(
             lease_score=0,
             lease_reason="not_evaluated",
         )
-    if policy != "agent-locality-lease":
+    if policy not in {"agent-locality-lease", "resume-aware-locality-lease"}:
         raise ValueError(f"policy must be one of: {', '.join(SUPPORTED_POLICIES)}")
 
     assert routing_state.leases is not None
+    assert routing_state.session_prefix_endpoint_indexes is not None
     existing = routing_state.leases.get(plan.session_id)
     if existing is not None and existing.expires_at_ms > routing_time_ms:
         active_lease = existing
@@ -166,6 +177,10 @@ def select_endpoint(
                 lease_ms=lease_ms,
             )
             routing_state.leases[plan.session_id] = active_lease
+        if locality_score > 0:
+            routing_state.session_prefix_endpoint_indexes[
+                (plan.session_id, plan.prefix_hash)
+            ] = active_lease.endpoint_index
         return RoutingDecision(
             endpoint_index=active_lease.endpoint_index,
             lease_active=True,
@@ -178,9 +193,38 @@ def select_endpoint(
             lease_reason=active_lease.reason,
         )
 
+    lease_expired = existing is not None
+    if policy == "resume-aware-locality-lease" and locality_score > 0 and lease_ms > 0:
+        session_prefix = (plan.session_id, plan.prefix_hash)
+        resume_endpoint_index = routing_state.session_prefix_endpoint_indexes.get(
+            session_prefix
+        )
+        if resume_endpoint_index is not None and 0 <= resume_endpoint_index < endpoint_count:
+            lease = AgentLocalityLease(
+                endpoint_index=resume_endpoint_index,
+                expires_at_ms=routing_time_ms + lease_ms,
+                score=locality_score,
+                reason=locality_reason,
+                lease_ms=lease_ms,
+            )
+            routing_state.leases[plan.session_id] = lease
+            routing_state.session_prefix_endpoint_indexes[session_prefix] = resume_endpoint_index
+            return RoutingDecision(
+                endpoint_index=resume_endpoint_index,
+                lease_active=True,
+                lease_reused=False,
+                lease_new=True,
+                lease_expired=lease_expired,
+                lease_ms=lease.lease_ms,
+                lease_expires_at_ms=lease.expires_at_ms,
+                lease_score=lease.score,
+                lease_reason=lease.reason,
+                resume_aware_route=True,
+                resume_aware_reason="session_prefix_seen_before",
+            )
+
     endpoint_index = routing_state.round_robin_index % endpoint_count
     routing_state.round_robin_index += 1
-    lease_expired = existing is not None
     if locality_score > 0 and lease_ms > 0:
         lease = AgentLocalityLease(
             endpoint_index=endpoint_index,
@@ -190,6 +234,9 @@ def select_endpoint(
             lease_ms=lease_ms,
         )
         routing_state.leases[plan.session_id] = lease
+        routing_state.session_prefix_endpoint_indexes[
+            (plan.session_id, plan.prefix_hash)
+        ] = endpoint_index
         return RoutingDecision(
             endpoint_index=endpoint_index,
             lease_active=True,
@@ -345,6 +392,7 @@ def build_cache_route_event(
     hit: bool,
     policy: str,
     lease_reused: bool,
+    resume_aware_route: bool,
 ) -> dict[str, Any]:
     return {
         "timestamp": timestamp,
@@ -365,6 +413,7 @@ def build_cache_route_event(
         "reason": f"{policy}_routing_observed_prefix_on_worker",
         "cache_signal_basis": "same_sanitized_prefix_sent_to_same_worker",
         "agent_locality_lease_reused": lease_reused,
+        "agent_locality_resume_aware_route": resume_aware_route,
     }
 
 
@@ -707,6 +756,8 @@ def run_probe(args: argparse.Namespace) -> Path:
                     "agent_locality_lease_expires_at_ms": decision.lease_expires_at_ms,
                     "agent_locality_lease_score": decision.lease_score,
                     "agent_locality_lease_reason": decision.lease_reason,
+                    "agent_locality_resume_aware_route": decision.resume_aware_route,
+                    "agent_locality_resume_aware_reason": decision.resume_aware_reason,
                     "agent_locality_min_prefix_tokens": args.min_prefix_tokens,
                     "agent_locality_routing_time_ms": routing_time_ms,
                     "agent_locality_tool_wait_expected_ms": args.tool_wait_expected_ms,
@@ -801,6 +852,7 @@ def run_probe(args: argparse.Namespace) -> Path:
                         hit=repeated_on_worker,
                         policy=args.policy,
                         lease_reused=decision.lease_reused,
+                        resume_aware_route=decision.resume_aware_route,
                     )
                 )
                 summary_input_rows.append(

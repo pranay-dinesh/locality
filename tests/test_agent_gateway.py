@@ -395,6 +395,83 @@ def test_gateway_agent_locality_lease_reassigns_after_expiry(tmp_path: Path) -> 
         upstream_thread_b.join(timeout=5)
 
 
+def test_gateway_resume_aware_lease_routes_post_pause_to_seen_prefix(
+    tmp_path: Path,
+) -> None:
+    upstream_a, upstream_thread_a = start_fake_upstream("a")
+    upstream_b, upstream_thread_b = start_fake_upstream("b")
+    config = GatewayConfig(
+        upstream_base_url="http://unused.invalid/v1",
+        trace_dir=tmp_path,
+        engine="openai-compatible",
+        affinity_policy="resume-aware-locality-lease",
+        enable_response_cache=False,
+        upstreams=(
+            GatewayUpstream(
+                upstream_id="worker-a",
+                base_url=f"http://127.0.0.1:{upstream_a.server_port}/v1",
+                worker_id="worker-a",
+            ),
+            GatewayUpstream(
+                upstream_id="worker-b",
+                base_url=f"http://127.0.0.1:{upstream_b.server_port}/v1",
+                worker_id="worker-b",
+            ),
+        ),
+    )
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), build_gateway_handler(config_state(config)))
+    gateway_thread = threading.Thread(target=gateway.serve_forever, daemon=True)
+    gateway_thread.start()
+    try:
+        for session_id, step_id, routing_time_ms in [
+            ("sess-resume", "resume-hot-1", 0),
+            ("sess-resume", "resume-hot-2", 100),
+            ("sess-background-1", "background-1", 400),
+            ("sess-background-2", "background-2", 500),
+            ("sess-resume", "resume-after-tool", 600),
+        ]:
+            post_json(
+                gateway.server_port,
+                build_lease_payload(
+                    session_id=session_id,
+                    step_id=step_id,
+                    routing_time_ms=routing_time_ms,
+                    affinity_lease_ms=250,
+                    user_text=f"{step_id} raw text should not leak",
+                ),
+            )
+
+        request_rows = read_jsonl(tmp_path / "request_dump.jsonl")
+        agent_rows = read_jsonl(tmp_path / "agent_trace.jsonl")
+        assert [row["upstream_id"] for row in request_rows] == [
+            "worker-a",
+            "worker-a",
+            "worker-b",
+            "worker-a",
+            "worker-a",
+        ]
+        last_metadata = request_rows[-1]["payload_metadata"]
+        assert last_metadata["agent_locality_lease_active"] is True
+        assert last_metadata["agent_locality_lease_reused"] is False
+        assert last_metadata["agent_locality_resume_aware_route"] is True
+        assert last_metadata["agent_locality_resume_aware_reason"] == (
+            "session_prefix_seen_before"
+        )
+        assert agent_rows[-1]["agent_locality_resume_aware_route"] is True
+        assert agent_rows[-1]["agent_locality_resume_aware_reason"] == (
+            "session_prefix_seen_before"
+        )
+    finally:
+        gateway.shutdown()
+        gateway.server_close()
+        upstream_a.shutdown()
+        upstream_a.server_close()
+        upstream_b.shutdown()
+        upstream_b.server_close()
+        upstream_thread_a.join(timeout=5)
+        upstream_thread_b.join(timeout=5)
+
+
 def test_gateway_agent_locality_lease_respects_min_prefix_threshold(tmp_path: Path) -> None:
     upstream_a, upstream_thread_a = start_fake_upstream("a")
     upstream_b, upstream_thread_b = start_fake_upstream("b")

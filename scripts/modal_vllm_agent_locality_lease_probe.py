@@ -229,7 +229,12 @@ def run_cloud_agent_locality_lease_probe(
 
 def _parse_policies(raw: str) -> list[str]:
     policies = [part.strip() for part in raw.split(",") if part.strip()]
-    supported = {"round-robin", "session-affinity", "agent-locality-lease"}
+    supported = {
+        "round-robin",
+        "session-affinity",
+        "agent-locality-lease",
+        "resume-aware-locality-lease",
+    }
     if not policies:
         raise ValueError("policies must include at least one policy")
     unsupported = sorted(set(policies) - supported)

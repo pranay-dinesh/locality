@@ -22,6 +22,7 @@ SUPPORTED_AFFINITY_POLICIES = (
     "round-robin",
     "session-affinity",
     "agent-locality-lease",
+    "resume-aware-locality-lease",
 )
 GATEWAY_WORKFLOW_FAMILY = "locality-gateway"
 GATEWAY_USER_AGENT = "locality-gateway/1"
@@ -48,6 +49,7 @@ class GatewayConfig:
         "round-robin",
         "session-affinity",
         "agent-locality-lease",
+        "resume-aware-locality-lease",
     ] = "observe-only"
     upstreams: tuple[GatewayUpstream, ...] = ()
     enable_response_cache: bool = True
@@ -128,6 +130,7 @@ class GatewayState:
     round_robin_index: int = 0
     session_upstream_ids: dict[str, str] = field(default_factory=dict)
     session_locality_leases: dict[str, AgentLocalityLease] = field(default_factory=dict)
+    session_prefix_upstream_ids: dict[tuple[str, str], str] = field(default_factory=dict)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
@@ -264,6 +267,8 @@ def transform_chat_payload(
         "agent_locality_lease_expires_at_ms": None,
         "agent_locality_lease_score": 0,
         "agent_locality_lease_reason": "not_evaluated",
+        "agent_locality_resume_aware_route": False,
+        "agent_locality_resume_aware_reason": "not_evaluated",
         "agent_locality_min_prefix_tokens": min_prefix_tokens,
         "agent_locality_tool_wait_expected_ms": tool_wait_expected_ms,
         "agent_locality_routing_time_ms": routing_time_ms,
@@ -501,7 +506,10 @@ def select_upstream(
         )
         return upstream
 
-    if state.config.affinity_policy == "agent-locality-lease":
+    if state.config.affinity_policy in {
+        "agent-locality-lease",
+        "resume-aware-locality-lease",
+    }:
         with state.lock:
             now_ms = _routing_time_ms(transform)
             score, reason = _agent_locality_score(transform)
@@ -536,8 +544,53 @@ def select_upstream(
                         score=active_lease.score,
                         reason=active_lease.reason,
                     )
+                    _remember_session_prefix_upstream(
+                        state=state,
+                        transform=transform,
+                        upstream=leased_upstream,
+                        score=active_lease.score,
+                    )
                     return leased_upstream
                 state.session_locality_leases.pop(transform.session_affinity_key, None)
+
+            if (
+                state.config.affinity_policy == "resume-aware-locality-lease"
+                and score > 0
+                and lease_ms > 0
+                and transform.cacheable_prefix_tokens_estimated > 0
+            ):
+                session_prefix = _session_prefix_key(transform)
+                resume_upstream_id = state.session_prefix_upstream_ids.get(session_prefix)
+                if resume_upstream_id is not None:
+                    resume_upstream = _find_upstream_by_id(upstreams, resume_upstream_id)
+                    if resume_upstream is not None:
+                        lease = AgentLocalityLease(
+                            upstream_id=resume_upstream.upstream_id,
+                            expires_at_ms=now_ms + lease_ms,
+                            score=score,
+                            reason=reason,
+                            lease_ms=lease_ms,
+                        )
+                        state.session_locality_leases[transform.session_affinity_key] = lease
+                        _remember_session_prefix_upstream(
+                            state=state,
+                            transform=transform,
+                            upstream=resume_upstream,
+                            score=score,
+                        )
+                        _set_agent_locality_metadata(
+                            transform,
+                            active=True,
+                            reused=False,
+                            lease_ms=lease.lease_ms,
+                            expires_at_ms=lease.expires_at_ms,
+                            score=lease.score,
+                            reason=lease.reason,
+                            resume_aware_route=True,
+                            resume_aware_reason="session_prefix_seen_before",
+                        )
+                        return resume_upstream
+                    state.session_prefix_upstream_ids.pop(session_prefix, None)
 
             upstream = _select_round_robin_locked(state, upstreams)
             if score > 0 and lease_ms > 0:
@@ -549,6 +602,12 @@ def select_upstream(
                     lease_ms=lease_ms,
                 )
                 state.session_locality_leases[transform.session_affinity_key] = lease
+                _remember_session_prefix_upstream(
+                    state=state,
+                    transform=transform,
+                    upstream=upstream,
+                    score=score,
+                )
                 _set_agent_locality_metadata(
                     transform,
                     active=True,
@@ -591,6 +650,22 @@ def _find_upstream_by_id(
         if upstream.upstream_id == upstream_id:
             return upstream
     return None
+
+
+def _session_prefix_key(transform: RequestTransform) -> tuple[str, str]:
+    return (transform.session_affinity_key, transform.prefix_hash)
+
+
+def _remember_session_prefix_upstream(
+    *,
+    state: GatewayState,
+    transform: RequestTransform,
+    upstream: GatewayUpstream,
+    score: int,
+) -> None:
+    if score <= 0 or transform.cacheable_prefix_tokens_estimated <= 0:
+        return
+    state.session_prefix_upstream_ids[_session_prefix_key(transform)] = upstream.upstream_id
 
 
 def _routing_time_ms(transform: RequestTransform) -> int:
@@ -641,6 +716,8 @@ def _set_agent_locality_metadata(
     expires_at_ms: int | None,
     score: int,
     reason: str,
+    resume_aware_route: bool = False,
+    resume_aware_reason: str = "not_evaluated",
 ) -> None:
     transform.metadata["agent_locality_lease_active"] = active
     transform.metadata["agent_locality_lease_reused"] = reused
@@ -648,6 +725,8 @@ def _set_agent_locality_metadata(
     transform.metadata["agent_locality_lease_expires_at_ms"] = expires_at_ms
     transform.metadata["agent_locality_lease_score"] = score
     transform.metadata["agent_locality_lease_reason"] = reason
+    transform.metadata["agent_locality_resume_aware_route"] = resume_aware_route
+    transform.metadata["agent_locality_resume_aware_reason"] = resume_aware_reason
 
 
 def _metadata_int(transform: RequestTransform, key: str) -> int | None:
@@ -1310,6 +1389,8 @@ def _context_metadata_for_trace(metadata: dict[str, Any]) -> dict[str, Any]:
         "agent_locality_lease_reused",
         "agent_locality_lease_score",
         "agent_locality_min_prefix_tokens",
+        "agent_locality_resume_aware_reason",
+        "agent_locality_resume_aware_route",
         "agent_locality_routing_time_ms",
         "agent_locality_tool_wait_expected_ms",
         "context_compaction_requested",

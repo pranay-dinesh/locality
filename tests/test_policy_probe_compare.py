@@ -95,6 +95,65 @@ def test_agent_locality_probe_compare_writes_report_and_compat_summary(
     assert "Compare warmed or order-balanced runs" in markdown
 
 
+def test_agent_locality_probe_compare_can_select_resume_aware_candidate(
+    tmp_path: Path,
+) -> None:
+    round_robin = write_policy_dir(
+        tmp_path,
+        "round-robin",
+        switches=8,
+        imbalance=1,
+        prefix_hit=0.45,
+        cold_recompute=16000,
+        prefix_value=13000,
+        latency_p95=770.0,
+    )
+    affinity = write_policy_dir(
+        tmp_path,
+        "session-affinity",
+        switches=0,
+        imbalance=5,
+        prefix_hit=0.72,
+        cold_recompute=8000,
+        prefix_value=21000,
+        latency_p95=895.0,
+    )
+    lease = write_policy_dir(
+        tmp_path,
+        "agent-locality-lease",
+        switches=1,
+        imbalance=1,
+        prefix_hit=0.64,
+        cold_recompute=10600,
+        prefix_value=19000,
+        latency_p95=548.0,
+    )
+    resume_aware = write_policy_dir(
+        tmp_path,
+        "resume-aware-locality-lease",
+        switches=1,
+        imbalance=1,
+        prefix_hit=0.70,
+        cold_recompute=7600,
+        prefix_value=22000,
+        latency_p95=530.0,
+    )
+
+    comparison = run_agent_locality_probe_comparison(
+        summary_specs=[str(round_robin), str(affinity), str(lease), str(resume_aware)],
+        out_dir=tmp_path / "compare-resume-aware",
+    )
+
+    assert comparison.recommendation["status"] == "candidate"
+    assert comparison.recommendation["policy"] == "resume-aware-locality-lease"
+    assert comparison.recommendation["policy_label"] == (
+        "resume-aware-locality-lease@250ms/min_prefix=256"
+    )
+    assert comparison.key_deltas["resume_aware_vs_round_robin"][
+        "estimated_cold_prefix_recompute_tokens"
+    ]["candidate"] == 7600
+
+
 def test_agent_locality_probe_compare_cli_accepts_policy_equals_path(
     tmp_path: Path,
 ) -> None:

@@ -196,6 +196,13 @@ Run all three policies in one Modal job:
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
 ```
 
+The pause/resume candidate is opt-in so the default job stays at three policy
+legs:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --policies round-robin,session-affinity,agent-locality-lease,resume-aware-locality-lease --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
+```
+
 The runner starts two vLLM OpenAI-compatible servers in one remote L4 container,
 runs one policy, validates the packet, shuts both workers down, then starts fresh
 workers for the next policy. Restarting between policies keeps worker-local
@@ -209,6 +216,8 @@ two-turn renewed burst. The expected routing shape is:
 - `session-affinity`: keeps every session on one worker for all turns.
 - `agent-locality-lease`: keeps each session on one worker during the hot burst,
   releases after expiry, then creates a new lease on the next selected worker.
+- `resume-aware-locality-lease`: after expiry, can route the same session/prefix
+  back to a previously seen worker to test post-pause warm-prefix recovery.
 
 The downloaded zip contains per-policy `agent_locality_lease_summary.json`
 files, `agent_locality_lease_comparison_summary.json`, worker logs,

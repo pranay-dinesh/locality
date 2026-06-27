@@ -80,6 +80,85 @@ def test_agent_locality_lease_reuses_then_reassigns_after_expiry() -> None:
     assert sequence_by_session[plans[4].session_id] == [0, 0, 0, 1, 1]
 
 
+def test_resume_aware_lease_routes_post_pause_to_seen_prefix() -> None:
+    plans = probe.build_session_plans(
+        run_id="unit-run",
+        session_count=3,
+        workflow_family="resume-aware-test",
+        static_context="static-safe-context",
+    )
+    state = probe.RoutingState()
+
+    first = probe.select_endpoint(
+        policy="resume-aware-locality-lease",
+        plan=plans[0],
+        turn_index=0,
+        endpoint_count=2,
+        routing_state=state,
+        routing_time_ms=0,
+        lease_ms=250,
+        locality_score=100,
+        locality_reason="stable_prefix",
+    )
+    hot_reuse = probe.select_endpoint(
+        policy="resume-aware-locality-lease",
+        plan=plans[0],
+        turn_index=1,
+        endpoint_count=2,
+        routing_state=state,
+        routing_time_ms=100,
+        lease_ms=250,
+        locality_score=100,
+        locality_reason="stable_prefix",
+    )
+    background_one = probe.select_endpoint(
+        policy="resume-aware-locality-lease",
+        plan=plans[1],
+        turn_index=0,
+        endpoint_count=2,
+        routing_state=state,
+        routing_time_ms=400,
+        lease_ms=250,
+        locality_score=100,
+        locality_reason="stable_prefix",
+    )
+    background_two = probe.select_endpoint(
+        policy="resume-aware-locality-lease",
+        plan=plans[2],
+        turn_index=0,
+        endpoint_count=2,
+        routing_state=state,
+        routing_time_ms=500,
+        lease_ms=250,
+        locality_score=100,
+        locality_reason="stable_prefix",
+    )
+    resumed = probe.select_endpoint(
+        policy="resume-aware-locality-lease",
+        plan=plans[0],
+        turn_index=2,
+        endpoint_count=2,
+        routing_state=state,
+        routing_time_ms=600,
+        lease_ms=250,
+        locality_score=100,
+        locality_reason="stable_prefix",
+    )
+
+    assert [
+        first.endpoint_index,
+        hot_reuse.endpoint_index,
+        background_one.endpoint_index,
+        background_two.endpoint_index,
+        resumed.endpoint_index,
+    ] == [0, 0, 1, 0, 0]
+    assert resumed.lease_expired is True
+    assert resumed.lease_new is True
+    assert resumed.lease_reused is False
+    assert resumed.resume_aware_route is True
+    assert resumed.resume_aware_reason == "session_prefix_seen_before"
+
+
 def test_skewed_agent_workload_keeps_first_session_active_longer() -> None:
     plans = probe.build_session_plans(
         run_id="unit-run",

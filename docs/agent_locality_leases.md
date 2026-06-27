@@ -11,6 +11,9 @@ The policy sits between two simpler baselines:
 - `session-affinity`: the first upstream picked for a session is reused forever.
 - `agent-locality-lease`: a session reuses an upstream while its lease is valid,
   then falls back to round-robin and may create a new lease.
+- `resume-aware-locality-lease`: an experimental validation candidate that
+  behaves like a bounded lease, but after expiry can route the same
+  session/prefix back to a previously seen upstream for post-pause testing.
 
 ## Locality Score
 
@@ -55,6 +58,8 @@ worker labels, and fixed reason strings:
 - `agent_locality_lease_expires_at_ms`
 - `agent_locality_lease_score`
 - `agent_locality_lease_reason`
+- `agent_locality_resume_aware_route`
+- `agent_locality_resume_aware_reason`
 - `agent_locality_min_prefix_tokens`
 - `agent_locality_tool_wait_expected_ms`
 - `agent_locality_routing_time_ms`
@@ -109,6 +114,13 @@ worker-local prefix caches for each policy:
 
 ```powershell
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 250 --lease-hot-burst-turns 3 --min-prefix-tokens 1600
+```
+
+To include the experimental pause/resume candidate, pass an explicit policy
+list:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --policies round-robin,session-affinity,agent-locality-lease,resume-aware-locality-lease --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 250 --lease-hot-burst-turns 3 --min-prefix-tokens 1600
 ```
 
 The Modal runner starts two vLLM worker processes in one remote container,
