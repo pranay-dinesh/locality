@@ -17,6 +17,7 @@ from locality.live_connect_check import (
 )
 from locality.live_connect_harness_plan import (
     validate_connector_sidecar_harness_plan,
+    validate_connector_sidecar_harness_run,
     validate_connector_sidecar_harness_run_archive,
 )
 
@@ -270,6 +271,11 @@ def validate_modal_connector_sidecar_harness_evidence(
             _check_manifest_artifact_labels(manifest, members),
             _check_manifest_sidecar_plan_context(manifest, sidecar_plan),
             _check_embedded_sidecar_plan(
+                members=members,
+                plan_member=sidecar_plan_member,
+                output_dir=output_dir,
+            ),
+            _check_embedded_sidecar_run(
                 members=members,
                 plan_member=sidecar_plan_member,
                 output_dir=output_dir,
@@ -730,8 +736,72 @@ def _check_nested_sidecar_run_archive(
     )
 
 
+def _check_embedded_sidecar_run(
+    *,
+    members: dict[str, bytes],
+    plan_member: str | None,
+    output_dir: Path,
+) -> LiveConnectCheck:
+    if plan_member is None:
+        return LiveConnectCheck(
+            "modal_harness_sidecar_run",
+            "fail",
+            "sidecar harness plan is missing",
+            "Regenerate the Modal harness packet with connect-sidecar-plan.",
+        )
+    with tempfile.TemporaryDirectory(prefix="locality-sidecar-run-") as temp_dir:
+        workspace_dir = Path(temp_dir)
+        try:
+            _write_members_to_workspace(members=members, workspace_dir=workspace_dir)
+            report = validate_connector_sidecar_harness_run(
+                plan_path=workspace_dir / plan_member,
+                workspace_dir=workspace_dir,
+                out_dir=output_dir / "nested_sidecar_run_check",
+            )
+        except Exception as exc:
+            return LiveConnectCheck(
+                "modal_harness_sidecar_run",
+                "fail",
+                str(exc),
+                "Regenerate the embedded sidecar run evidence and Modal harness packet.",
+            )
+    if report.status != "pass":
+        failed = ", ".join(
+            check.name for check in report.checks if check.status == "fail"
+        )
+        evidence = failed or f"status={report.status}"
+        return LiveConnectCheck(
+            "modal_harness_sidecar_run",
+            "fail" if report.status == "fail" else "warn",
+            evidence,
+            "Fix the embedded sidecar run artifacts before sharing the Modal harness packet.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_sidecar_run",
+        "pass",
+        plan_member,
+        "Embedded sidecar run artifacts validate independently.",
+    )
+
+
+def _write_members_to_workspace(
+    *,
+    members: dict[str, bytes],
+    workspace_dir: Path,
+) -> None:
+    for member_name, payload in members.items():
+        safe_name = _safe_posix_member_name(member_name)
+        member_path = workspace_dir.joinpath(*PurePosixPath(safe_name).parts)
+        member_path.parent.mkdir(parents=True, exist_ok=True)
+        member_path.write_bytes(payload)
+
+
 def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectCheck:
-    command_steps = [item for item in _list_value(manifest.get("command_steps")) if isinstance(item, dict)]
+    command_steps = [
+        item
+        for item in _list_value(manifest.get("command_steps"))
+        if isinstance(item, dict)
+    ]
     command_by_name = {
         str(item.get("name") or ""): str(item.get("command") or "")
         for item in command_steps

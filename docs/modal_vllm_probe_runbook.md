@@ -311,12 +311,12 @@ Before sharing the downloaded zip, validate the packet:
 
 The check verifies the harness manifest, manifest artifact labels,
 manifest/plan provider context, required connect/poll/sidecar artifacts, the
-provider-neutral sidecar run plan, the nested sidecar run archive and
-archive-check report, dry-run command boundary, validation statuses, and
-raw-text/secret absence in the JSON summaries. It revalidates the embedded
-sidecar plan and sidecar run archive directly, so stale manifest labels,
-plan-check reports, or archive-check reports cannot hide a tampered nested
-packet.
+provider-neutral sidecar run plan, sidecar run artifacts, the nested sidecar
+run archive and archive-check report, dry-run command boundary, validation
+statuses, and raw-text/secret absence in the JSON summaries. It revalidates the
+embedded sidecar plan, replays sidecar run validation, and checks the sidecar
+run archive directly, so stale manifest labels, plan-check reports, run-check
+reports, or archive-check reports cannot hide a tampered nested packet.
 
 ## Tool-Wait Prefix Prewarm Experiment
 

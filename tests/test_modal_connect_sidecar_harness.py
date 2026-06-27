@@ -121,6 +121,7 @@ def test_modal_connector_sidecar_harness_check_accepts_directory_and_zip(
         "modal_harness_manifest_artifacts",
         "modal_harness_sidecar_plan_context",
         "modal_harness_sidecar_plan",
+        "modal_harness_sidecar_run",
         "modal_harness_sidecar_run_archive",
         "modal_harness_command_boundary",
         "modal_harness_validation_statuses",
@@ -279,6 +280,34 @@ def test_modal_connector_sidecar_harness_check_rejects_plan_context_mismatch(
     assert report.status == "fail"
     failed = {check.name for check in report.checks if check.status == "fail"}
     assert "modal_harness_sidecar_plan_context" in failed
+
+
+def test_modal_connector_sidecar_harness_check_revalidates_embedded_run(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    sidecar_summary_path = (
+        evidence_dir
+        / "reports"
+        / "modal_sidecar_unit_sidecar"
+        / "sidecar_summary.json"
+    )
+    summary = json.loads(sidecar_summary_path.read_text(encoding="utf-8"))
+    summary["status"] = "fail"
+    sidecar_summary_path.write_text(
+        json.dumps(summary, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    failed = {check.name for check in report.checks if check.status == "fail"}
+    assert "modal_harness_sidecar_run" in failed
 
 
 def test_modal_connector_sidecar_harness_check_revalidates_nested_archive(
