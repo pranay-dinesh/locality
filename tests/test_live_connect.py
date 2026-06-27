@@ -1717,6 +1717,42 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "poll_history_consistency",
             "poll_raw_text_and_secret_absent",
         }
+        selected_tampered_summary = {
+            **poll_summary,
+            "latest_poll": {
+                **poll_summary["latest_poll"],
+                "selected_replay_policy": "resume-aware-locality-lease",
+            },
+        }
+        (poll_dir / "connector_poll_summary.json").write_text(
+            json.dumps(selected_tampered_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        selected_tampered_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-poll-check",
+                "--poll-dir",
+                str(poll_dir),
+                "--out",
+                str(tmp_path / "selected-tampered-poll-check"),
+            ],
+        )
+        assert selected_tampered_checked.exit_code == 2, selected_tampered_checked.output
+        selected_tampered_poll_check = json.loads(
+            (
+                tmp_path
+                / "selected-tampered-poll-check"
+                / "connector_poll_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        selected_tampered_failures = {
+            check["name"]
+            for check in selected_tampered_poll_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "poll_history_consistency" in selected_tampered_failures
+
         poll_summary["decision_change_count"] = 9
         (poll_dir / "connector_poll_summary.json").write_text(
             json.dumps(poll_summary, indent=2, sort_keys=True),

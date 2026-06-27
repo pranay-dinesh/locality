@@ -726,6 +726,10 @@ Before trusting sidecar automation hints:
 .venv\Scripts\locality.exe connect-poll-check --poll-dir reports\locality_connector_poll --strict
 ```
 
+The poll check verifies fingerprints, history rollups, dry-run boundaries, and
+candidate/selected-policy consistency before a wrapper acts on an automation
+hint.
+
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.
 

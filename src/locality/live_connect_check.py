@@ -684,6 +684,9 @@ def _check_poll_history_consistency(
         "primary_action",
         "automation_trigger",
         "automation_event",
+        "candidate_replay_policy",
+        "selected_label",
+        "selected_replay_policy",
     ):
         if latest_payload.get(key) != latest.get(key):
             failures.append(f"latest_poll.{key}")

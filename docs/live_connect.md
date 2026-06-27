@@ -342,7 +342,8 @@ Validate a poll directory before trusting those sidecar automation hints:
 
 The check verifies required poll artifacts, schemas, dry-run control boundaries,
 decision fingerprints, history rollups, automation-event dedupe state, and
-raw-text/secret absence.
+raw-text/secret absence. It also verifies that the latest poll summary matches
+the history row for candidate and selected-policy fields.
 
 The status response also links the history artifacts:
 
