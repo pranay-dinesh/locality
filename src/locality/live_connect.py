@@ -866,6 +866,9 @@ def _connector_poll_decision_fingerprint(
         "candidate_min_prefix_tokens": candidate.get("min_prefix_tokens"),
         "validation_status": validation.get("status"),
         "latest_plan_evaluation": validation.get("latest_plan_evaluation"),
+        "selected_replay_policy": validation.get("selected_replay_policy"),
+        "selected_lease_ms": validation.get("selected_lease_ms"),
+        "selected_min_prefix_tokens": validation.get("selected_min_prefix_tokens"),
         "primary_action": wrapper_behavior.get("primary_action"),
         "traffic_posture": wrapper_behavior.get("traffic_posture"),
     }
@@ -1050,6 +1053,8 @@ def _connector_poll_history_row(
         "candidate_min_prefix_tokens": candidate.get("min_prefix_tokens"),
         "validation_history_status": validation.get("status"),
         "latest_plan_evaluation": validation.get("latest_plan_evaluation"),
+        "selected_label": validation.get("selected_label"),
+        "selected_replay_policy": validation.get("selected_replay_policy"),
         "risk_flags": ",".join(
             flag for flag in _list_value(state.get("risk_flags")) if isinstance(flag, str)
         ),
@@ -1099,6 +1104,8 @@ def _summarize_connector_poll_history_rows(
                 "deployment_label",
                 "candidate_label",
                 "candidate_replay_policy",
+                "selected_label",
+                "selected_replay_policy",
                 "validation_history_status",
                 "latest_plan_evaluation",
                 "risk_flags",
@@ -1162,6 +1169,7 @@ def _render_connector_poll_history_tsv(rows: list[dict[str, Any]]) -> str:
         "candidate_replay_policy",
         "candidate_lease_ms",
         "candidate_min_prefix_tokens",
+        "selected_replay_policy",
         "validation_history_status",
         "latest_plan_evaluation",
         "risk_flags",
@@ -2095,6 +2103,8 @@ def _build_live_connector_contract(
                 item for item in _list_value(state.get("risk_flags")) if isinstance(item, str)
             ],
             "candidate": _dict_value(state.get("candidate")),
+            "plan_candidate": _dict_value(state.get("plan_candidate")),
+            "selected_candidate": _dict_value(state.get("selected_candidate")),
             "validation_history": _dict_value(state.get("validation_history")),
         },
         "wrapper_behavior": _connector_contract_wrapper_behavior(
@@ -2358,7 +2368,15 @@ def _build_live_runtime_control_state(
         latest_validation=latest_validation,
     )
     policy = _dict_value(recommendation_payload.get("policy"))
-    candidate = _dict_value(plan.get("candidate")) or _runtime_control_candidate(policy)
+    plan_candidate = _dict_value(plan.get("candidate")) or _runtime_control_candidate(
+        policy
+    )
+    selected_candidate = _runtime_control_selected_candidate(latest_validation)
+    candidate = (
+        selected_candidate
+        if decision["state"] == "validated" and selected_candidate
+        else plan_candidate
+    )
     readiness = _dict_value(report_payload.get("validation_readiness")) or _dict_value(
         recommendation_payload.get("validation_readiness")
     )
@@ -2380,6 +2398,22 @@ def _build_live_runtime_control_state(
             "lease_ms": candidate.get("lease_ms"),
             "min_prefix_tokens": candidate.get("min_prefix_tokens"),
         },
+        "plan_candidate": {
+            "label": plan_candidate.get("label"),
+            "replay_policy": plan_candidate.get("replay_policy"),
+            "lease_ms": plan_candidate.get("lease_ms"),
+            "min_prefix_tokens": plan_candidate.get("min_prefix_tokens"),
+        },
+        "selected_candidate": (
+            {
+                "label": selected_candidate.get("label"),
+                "replay_policy": selected_candidate.get("replay_policy"),
+                "lease_ms": selected_candidate.get("lease_ms"),
+                "min_prefix_tokens": selected_candidate.get("min_prefix_tokens"),
+            }
+            if selected_candidate
+            else {}
+        ),
         "recommendation": {
             "status": recommendation_payload.get("status", "missing"),
             "claim_readiness": readiness.get("claim_readiness", "missing"),
@@ -2409,6 +2443,15 @@ def _build_live_runtime_control_state(
             ),
             "latest_verdict": latest_validation.get("verdict"),
             "observed_winner_label": latest_validation.get("observed_winner_label"),
+            "selected_label": latest_validation.get("selected_label"),
+            "selected_replay_policy": latest_validation.get("selected_replay_policy"),
+            "selected_lease_ms": latest_validation.get("selected_lease_ms"),
+            "selected_min_prefix_tokens": latest_validation.get(
+                "selected_min_prefix_tokens"
+            ),
+            "planned_refinement_label": latest_validation.get(
+                "planned_refinement_label"
+            ),
             "passed_comparison_count": latest_validation.get(
                 "passed_comparison_count"
             ),
@@ -2442,6 +2485,8 @@ def _build_live_runtime_control_state(
 
 def render_live_runtime_control_state_markdown(state: dict[str, Any]) -> str:
     candidate = _dict_value(state.get("candidate"))
+    plan_candidate = _dict_value(state.get("plan_candidate"))
+    selected_candidate = _dict_value(state.get("selected_candidate"))
     recommendation = _dict_value(state.get("recommendation"))
     plan = _dict_value(state.get("experiment_plan"))
     handoff = _dict_value(state.get("validation_handoff"))
@@ -2464,6 +2509,8 @@ def render_live_runtime_control_state_markdown(state: dict[str, Any]) -> str:
         f"| Replay policy | {_format_optional_text(candidate.get('replay_policy'))} |",
         f"| Lease ms | {_format_optional_text(candidate.get('lease_ms'))} |",
         f"| Min prefix tokens | {_format_optional_text(candidate.get('min_prefix_tokens'))} |",
+        f"| Plan candidate | {_format_optional_text(plan_candidate.get('label'))} |",
+        f"| Selected candidate | {_format_optional_text(selected_candidate.get('label'))} |",
         "",
         "## Evidence State",
         "",
@@ -2479,6 +2526,8 @@ def render_live_runtime_control_state_markdown(state: dict[str, Any]) -> str:
         f"| Validation applies to current plan | {_format_optional_text(validation.get('applies_to_current_plan'))} |",
         f"| Latest validation | {_format_optional_text(validation.get('latest_plan_evaluation'))} |",
         f"| Observed winner | {_format_optional_text(validation.get('observed_winner_label'))} |",
+        f"| Selected policy | {_format_optional_text(validation.get('selected_label'))} |",
+        f"| Planned refinement | {_format_optional_text(validation.get('planned_refinement_label'))} |",
         "",
         "## Provider Context",
         "",
@@ -2670,6 +2719,18 @@ def _runtime_control_candidate(policy: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _runtime_control_selected_candidate(latest_validation: dict[str, Any]) -> dict[str, Any]:
+    replay_policy = latest_validation.get("selected_replay_policy")
+    if replay_policy is None:
+        return {}
+    return {
+        "label": latest_validation.get("selected_label"),
+        "replay_policy": replay_policy,
+        "lease_ms": latest_validation.get("selected_lease_ms"),
+        "min_prefix_tokens": latest_validation.get("selected_min_prefix_tokens"),
+    }
+
+
 def _runtime_control_required_artifacts(state: str) -> list[str]:
     base = [
         "live_window_report.json",
@@ -2710,6 +2771,8 @@ def render_validation_history_summary_markdown(summary: dict[str, Any]) -> str:
         f"| Plan evaluation | {_format_optional_text(latest.get('plan_evaluation_status'))} |",
         f"| Plan ID | {_format_optional_text(latest.get('plan_id'))} |",
         f"| Candidate | {_format_optional_text(latest.get('candidate_label'))} |",
+        f"| Planned refinement | {_format_optional_text(latest.get('planned_refinement_label'))} |",
+        f"| Selected policy | {_format_optional_text(latest.get('selected_label'))} |",
         f"| Observed winner | {_format_optional_text(latest.get('observed_winner_label'))} |",
         f"| Passed comparisons | {_format_optional_text(latest.get('passed_comparison_count'))} |",
         f"| Tied comparisons | {_format_optional_text(latest.get('tied_comparison_count'))} |",
@@ -2999,6 +3062,9 @@ def _validation_history_row(
     evaluation = _dict_value(validation_summary.get("plan_evaluation"))
     observed = _dict_value(validation_summary.get("observed_winner"))
     prediction = _dict_value(validation_summary.get("prediction"))
+    planned_refinement = _dict_value(validation_summary.get("planned_refinement"))
+    metrics = _dict_value(validation_summary.get("validation_metrics"))
+    selected = _dict_value(metrics.get("selected_observation")) or observed
     return {
         "schema": LIVE_VALIDATION_HISTORY_ROW_SCHEMA,
         "generated_at_utc": validation_summary.get("generated_at_utc"),
@@ -3023,8 +3089,18 @@ def _validation_history_row(
         "candidate_replay_policy": candidate.get("replay_policy"),
         "candidate_lease_ms": candidate.get("lease_ms"),
         "candidate_min_prefix_tokens": candidate.get("min_prefix_tokens"),
+        "planned_refinement_label": planned_refinement.get("label"),
+        "planned_refinement_replay_policy": planned_refinement.get("policy"),
+        "planned_refinement_lease_ms": planned_refinement.get("lease_ms"),
+        "planned_refinement_min_prefix_tokens": planned_refinement.get(
+            "min_prefix_tokens"
+        ),
         "predicted_label": prediction.get("label"),
         "observed_winner_label": observed.get("label"),
+        "selected_label": selected.get("label"),
+        "selected_replay_policy": selected.get("policy"),
+        "selected_lease_ms": selected.get("lease_ms"),
+        "selected_min_prefix_tokens": selected.get("min_prefix_tokens"),
         "provider_label": provider_context.get("provider_label"),
         "accelerator_label": provider_context.get("accelerator_label"),
         "deployment_label": provider_context.get("deployment_label"),
@@ -3066,8 +3142,16 @@ def _summarize_validation_history_rows(rows: list[dict[str, Any]]) -> dict[str, 
                 "candidate_replay_policy",
                 "candidate_lease_ms",
                 "candidate_min_prefix_tokens",
+                "planned_refinement_label",
+                "planned_refinement_replay_policy",
+                "planned_refinement_lease_ms",
+                "planned_refinement_min_prefix_tokens",
                 "predicted_label",
                 "observed_winner_label",
+                "selected_label",
+                "selected_replay_policy",
+                "selected_lease_ms",
+                "selected_min_prefix_tokens",
                 "provider_label",
                 "accelerator_label",
                 "deployment_label",
@@ -3112,6 +3196,8 @@ def _render_validation_history_tsv(rows: list[dict[str, Any]]) -> str:
         "plan_id",
         "candidate_label",
         "candidate_replay_policy",
+        "selected_label",
+        "selected_replay_policy",
         "observed_winner_label",
         "passed_comparison_count",
         "tied_comparison_count",
@@ -4120,7 +4206,13 @@ def _status_latest_validation(value: Any) -> dict[str, Any]:
         "plan_id": latest.get("plan_id"),
         "plan_evaluation_status": latest.get("plan_evaluation_status"),
         "candidate_replay_policy": latest.get("candidate_replay_policy"),
+        "planned_refinement_label": latest.get("planned_refinement_label"),
+        "planned_refinement_replay_policy": latest.get(
+            "planned_refinement_replay_policy"
+        ),
         "observed_winner_label": latest.get("observed_winner_label"),
+        "selected_label": latest.get("selected_label"),
+        "selected_replay_policy": latest.get("selected_replay_policy"),
         "passed_comparison_count": latest.get("passed_comparison_count"),
         "tied_comparison_count": latest.get("tied_comparison_count"),
         "failed_comparison_count": latest.get("failed_comparison_count"),
@@ -4133,6 +4225,7 @@ def _status_runtime_control_state(value: Any) -> dict[str, Any]:
     if not state:
         return {}
     candidate = _dict_value(state.get("candidate"))
+    selected_candidate = _dict_value(state.get("selected_candidate"))
     validation = _dict_value(state.get("validation_history"))
     return {
         "state": state.get("state"),
@@ -4144,11 +4237,19 @@ def _status_runtime_control_state(value: Any) -> dict[str, Any]:
             "lease_ms": candidate.get("lease_ms"),
             "min_prefix_tokens": candidate.get("min_prefix_tokens"),
         },
+        "selected_candidate": {
+            "label": selected_candidate.get("label"),
+            "replay_policy": selected_candidate.get("replay_policy"),
+            "lease_ms": selected_candidate.get("lease_ms"),
+            "min_prefix_tokens": selected_candidate.get("min_prefix_tokens"),
+        },
         "validation_history_status": validation.get("status"),
         "validation_applies_to_current_plan": validation.get(
             "applies_to_current_plan"
         ),
         "latest_plan_evaluation": validation.get("latest_plan_evaluation"),
+        "selected_label": validation.get("selected_label"),
+        "selected_replay_policy": validation.get("selected_replay_policy"),
         "risk_flags": state.get("risk_flags", []),
     }
 

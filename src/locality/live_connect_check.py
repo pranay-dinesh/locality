@@ -1143,9 +1143,28 @@ def _check_handoff_commands(handoff: Any) -> LiveConnectCheck:
         )
     commands = _dict_value(handoff_payload.get("commands"))
     collect = [item for item in _list_value(commands.get("collect")) if isinstance(item, dict)]
+    plan = _dict_value(handoff_payload.get("experiment_plan"))
+    live_probe = _dict_value(handoff_payload.get("live_probe"))
+    expected_policy_set = [
+        str(policy)
+        for policy in _list_value(live_probe.get("recommended_policy_set"))
+        if isinstance(policy, str)
+    ]
+    expected_collect_count = len(expected_policy_set) or len(
+        _list_value(plan.get("trial_arms"))
+    )
+    if expected_collect_count == 0:
+        expected_collect_count = 3
     failures = []
-    if len(collect) != 3:
-        failures.append(f"collect_count={len(collect)}")
+    if len(collect) != expected_collect_count:
+        failures.append(f"collect_count={len(collect)}, expected={expected_collect_count}")
+    collect_policies = [
+        str(item.get("policy"))
+        for item in collect
+        if isinstance(item.get("policy"), str)
+    ]
+    if expected_policy_set and collect_policies != expected_policy_set:
+        failures.append("collect_policies_mismatch")
     for key in ("compare", "ledger"):
         if not isinstance(commands.get(key), str) or not commands.get(key):
             failures.append(f"{key}=missing")
@@ -1159,7 +1178,7 @@ def _check_handoff_commands(handoff: Any) -> LiveConnectCheck:
     return _check(
         "handoff_commands",
         "pass",
-        "3 collect commands plus compare and ledger commands",
+        f"{len(collect)} collect commands plus compare and ledger commands",
         "Validation handoff commands are present.",
     )
 

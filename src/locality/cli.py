@@ -143,6 +143,7 @@ from locality.policy_replay import (
 from locality.policy_validation import (
     PolicyValidationLedger,
     PolicyValidationObservation,
+    policy_validation_ledger_to_dict,
     run_policy_validation_ledger,
 )
 from locality.telemetry.base import TelemetryProvider
@@ -2246,10 +2247,13 @@ def _connect_validation_summary_to_dict(
     connect_validation: LiveConnectValidationReport,
     ledger: PolicyValidationLedger,
 ) -> dict[str, Any]:
-    observed = ledger.observed_winner
+    ledger_payload = policy_validation_ledger_to_dict(ledger)
+    ledger_prediction = _json_dict_value(ledger_payload.get("prediction"))
+    observed = _json_dict_value(ledger_payload.get("observed_winner"))
+    planned_refinement = _json_dict_value(ledger_payload.get("planned_refinement"))
     live_report = _optional_json_object(run / "live_window_report.json")
     experiment_plan = _optional_json_object(run / "experiment_plan.json")
-    validation_metrics = _connect_validation_metric_summary(ledger)
+    validation_metrics = _json_dict_value(ledger_payload.get("validation_metrics"))
     experiment_plan_summary = _connect_validation_experiment_plan_summary(
         experiment_plan
     )
@@ -2285,26 +2289,13 @@ def _connect_validation_summary_to_dict(
             ),
         },
         "prediction": {
-            "policy": ledger.predicted_policy,
-            "lease_ms": ledger.predicted_lease_ms,
-            "label": _validation_policy_label(
-                ledger.predicted_policy,
-                ledger.predicted_lease_ms,
-            ),
+            "policy": ledger_prediction.get("policy"),
+            "lease_ms": ledger_prediction.get("lease_ms"),
+            "label": ledger_prediction.get("label"),
             "context_phase_signals": ledger.prediction_context_phase_signals,
         },
-        "observed_winner": (
-            {
-                "policy": observed.policy,
-                "lease_ms": observed.lease_ms,
-                "label": _validation_policy_label(observed.policy, observed.lease_ms),
-                "locality_hit_ratio": observed.locality_hit_ratio,
-                "warm_ttft_p50_ms": observed.warm_ttft_p50_ms,
-                "worker_distribution_imbalance": observed.worker_distribution_imbalance,
-            }
-            if observed is not None
-            else None
-        ),
+        "planned_refinement": planned_refinement or None,
+        "observed_winner": observed or None,
         "validation_metrics": validation_metrics,
         "verdict": ledger.verdict,
         "reason": ledger.reason,
@@ -2450,8 +2441,10 @@ def _connect_validation_plan_evaluation(
         "metric_results": metric_results,
         "evidence_boundary": (
             "Plan evaluation checks primary planned metrics against each validation "
-            "baseline using prediction-minus-baseline deltas. Ties and missing "
-            "metrics are not treated as wins."
+            "baseline using the validation metric delta direction. For planned "
+            "refinements this may be selected-minus-baseline rather than the "
+            "original prediction-minus-baseline. Ties and missing metrics are not "
+            "treated as wins."
         ),
     }
 
@@ -2543,6 +2536,7 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
     experiment_plan = _json_dict_value(payload.get("experiment_plan"))
     plan_evaluation = _json_dict_value(payload.get("plan_evaluation"))
     plan_candidate = _json_dict_value(experiment_plan.get("candidate"))
+    planned_refinement = _json_dict_value(payload.get("planned_refinement"))
     observed = payload.get("observed_winner")
     observed_label = (
         cast(dict[str, Any], observed).get("label")
@@ -2551,6 +2545,7 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
     )
     artifacts = cast(dict[str, str], payload["artifacts"])
     metrics = cast(dict[str, Any], payload.get("validation_metrics", {}))
+    selected_observation = _json_dict_value(metrics.get("selected_observation"))
     metric_deltas = [
         item
         for item in metrics.get("baseline_deltas", [])
@@ -2583,7 +2578,17 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         f"Status: `{payload['status']}`",
         f"Connect check: `{cast(dict[str, Any], payload['connect_check'])['status']}`",
         f"Predicted winner: `{prediction['label']}`",
+        *(
+            [
+                "Planned refinement: `"
+                + _summary_optional_text(planned_refinement.get("label"))
+                + "`"
+            ]
+            if planned_refinement
+            else []
+        ),
         f"Observed winner: `{observed_label}`",
+        f"Selected validation subject: `{_summary_optional_text(selected_observation.get('label'))}`",
         f"Provider: `{_summary_optional_text(provider_context.get('provider_label'))}`",
         f"Accelerator: `{_summary_optional_text(provider_context.get('accelerator_label'))}`",
         f"Deployment: `{_summary_optional_text(provider_context.get('deployment_label'))}`",
@@ -2654,20 +2659,29 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
         *phase_lines,
         "## Validation Deltas",
         "",
-        "Direction: `prediction_minus_baseline`.",
+        f"Direction: `{_summary_optional_text(metrics.get('delta_direction'))}`.",
         "",
         (
             "| Baseline | Prefix hit | Warm TTFT | p95 TTFT | Tokens/sec | "
-            "Switches | Imbalance |"
+            "Resume warm | Resume cold | Switches | Imbalance |"
         ),
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
         *[
-            "| {baseline} | {prefix} | {warm} | {ttft} | {tps} | {switches} | {imbalance} |".format(
+            (
+                "| {baseline} | {prefix} | {warm} | {ttft} | {tps} | "
+                "{resume_warm} | {resume_cold} | {switches} | {imbalance} |"
+            ).format(
                 baseline=item.get("baseline_label"),
                 prefix=_format_summary_metric(item.get("locality_hit_ratio_delta")),
                 warm=_format_summary_metric(item.get("warm_ttft_p50_ms_delta")),
                 ttft=_format_summary_metric(item.get("ttft_p95_ms_delta")),
                 tps=_format_summary_metric(item.get("useful_tokens_per_sec_delta")),
+                resume_warm=_format_summary_metric(
+                    item.get("resume_warm_prefix_tokens_delta")
+                ),
+                resume_cold=_format_summary_metric(
+                    item.get("resume_cold_prefix_recompute_tokens_delta")
+                ),
                 switches=_format_summary_metric(
                     item.get("session_worker_switch_count_delta")
                 ),
@@ -2699,41 +2713,33 @@ def _render_connect_validation_summary(payload: dict[str, Any]) -> str:
 def _connect_validation_metric_summary(
     ledger: PolicyValidationLedger,
 ) -> dict[str, Any]:
-    predicted = _matching_validation_observation(
-        ledger.observations,
-        policy=ledger.predicted_policy,
-        lease_ms=ledger.predicted_lease_ms,
+    return _json_dict_value(
+        policy_validation_ledger_to_dict(ledger).get("validation_metrics")
     )
-    return {
-        "delta_direction": "prediction_minus_baseline",
-        "predicted_observation": (
-            _validation_observation_summary(predicted)
-            if predicted is not None
-            else None
-        ),
-        "baseline_deltas": (
-            [
-                _validation_observation_delta(predicted=predicted, baseline=baseline)
-                for baseline in ledger.observations
-                if baseline is not predicted
-            ]
-            if predicted is not None
-            else []
-        ),
-    }
 
 
 def _validation_observation_summary(
     observation: PolicyValidationObservation,
 ) -> dict[str, Any]:
     return {
-        "label": _validation_policy_label(observation.policy, observation.lease_ms),
+        "label": _validation_policy_label(
+            observation.policy,
+            observation.lease_ms,
+            observation.min_prefix_tokens,
+        ),
         "policy": observation.policy,
         "lease_ms": observation.lease_ms,
+        "min_prefix_tokens": observation.min_prefix_tokens,
         "locality_hit_ratio": observation.locality_hit_ratio,
         "warm_ttft_p50_ms": observation.warm_ttft_p50_ms,
         "ttft_p95_ms": observation.ttft_p95_ms,
         "useful_tokens_per_sec": observation.useful_tokens_per_sec,
+        "estimated_cold_prefix_recompute_tokens": (
+            observation.estimated_cold_prefix_recompute_tokens
+        ),
+        "estimated_worker_prefix_cache_value_tokens": (
+            observation.estimated_worker_prefix_cache_value_tokens
+        ),
         "session_worker_switch_count": observation.session_worker_switch_count,
         "worker_distribution_imbalance": observation.worker_distribution_imbalance,
     }
@@ -2745,7 +2751,11 @@ def _validation_observation_delta(
     baseline: PolicyValidationObservation,
 ) -> dict[str, Any]:
     return {
-        "baseline_label": _validation_policy_label(baseline.policy, baseline.lease_ms),
+        "baseline_label": _validation_policy_label(
+            baseline.policy,
+            baseline.lease_ms,
+            baseline.min_prefix_tokens,
+        ),
         "locality_hit_ratio_delta": _optional_number_delta(
             predicted.locality_hit_ratio,
             baseline.locality_hit_ratio,
@@ -2761,6 +2771,22 @@ def _validation_observation_delta(
         "useful_tokens_per_sec_delta": _optional_number_delta(
             predicted.useful_tokens_per_sec,
             baseline.useful_tokens_per_sec,
+        ),
+        "estimated_cold_prefix_recompute_tokens_delta": _optional_number_delta(
+            predicted.estimated_cold_prefix_recompute_tokens,
+            baseline.estimated_cold_prefix_recompute_tokens,
+        ),
+        "estimated_worker_prefix_cache_value_tokens_delta": _optional_number_delta(
+            predicted.estimated_worker_prefix_cache_value_tokens,
+            baseline.estimated_worker_prefix_cache_value_tokens,
+        ),
+        "resume_cold_prefix_recompute_tokens_delta": _optional_number_delta(
+            predicted.estimated_cold_prefix_recompute_tokens,
+            baseline.estimated_cold_prefix_recompute_tokens,
+        ),
+        "resume_warm_prefix_tokens_delta": _optional_number_delta(
+            predicted.estimated_worker_prefix_cache_value_tokens,
+            baseline.estimated_worker_prefix_cache_value_tokens,
         ),
         "session_worker_switch_count_delta": _optional_number_delta(
             predicted.session_worker_switch_count,
@@ -2817,9 +2843,18 @@ def _validation_check_status(
     return "missing"
 
 
-def _validation_policy_label(policy: str, lease_ms: int | None) -> str:
+def _validation_policy_label(
+    policy: str,
+    lease_ms: int | None,
+    min_prefix_tokens: int | None = None,
+) -> str:
     if policy == "agent-locality-lease" and lease_ms is not None:
         return f"{policy}@{lease_ms}ms"
+    if policy == "resume-aware-locality-lease":
+        label = f"{policy}@{lease_ms}ms" if lease_ms is not None else policy
+        if min_prefix_tokens is not None:
+            return f"{label}/min_prefix={min_prefix_tokens}"
+        return label
     return policy
 
 

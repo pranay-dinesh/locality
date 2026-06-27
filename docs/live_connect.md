@@ -144,8 +144,9 @@ proxy trends.
 After `connect-validate` runs, `validation_history.jsonl` and
 `validation_history.tsv` append one compact row per validation verdict. The
 matching `validation_history_summary.json/.md` exposes the latest verdict,
-plan-evaluation status, candidate, observed winner, and primary metric
-pass/tie/fail counts without storing raw prompts or raw metrics bodies.
+plan-evaluation status, original plan candidate, any planned refinement,
+selected policy, observed winner, and primary metric pass/tie/fail counts
+without storing raw prompts or raw metrics bodies.
 
 Validate a completed run before sharing it or treating its handoff as evidence:
 
@@ -180,14 +181,21 @@ self-contained `connect_check/`, `policy_validation_ledger.json/.md`, and
 `live_connect_validation_summary.json/.md`. The summary includes the compact
 `experiment_plan` that was validated, including its plan ID, candidate, trial
 arms, primary success metrics, promotion gate, and guardrails, plus
-prediction-minus-baseline deltas for prefix-hit ratio, warm TTFT, p95 TTFT,
-token rate, switches, and worker imbalance. When the prediction artifact
-carries AutoLocality `context_phase_signals`, the validation summary keeps
-those sanitized phase counters alongside the predicted winner.
+validation deltas for prefix-hit ratio, warm TTFT, p95 TTFT, token rate,
+resume warm-prefix tokens, resume cold-prefix recompute, switches, and worker
+imbalance. For ordinary confirmations these are prediction-minus-baseline
+deltas. For a planned `resume-aware-locality-lease` refinement selected by live
+evidence, they become selected-minus-baseline deltas and the summary records
+both the original plan candidate and the selected refinement. When the
+prediction artifact carries AutoLocality `context_phase_signals`, the
+validation summary keeps those sanitized phase counters alongside the predicted
+winner.
 The summary also writes `plan_evaluation`, which checks each primary planned
 metric against every baseline in the planned direction. Ties and missing metrics
 are not counted as wins, so a ledger can be `confirmed` while the plan
-evaluation is still `mixed`.
+evaluation is still `mixed`. A `confirmed_refinement` ledger can evaluate as
+`pass` only when the selected planned refinement beats the baselines on the
+primary metrics present in the comparison summary.
 
 Create a single review packet after the validation ledger is written:
 
@@ -223,6 +231,9 @@ the same `provider_context` as the live-window report, and that
 recommendation, validation handoff, validation summary, and archive manifest.
 The packet check recomputes `plan_evaluation` from the archived validation
 deltas, so edited summaries cannot overstate a mixed result as a pass.
+It preserves the same selected-minus-baseline boundary for planned refinements,
+so a review packet cannot silently promote the original offline candidate when
+live evidence selected a different planned arm.
 
 ## Runtime Inspection
 

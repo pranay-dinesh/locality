@@ -1043,8 +1043,10 @@ def _summary_plan_evaluation(
         "metric_results": metric_results,
         "evidence_boundary": (
             "Plan evaluation checks primary planned metrics against each validation "
-            "baseline using prediction-minus-baseline deltas. Ties and missing "
-            "metrics are not treated as wins."
+            "baseline using the validation metric delta direction. For planned "
+            "refinements this may be selected-minus-baseline rather than the "
+            "original prediction-minus-baseline. Ties and missing metrics are not "
+            "treated as wins."
         ),
     }
 

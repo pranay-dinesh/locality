@@ -31,6 +31,8 @@ class PolicyValidationObservation:
     ttft_p95_ms: float | None
     warm_ttft_p50_ms: float | None
     useful_tokens_per_sec: float | None
+    estimated_cold_prefix_recompute_tokens: int | None
+    estimated_worker_prefix_cache_value_tokens: int | None
 
 
 @dataclass(frozen=True)
@@ -512,6 +514,12 @@ def _observation_from_summary(
         ttft_p95_ms=_optional_float(summary.get("ttft_p95_ms")),
         warm_ttft_p50_ms=_optional_float(summary.get("warm_ttft_p50_ms")),
         useful_tokens_per_sec=_optional_float(summary.get("useful_tokens_per_sec")),
+        estimated_cold_prefix_recompute_tokens=_optional_int(
+            summary.get("estimated_cold_prefix_recompute_tokens")
+        ),
+        estimated_worker_prefix_cache_value_tokens=_optional_int(
+            summary.get("estimated_worker_prefix_cache_value_tokens")
+        ),
     )
 
 
@@ -717,6 +725,22 @@ def _observation_delta(
             predicted.useful_tokens_per_sec,
             baseline.useful_tokens_per_sec,
         ),
+        "estimated_cold_prefix_recompute_tokens_delta": _optional_number_delta(
+            predicted.estimated_cold_prefix_recompute_tokens,
+            baseline.estimated_cold_prefix_recompute_tokens,
+        ),
+        "estimated_worker_prefix_cache_value_tokens_delta": _optional_number_delta(
+            predicted.estimated_worker_prefix_cache_value_tokens,
+            baseline.estimated_worker_prefix_cache_value_tokens,
+        ),
+        "resume_cold_prefix_recompute_tokens_delta": _optional_number_delta(
+            predicted.estimated_cold_prefix_recompute_tokens,
+            baseline.estimated_cold_prefix_recompute_tokens,
+        ),
+        "resume_warm_prefix_tokens_delta": _optional_number_delta(
+            predicted.estimated_worker_prefix_cache_value_tokens,
+            baseline.estimated_worker_prefix_cache_value_tokens,
+        ),
         "session_worker_switch_count_delta": _optional_number_delta(
             predicted.session_worker_switch_count,
             baseline.session_worker_switch_count,
@@ -782,6 +806,12 @@ def _observation_to_dict(observation: PolicyValidationObservation) -> dict[str, 
         "ttft_p95_ms": observation.ttft_p95_ms,
         "warm_ttft_p50_ms": observation.warm_ttft_p50_ms,
         "useful_tokens_per_sec": observation.useful_tokens_per_sec,
+        "estimated_cold_prefix_recompute_tokens": (
+            observation.estimated_cold_prefix_recompute_tokens
+        ),
+        "estimated_worker_prefix_cache_value_tokens": (
+            observation.estimated_worker_prefix_cache_value_tokens
+        ),
     }
 
 

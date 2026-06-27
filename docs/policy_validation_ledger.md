@@ -41,9 +41,10 @@ The bundled recorded fixture keeps only aggregate routing and latency counters:
 | `session-affinity` | 0 | 8 | 0.750 | 38.700 |
 
 The ledger also writes prediction-minus-baseline deltas for prefix-hit ratio,
-warm TTFT, p95 TTFT, token rate, switches, and worker imbalance. Positive is
-better for prefix hit and token rate; negative is better for latency, switches,
-and imbalance.
+warm TTFT, p95 TTFT, token rate, estimated cold-prefix recompute, estimated
+worker prefix-cache value, switches, and worker imbalance. Positive is better
+for prefix hit, token rate, and worker prefix-cache value; negative is better
+for latency, cold recompute, switches, and imbalance.
 
 When the prediction comes from AutoLocality, the ledger also preserves
 `prediction_context_phase_signals`: the sanitized phase-shift, phase-entry
@@ -52,9 +53,14 @@ compaction counters that made the policy worth validating.
 
 If AutoLocality's pause/resume sidecar predeclares a
 `resume-aware-locality-lease` validation arm and live evidence selects that arm,
-the ledger emits `confirmed_refinement`. That verdict means the offline replay
-winner was refined by a planned live arm; it does not claim the original replay
-winner alone was sufficient.
+the ledger emits `confirmed_refinement`. In that case validation deltas are
+`selected_minus_baseline`, and the ledger also exposes
+`resume_warm_prefix_tokens_delta` and
+`resume_cold_prefix_recompute_tokens_delta` aliases derived from sanitized
+prefix-cache value and cold-recompute counters when the comparison summary
+contains them. That verdict means the offline replay winner was refined by a
+planned live arm; it does not claim the original replay winner alone was
+sufficient.
 
 ## Input
 

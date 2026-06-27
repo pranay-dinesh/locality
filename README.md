@@ -668,7 +668,11 @@ candidate, baseline set, success metric set, and promotion gate. It also adds a
 `plan_evaluation` that marks primary metric comparisons as pass, tie, fail, or
 unknown across baselines. Each successful `connect-validate` appends the compact
 outcome to `validation_history.jsonl/.tsv` and refreshes
-`validation_history_summary.json/.md` on the connector run.
+`validation_history_summary.json/.md` on the connector run. When the
+pause/resume sidecar planned a `resume-aware-locality-lease` arm and live
+evidence selects it, the summary records `confirmed_refinement`, keeps the
+original plan candidate, and exposes the selected refinement for operator
+review.
 
 Package the checked run, sanitized current-window trace, connector checks, and
 validation ledger into a single review packet:
@@ -710,9 +714,9 @@ Use `--watch` to keep appending `connector_poll_history.jsonl/.tsv` and
 refreshing `connector_poll_summary.json/.md` while the connector is running.
 Each poll carries a deterministic `decision_fingerprint`; the history marks
 `decision_changed` events when the wrapper action or candidate-relevant state
-changes. The snapshot also includes an `automation_hint` so sidecars can dedupe
-operator notifications, validation jobs, and sandbox rollback actions by the
-fingerprint.
+changes, including a live-selected planned refinement. The snapshot also
+includes an `automation_hint` so sidecars can dedupe operator notifications,
+validation jobs, and sandbox rollback actions by the fingerprint.
 
 Before trusting sidecar automation hints:
 

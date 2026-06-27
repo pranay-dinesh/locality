@@ -487,7 +487,9 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     summary_md = (
         tmp_path / "connect-ledger" / "live_connect_validation_summary.md"
     ).read_text(encoding="utf-8")
-    assert "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | -11 | 0 |" in summary_md
+    assert (
+        "| round-robin | 0.250 | -9.700 | -17.800 | 16.300 | n/a | n/a | -11 | 0 |"
+    ) in summary_md
     assert "## Experiment Plan" in summary_md
     assert "## Plan Evaluation" in summary_md
     assert "Prediction Context Phase Signals" in summary_md
@@ -834,6 +836,156 @@ def test_live_connect_adds_resume_aware_validation_arm_for_pause_trace(
     assert (
         artifacts.out_dir / "autolocality" / "pause_resume_lab" / "pause_resume_lab.json"
     ).exists()
+
+    candidate = artifacts.experiment_plan["candidate"]
+    resume_candidate = pause_resume["candidate"]
+    ordinary_lease_arm = next(
+        arm
+        for arm in artifacts.experiment_plan["trial_arms"]
+        if arm["role"] == "pause-resume-baseline"
+    )
+    validation_path = tmp_path / "resume-aware-validation.json"
+    validation_path.write_text(
+        json.dumps(
+            {
+                "schema": "locality-agent-locality-lease-comparison-v1",
+                "summaries": {
+                    "round-robin": {
+                        "policy": "round-robin",
+                        "session_worker_switch_count": 8,
+                        "upstream_counts": {"worker-a": 4, "worker-b": 4},
+                        "expected_worker_prefix_hit_ratio": 0.45,
+                        "warm_ttft_p50_ms": 52.0,
+                        "ttft_p95_ms": 110.0,
+                        "useful_tokens_per_sec": 80.0,
+                        "estimated_cold_prefix_recompute_tokens": 14000,
+                        "estimated_worker_prefix_cache_value_tokens": 3000,
+                    },
+                    "session-affinity": {
+                        "policy": "session-affinity",
+                        "session_worker_switch_count": 0,
+                        "upstream_counts": {"worker-a": 7, "worker-b": 1},
+                        "expected_worker_prefix_hit_ratio": 0.72,
+                        "warm_ttft_p50_ms": 44.0,
+                        "ttft_p95_ms": 96.0,
+                        "useful_tokens_per_sec": 93.0,
+                        "estimated_cold_prefix_recompute_tokens": 9000,
+                        "estimated_worker_prefix_cache_value_tokens": 7000,
+                    },
+                    "agent-locality-lease": {
+                        "policy": "agent-locality-lease",
+                        "lease_ms": ordinary_lease_arm["lease_ms"],
+                        "agent_locality_min_prefix_tokens": ordinary_lease_arm[
+                            "min_prefix_tokens"
+                        ],
+                        "session_worker_switch_count": 2,
+                        "upstream_counts": {"worker-a": 5, "worker-b": 3},
+                        "expected_worker_prefix_hit_ratio": 0.68,
+                        "warm_ttft_p50_ms": 43.0,
+                        "ttft_p95_ms": 91.0,
+                        "useful_tokens_per_sec": 101.0,
+                        "estimated_cold_prefix_recompute_tokens": 11000,
+                        "estimated_worker_prefix_cache_value_tokens": 6200,
+                    },
+                    "resume-aware-locality-lease": {
+                        "policy": "resume-aware-locality-lease",
+                        "lease_ms": resume_candidate["lease_ms"],
+                        "agent_locality_min_prefix_tokens": resume_candidate[
+                            "min_prefix_tokens"
+                        ],
+                        "session_worker_switch_count": 1,
+                        "upstream_counts": {"worker-a": 4, "worker-b": 4},
+                        "expected_worker_prefix_hit_ratio": 0.9,
+                        "warm_ttft_p50_ms": 34.0,
+                        "ttft_p95_ms": 72.0,
+                        "useful_tokens_per_sec": 124.0,
+                        "estimated_cold_prefix_recompute_tokens": 5000,
+                        "estimated_worker_prefix_cache_value_tokens": 11500,
+                    },
+                },
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    validation_out = tmp_path / "resume-aware-ledger"
+    validated = CliRunner().invoke(
+        app,
+        [
+            "connect-validate",
+            "--run",
+            str(artifacts.out_dir),
+            "--validation",
+            str(validation_path),
+            "--out",
+            str(validation_out),
+            "--allow-unstable",
+        ],
+    )
+
+    assert validated.exit_code == 0, validated.output
+    assert "Verdict: confirmed_refinement" in validated.output
+    live_summary = json.loads(
+        (validation_out / "live_connect_validation_summary.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert live_summary["status"] == "confirmed_refinement"
+    assert live_summary["planned_refinement"]["label"] == resume_candidate["label"]
+    assert live_summary["observed_winner"]["label"] == resume_candidate["label"]
+    assert live_summary["validation_metrics"]["delta_direction"] == (
+        "selected_minus_baseline"
+    )
+    assert live_summary["validation_metrics"]["selected_observation"]["label"] == (
+        resume_candidate["label"]
+    )
+    assert live_summary["plan_evaluation"]["status"] == "pass"
+    assert live_summary["plan_evaluation"]["ledger_verdict"] == (
+        "confirmed_refinement"
+    )
+    assert live_summary["plan_evaluation"]["passed_comparison_count"] == 12
+    assert live_summary["plan_evaluation"]["failed_comparison_count"] == 0
+    assert live_summary["plan_evaluation"]["unknown_comparison_count"] == 0
+    markdown = (validation_out / "live_connect_validation_summary.md").read_text(
+        encoding="utf-8"
+    )
+    assert "Planned refinement: `" + resume_candidate["label"] + "`" in markdown
+    assert "Direction: `selected_minus_baseline`." in markdown
+
+    validation_history = json.loads(
+        (artifacts.out_dir / "validation_history_summary.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    latest = validation_history["latest_validation"]
+    assert validation_history["status"] == "validated"
+    assert latest["verdict"] == "confirmed_refinement"
+    assert latest["candidate_replay_policy"] == candidate["replay_policy"]
+    assert latest["planned_refinement_replay_policy"] == (
+        "resume-aware-locality-lease"
+    )
+    assert latest["selected_replay_policy"] == "resume-aware-locality-lease"
+    assert latest["selected_label"] == resume_candidate["label"]
+    runtime_control_state = json.loads(
+        (artifacts.out_dir / "runtime_control_state.json").read_text(encoding="utf-8")
+    )
+    assert runtime_control_state["state"] == "validated"
+    assert runtime_control_state["candidate"]["replay_policy"] == (
+        "resume-aware-locality-lease"
+    )
+    assert runtime_control_state["plan_candidate"]["replay_policy"] == (
+        candidate["replay_policy"]
+    )
+    assert runtime_control_state["selected_candidate"]["label"] == (
+        resume_candidate["label"]
+    )
+    status_after_validation = read_live_connector_status(artifacts.out_dir)
+    assert status_after_validation["latest_validation"]["selected_replay_policy"] == (
+        "resume-aware-locality-lease"
+    )
+    assert status_after_validation["runtime_control_state"]["candidate"][
+        "replay_policy"
+    ] == "resume-aware-locality-lease"
 
 
 def test_live_connect_collecting_before_minimum_requests(tmp_path: Path) -> None:
