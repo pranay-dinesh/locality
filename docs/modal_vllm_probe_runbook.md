@@ -274,6 +274,9 @@ locality connect-poll
 locality connect-poll-check
 locality connect-sidecar --dry-run
 locality connect-sidecar-check
+locality connect-sidecar-run-check
+locality connect-sidecar-run-archive
+locality connect-sidecar-run-archive-check
 ```
 
 The downloaded zip contains:
@@ -289,6 +292,10 @@ runs/modal_vllm_connect_sidecar_<timestamp>/
 reports/modal_vllm_connect_sidecar_<timestamp>_connect_check/
 reports/modal_vllm_connect_sidecar_<timestamp>_poll/
 reports/modal_vllm_connect_sidecar_<timestamp>_sidecar/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_plan/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_run_check/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_run.zip
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_run_archive_check/
 ```
 
 This is evidence automation only. The sidecar remains dry-run, dedupes by
@@ -302,9 +309,10 @@ Before sharing the downloaded zip, validate the packet:
 .venv\Scripts\locality.exe connect-sidecar-harness-check --evidence runs\<downloaded_zip>.zip --out reports\modal_connector_sidecar_harness_check --strict
 ```
 
-The check verifies the harness manifest, required connect/poll/sidecar
-artifacts, dry-run command boundary, validation statuses, and raw-text/secret
-absence in the JSON summaries.
+The check verifies the harness manifest, required connect/poll/sidecar artifacts,
+the provider-neutral sidecar run plan, the nested sidecar run archive and
+archive-check report, dry-run command boundary, validation statuses, and
+raw-text/secret absence in the JSON summaries.
 
 ## Tool-Wait Prefix Prewarm Experiment
 

@@ -792,6 +792,8 @@ def render_connector_sidecar_harness_run_archive_validation_markdown(
 def _write_plan_validation_report(
     report: ConnectorSidecarHarnessPlanValidationReport,
 ) -> None:
+    report.outputs["json"].parent.mkdir(parents=True, exist_ok=True)
+    report.outputs["markdown"].parent.mkdir(parents=True, exist_ok=True)
     report.outputs["json"].write_text(
         json.dumps(
             connector_sidecar_harness_plan_validation_report_to_dict(report),
@@ -810,6 +812,8 @@ def _write_plan_validation_report(
 def _write_run_validation_report(
     report: ConnectorSidecarHarnessRunValidationReport,
 ) -> None:
+    report.outputs["json"].parent.mkdir(parents=True, exist_ok=True)
+    report.outputs["markdown"].parent.mkdir(parents=True, exist_ok=True)
     report.outputs["json"].write_text(
         json.dumps(
             connector_sidecar_harness_run_validation_report_to_dict(report),
@@ -828,6 +832,8 @@ def _write_run_validation_report(
 def _write_run_archive_validation_report(
     report: ConnectorSidecarHarnessRunArchiveValidationReport,
 ) -> None:
+    report.outputs["json"].parent.mkdir(parents=True, exist_ok=True)
+    report.outputs["markdown"].parent.mkdir(parents=True, exist_ok=True)
     report.outputs["json"].write_text(
         json.dumps(
             connector_sidecar_harness_run_archive_validation_report_to_dict(report),

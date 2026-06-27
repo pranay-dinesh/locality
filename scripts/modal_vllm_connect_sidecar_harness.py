@@ -97,6 +97,10 @@ def run_cloud_connect_sidecar_harness(
         build_modal_connector_sidecar_harness_manifest,
         write_modal_connector_sidecar_harness_manifest,
     )
+    from locality.live_connect_harness_plan import (
+        build_connector_sidecar_harness_plan,
+        write_connector_sidecar_harness_plan,
+    )
 
     repo_dir = Path(REMOTE_REPO_DIR)
     timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -107,6 +111,12 @@ def run_cloud_connect_sidecar_harness(
     connect_check_dir = repo_dir / "reports" / f"{run_label}_connect_check"
     poll_dir = repo_dir / "reports" / f"{run_label}_poll"
     sidecar_dir = repo_dir / "reports" / f"{run_label}_sidecar"
+    sidecar_plan_dir = repo_dir / "reports" / f"{run_label}_sidecar_plan"
+    sidecar_run_check_dir = repo_dir / "reports" / f"{run_label}_sidecar_run_check"
+    sidecar_run_archive_path = repo_dir / "reports" / f"{run_label}_sidecar_run.zip"
+    sidecar_run_archive_check_dir = (
+        repo_dir / "reports" / f"{run_label}_sidecar_run_archive_check"
+    )
     vllm_log = run_root / "vllm_server.log"
     connect_log = run_root / "locality_connect.log"
     run_root.mkdir(parents=True, exist_ok=True)
@@ -313,6 +323,112 @@ def run_cloud_connect_sidecar_harness(
         print("Checking connector sidecar artifacts:", " ".join(sidecar_check_cmd))
         subprocess.run(sidecar_check_cmd, cwd=repo_dir, check=True)
 
+        sidecar_plan = build_connector_sidecar_harness_plan(
+            target_url=f"http://127.0.0.1:{VLLM_PORT}/v1",
+            model=model,
+            provider_label="modal",
+            accelerator_label="l4",
+            deployment_label="modal-vllm-connect-sidecar",
+            plan_dir=Path("reports") / f"{run_label}_sidecar_plan",
+            out_root=Path("runs") / run_label,
+            calls=calls,
+            max_tokens=max_tokens,
+            static_context_repetitions=static_context_repetitions,
+            min_requests=min_requests,
+            lease_ms=lease_ms,
+            min_prefix_tokens=min_prefix_tokens,
+            poll_samples=poll_samples,
+            sidecar_iterations=sidecar_iterations,
+            connect_port=CONNECT_PORT,
+        )
+        sidecar_plan["artifacts"].update(
+            {
+                "connect_dir": _remote_label(connect_dir),
+                "packet_probe_dir": _remote_label(probe_dir),
+                "connect_check_dir": _remote_label(connect_check_dir),
+                "poll_dir": _remote_label(poll_dir),
+                "sidecar_dir": _remote_label(sidecar_dir),
+                "run_archive": _remote_label(sidecar_run_archive_path),
+            }
+        )
+        write_connector_sidecar_harness_plan(
+            out_dir=sidecar_plan_dir,
+            plan=sidecar_plan,
+        )
+
+        sidecar_plan_check_cmd = [
+            "python",
+            "-m",
+            "locality.cli",
+            "connect-sidecar-plan-check",
+            "--plan",
+            _remote_label(sidecar_plan_dir),
+            "--strict",
+        ]
+        command_steps.append(
+            {"name": "connect_sidecar_plan_check", "command": _command_text(sidecar_plan_check_cmd)}
+        )
+        print("Checking connector sidecar harness plan:", " ".join(sidecar_plan_check_cmd))
+        subprocess.run(sidecar_plan_check_cmd, cwd=repo_dir, check=True)
+
+        sidecar_run_check_cmd = [
+            "python",
+            "-m",
+            "locality.cli",
+            "connect-sidecar-run-check",
+            "--plan",
+            _remote_label(sidecar_plan_dir),
+            "--workspace",
+            ".",
+            "--out",
+            _remote_label(sidecar_run_check_dir),
+            "--strict",
+        ]
+        command_steps.append(
+            {"name": "connect_sidecar_run_check", "command": _command_text(sidecar_run_check_cmd)}
+        )
+        print("Checking full sidecar harness run:", " ".join(sidecar_run_check_cmd))
+        subprocess.run(sidecar_run_check_cmd, cwd=repo_dir, check=True)
+
+        sidecar_run_archive_cmd = [
+            "python",
+            "-m",
+            "locality.cli",
+            "connect-sidecar-run-archive",
+            "--plan",
+            _remote_label(sidecar_plan_dir),
+            "--workspace",
+            ".",
+            "--out",
+            _remote_label(sidecar_run_archive_path),
+            "--strict",
+        ]
+        command_steps.append(
+            {"name": "connect_sidecar_run_archive", "command": _command_text(sidecar_run_archive_cmd)}
+        )
+        print("Packaging sidecar harness run:", " ".join(sidecar_run_archive_cmd))
+        subprocess.run(sidecar_run_archive_cmd, cwd=repo_dir, check=True)
+
+        sidecar_run_archive_check_cmd = [
+            "python",
+            "-m",
+            "locality.cli",
+            "connect-sidecar-run-archive-check",
+            "--archive",
+            _remote_label(sidecar_run_archive_path),
+            "--out",
+            _remote_label(sidecar_run_archive_check_dir),
+            "--strict",
+        ]
+        command_steps.append(
+            {
+                "name": "connect_sidecar_run_archive_check",
+                "command": _command_text(sidecar_run_archive_check_cmd),
+            }
+        )
+        print("Checking sidecar harness run archive:", " ".join(sidecar_run_archive_check_cmd))
+        subprocess.run(sidecar_run_archive_check_cmd, cwd=repo_dir, check=True)
+
         manifest = build_modal_connector_sidecar_harness_manifest(
             run_label=run_label,
             model=model,
@@ -329,6 +445,12 @@ def run_cloud_connect_sidecar_harness(
                 "connect_check_dir": _remote_label(connect_check_dir),
                 "poll_dir": _remote_label(poll_dir),
                 "sidecar_dir": _remote_label(sidecar_dir),
+                "sidecar_plan_dir": _remote_label(sidecar_plan_dir),
+                "sidecar_run_check_dir": _remote_label(sidecar_run_check_dir),
+                "sidecar_run_archive": _remote_label(sidecar_run_archive_path),
+                "sidecar_run_archive_check_dir": _remote_label(
+                    sidecar_run_archive_check_dir
+                ),
                 "vllm_log": _remote_label(vllm_log),
                 "connect_log": _remote_label(connect_log),
             },
@@ -343,8 +465,20 @@ def run_cloud_connect_sidecar_harness(
 
     zip_buffer = io.BytesIO()
     with zipfile.ZipFile(zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for root in (run_root, connect_check_dir, poll_dir, sidecar_dir):
+        for root in (
+            run_root,
+            connect_check_dir,
+            poll_dir,
+            sidecar_dir,
+            sidecar_plan_dir,
+            sidecar_run_check_dir,
+            sidecar_run_archive_path,
+            sidecar_run_archive_check_dir,
+        ):
             if not root.exists():
+                continue
+            if root.is_file():
+                archive.write(root, arcname=root.relative_to(repo_dir))
                 continue
             for path in root.rglob("*"):
                 if path.is_file():

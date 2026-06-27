@@ -939,11 +939,14 @@ connector loop itself:
 This starts a temporary Modal L4 vLLM endpoint, runs `locality connect` as the
 OpenAI-compatible advisory proxy, sends a sanitized packet probe through it,
 then runs `connect-check`, `connect-poll`, `connect-poll-check`,
-`connect-sidecar`, and `connect-sidecar-check`. The sidecar stays in dry-run
-mode and the downloaded zip includes `modal_connector_sidecar_harness_manifest`
-plus connect, poll, sidecar, check, and log artifacts. Treat it as evidence that
-the external connector loop can run against a cloud GPU sandbox, not as
-production policy automation.
+`connect-sidecar`, `connect-sidecar-check`, `connect-sidecar-run-check`,
+`connect-sidecar-run-archive`, and `connect-sidecar-run-archive-check`. The
+sidecar stays in dry-run mode and the downloaded zip includes
+`modal_connector_sidecar_harness_manifest`, the provider-neutral sidecar plan,
+the nested sidecar run archive, the archive check report, plus connect, poll,
+sidecar, check, and log artifacts. Treat it as evidence that the external
+connector loop can run against a cloud GPU sandbox, not as production policy
+automation.
 
 Check the downloaded harness zip before sharing it:
 

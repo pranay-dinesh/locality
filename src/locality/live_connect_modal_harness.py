@@ -92,8 +92,9 @@ def build_modal_connector_sidecar_harness_manifest(
         "evidence_boundary": (
             "Harness output is external sandbox evidence for the Locality connector "
             "loop. It is not an automatic production optimizer and does not prove "
-            "a policy claim without the connector checks, sidecar checks, and any "
-            "separate validation/archive packet required by the action plan."
+            "a policy claim without the connector checks, sidecar checks, sidecar "
+            "run archive checks, and any separate validation packet required by "
+            "the action plan."
         ),
     }
 
@@ -230,6 +231,20 @@ def validate_modal_connector_sidecar_harness_evidence(
         members,
         _find_suffix_member(members, "_sidecar/sidecar_summary.json"),
     )
+    sidecar_run_check = _load_member_json(
+        members,
+        _find_suffix_member(
+            members,
+            "_sidecar_run_check/connector_sidecar_harness_run_check.json",
+        ),
+    )
+    sidecar_run_archive_check = _load_member_json(
+        members,
+        _find_suffix_member(
+            members,
+            "_sidecar_run_archive_check/connector_sidecar_harness_run_archive_check.json",
+        ),
+    )
     checks.extend(
         [
             _check_manifest(manifest_member, manifest),
@@ -239,6 +254,8 @@ def validate_modal_connector_sidecar_harness_evidence(
                 connect_check=connect_check,
                 poll_check=poll_check,
                 sidecar_check=sidecar_check,
+                sidecar_run_check=sidecar_run_check,
+                sidecar_run_archive_check=sidecar_run_archive_check,
             ),
             _check_harness_privacy(
                 manifest=manifest,
@@ -247,6 +264,8 @@ def validate_modal_connector_sidecar_harness_evidence(
                 sidecar_check=sidecar_check,
                 poll_summary=poll_summary,
                 sidecar_summary=sidecar_summary,
+                sidecar_run_check=sidecar_run_check,
+                sidecar_run_archive_check=sidecar_run_archive_check,
             ),
         ]
     )
@@ -444,6 +463,11 @@ def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectC
         "_poll/connector_poll_summary.json",
         "_sidecar/sidecar_check.json",
         "_sidecar/sidecar_summary.json",
+        "_sidecar_plan/connector_sidecar_harness_plan.json",
+        "_sidecar_plan/connector_sidecar_harness_plan_check.json",
+        "_sidecar_run_check/connector_sidecar_harness_run_check.json",
+        "_sidecar_run.zip",
+        "_sidecar_run_archive_check/connector_sidecar_harness_run_archive_check.json",
     )
     missing = [suffix for suffix in required_suffixes if _find_suffix_member(members, suffix) is None]
     if missing:
@@ -476,6 +500,12 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         "connect_poll_check": "locality.cli connect-poll-check",
         "connect_sidecar": "locality.cli connect-sidecar",
         "connect_sidecar_check": "locality.cli connect-sidecar-check",
+        "connect_sidecar_plan_check": "locality.cli connect-sidecar-plan-check",
+        "connect_sidecar_run_check": "locality.cli connect-sidecar-run-check",
+        "connect_sidecar_run_archive": "locality.cli connect-sidecar-run-archive",
+        "connect_sidecar_run_archive_check": (
+            "locality.cli connect-sidecar-run-archive-check"
+        ),
     }
     for name, expected_fragment in required_steps.items():
         command = command_by_name.get(name)
@@ -512,6 +542,8 @@ def _check_harness_validation_statuses(
     connect_check: dict[str, Any],
     poll_check: dict[str, Any],
     sidecar_check: dict[str, Any],
+    sidecar_run_check: dict[str, Any],
+    sidecar_run_archive_check: dict[str, Any],
 ) -> LiveConnectCheck:
     failures = []
     if connect_check.get("status") == "fail":
@@ -522,6 +554,13 @@ def _check_harness_validation_statuses(
         failures.append(f"poll_check.status={poll_check.get('status')!r}")
     if sidecar_check.get("status") != "pass":
         failures.append(f"sidecar_check.status={sidecar_check.get('status')!r}")
+    if sidecar_run_check.get("status") != "pass":
+        failures.append(f"sidecar_run_check.status={sidecar_run_check.get('status')!r}")
+    if sidecar_run_archive_check.get("status") != "pass":
+        failures.append(
+            "sidecar_run_archive_check.status="
+            f"{sidecar_run_archive_check.get('status')!r}"
+        )
     if failures:
         return LiveConnectCheck(
             "modal_harness_validation_statuses",
@@ -535,7 +574,9 @@ def _check_harness_validation_statuses(
         (
             f"connect={connect_check.get('status')}, "
             f"poll={poll_check.get('status')}, "
-            f"sidecar={sidecar_check.get('status')}"
+            f"sidecar={sidecar_check.get('status')}, "
+            f"run={sidecar_run_check.get('status')}, "
+            f"archive={sidecar_run_archive_check.get('status')}"
         ),
         "Harness validation checks passed.",
     )
@@ -549,6 +590,8 @@ def _check_harness_privacy(
     sidecar_check: dict[str, Any],
     poll_summary: dict[str, Any],
     sidecar_summary: dict[str, Any],
+    sidecar_run_check: dict[str, Any],
+    sidecar_run_archive_check: dict[str, Any],
 ) -> LiveConnectCheck:
     findings: list[str] = []
     for label, payload in (
@@ -558,6 +601,11 @@ def _check_harness_privacy(
         ("sidecar_check.json", sidecar_check),
         ("connector_poll_summary.json", poll_summary),
         ("sidecar_summary.json", sidecar_summary),
+        ("connector_sidecar_harness_run_check.json", sidecar_run_check),
+        (
+            "connector_sidecar_harness_run_archive_check.json",
+            sidecar_run_archive_check,
+        ),
     ):
         findings.extend(_raw_text_and_secret_findings(payload, path=label))
     if findings:

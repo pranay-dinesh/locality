@@ -14,6 +14,14 @@ from locality.live_connect_modal_harness import (
     render_modal_connector_sidecar_harness_markdown,
     validate_modal_connector_sidecar_harness_evidence,
 )
+from locality.live_connect_harness_plan import (
+    build_connector_sidecar_harness_plan,
+    create_connector_sidecar_harness_run_archive,
+    validate_connector_sidecar_harness_plan,
+    validate_connector_sidecar_harness_run,
+    validate_connector_sidecar_harness_run_archive,
+    write_connector_sidecar_harness_plan,
+)
 
 
 def test_modal_connector_sidecar_harness_manifest_is_evidence_only() -> None:
@@ -75,6 +83,9 @@ def test_modal_connect_sidecar_script_uses_dry_run_sidecar_loop() -> None:
     assert "\"connect-poll-check\"" in script
     assert "\"connect-sidecar\"" in script
     assert "\"connect-sidecar-check\"" in script
+    assert "\"connect-sidecar-run-check\"" in script
+    assert "\"connect-sidecar-run-archive\"" in script
+    assert "\"connect-sidecar-run-archive-check\"" in script
     assert "\"--dry-run\"" in script
     assert "\"--execute\"" not in script
     assert "\"--provider-label\",\n            \"modal\"" in script
@@ -145,7 +156,7 @@ def test_modal_connector_sidecar_harness_check_rejects_execute_mode(
     (
         evidence_dir
         / "runs"
-        / "modal_vllm_connect_sidecar_20260101T000000Z"
+        / "modal_sidecar_unit"
         / "modal_connector_sidecar_harness_manifest.json"
     ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
 
@@ -172,7 +183,7 @@ def test_modal_connector_sidecar_harness_check_requires_connect_step(
     (
         evidence_dir
         / "runs"
-        / "modal_vllm_connect_sidecar_20260101T000000Z"
+        / "modal_sidecar_unit"
         / "modal_connector_sidecar_harness_manifest.json"
     ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
 
@@ -190,11 +201,17 @@ def test_modal_connector_sidecar_harness_check_requires_connect_step(
 
 
 def write_harness_evidence(root: Path) -> dict[str, object]:
-    run_label = "modal_vllm_connect_sidecar_20260101T000000Z"
+    run_label = "modal_sidecar_unit"
     run_root = root / "runs" / run_label
     connect_check_dir = root / "reports" / f"{run_label}_connect_check"
     poll_dir = root / "reports" / f"{run_label}_poll"
     sidecar_dir = root / "reports" / f"{run_label}_sidecar"
+    sidecar_plan_dir = root / "reports" / f"{run_label}_sidecar_plan"
+    sidecar_run_check_dir = root / "reports" / f"{run_label}_sidecar_run_check"
+    sidecar_run_archive_path = root / "reports" / f"{run_label}_sidecar_run.zip"
+    sidecar_run_archive_check_dir = (
+        root / "reports" / f"{run_label}_sidecar_run_archive_check"
+    )
     command_steps = [
         {
             "name": "start_locality_connect",
@@ -238,6 +255,37 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
                 "reports/example_sidecar --strict"
             ),
         },
+        {
+            "name": "connect_sidecar_plan_check",
+            "command": (
+                "python -m locality.cli connect-sidecar-plan-check --plan "
+                f"reports/{run_label}_sidecar_plan --strict"
+            ),
+        },
+        {
+            "name": "connect_sidecar_run_check",
+            "command": (
+                "python -m locality.cli connect-sidecar-run-check --plan "
+                f"reports/{run_label}_sidecar_plan --workspace . --out "
+                f"reports/{run_label}_sidecar_run_check --strict"
+            ),
+        },
+        {
+            "name": "connect_sidecar_run_archive",
+            "command": (
+                "python -m locality.cli connect-sidecar-run-archive --plan "
+                f"reports/{run_label}_sidecar_plan --workspace . --out "
+                f"reports/{run_label}_sidecar_run.zip --strict"
+            ),
+        },
+        {
+            "name": "connect_sidecar_run_archive_check",
+            "command": (
+                "python -m locality.cli connect-sidecar-run-archive-check --archive "
+                f"reports/{run_label}_sidecar_run.zip --out "
+                f"reports/{run_label}_sidecar_run_archive_check --strict"
+            ),
+        },
     ]
     manifest = build_modal_connector_sidecar_harness_manifest(
         run_label=run_label,
@@ -253,6 +301,12 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "connect_check_dir": f"reports/{run_label}_connect_check",
             "poll_dir": f"reports/{run_label}_poll",
             "sidecar_dir": f"reports/{run_label}_sidecar",
+            "sidecar_plan_dir": f"reports/{run_label}_sidecar_plan",
+            "sidecar_run_check_dir": f"reports/{run_label}_sidecar_run_check",
+            "sidecar_run_archive": f"reports/{run_label}_sidecar_run.zip",
+            "sidecar_run_archive_check_dir": (
+                f"reports/{run_label}_sidecar_run_archive_check"
+            ),
         },
     )
     run_root.mkdir(parents=True, exist_ok=True)
@@ -276,7 +330,12 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
         encoding="utf-8",
     )
     (poll_dir / "connector_poll_summary.json").write_text(
-        json.dumps({"schema": "locality-live-connector-poll-history-summary-v1"}),
+        json.dumps(
+            {
+                "schema": "locality-live-connector-poll-history-summary-v1",
+                "poll_count": 2,
+            }
+        ),
         encoding="utf-8",
     )
     (sidecar_dir / "sidecar_check.json").write_text(
@@ -284,7 +343,65 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
         encoding="utf-8",
     )
     (sidecar_dir / "sidecar_summary.json").write_text(
-        json.dumps({"schema": "locality-connector-sidecar-summary-v1"}),
+        json.dumps(
+            {
+                "schema": "locality-connector-sidecar-summary-v1",
+                "status": "pass",
+                "mode": "dry-run",
+                "event_count": 2,
+                "latest_event": {"mode": "dry-run"},
+            }
+        ),
         encoding="utf-8",
+    )
+    sidecar_plan = build_connector_sidecar_harness_plan(
+        target_url="http://127.0.0.1:8000/v1",
+        model="Qwen/Qwen2.5-1.5B-Instruct",
+        provider_label="modal",
+        accelerator_label="l4",
+        deployment_label="modal-vllm-connect-sidecar",
+        plan_dir=Path("reports") / f"{run_label}_sidecar_plan",
+        out_root=Path("runs") / run_label,
+        calls=12,
+        max_tokens=96,
+        static_context_repetitions=48,
+        min_requests=4,
+        lease_ms=250,
+        min_prefix_tokens=1600,
+        poll_samples=2,
+        sidecar_iterations=2,
+        connect_port=8088,
+    )
+    sidecar_plan["artifacts"].update(
+        {
+            "connect_dir": f"runs/{run_label}/connect",
+            "packet_probe_dir": f"runs/{run_label}/packet_probe",
+            "connect_check_dir": f"reports/{run_label}_connect_check",
+            "poll_dir": f"reports/{run_label}_poll",
+            "sidecar_dir": f"reports/{run_label}_sidecar",
+            "run_archive": f"reports/{run_label}_sidecar_run.zip",
+        }
+    )
+    write_connector_sidecar_harness_plan(
+        out_dir=sidecar_plan_dir,
+        plan=sidecar_plan,
+    )
+    validate_connector_sidecar_harness_plan(
+        plan_path=sidecar_plan_dir,
+        out_dir=sidecar_plan_dir,
+    )
+    validate_connector_sidecar_harness_run(
+        plan_path=sidecar_plan_dir,
+        workspace_dir=root,
+        out_dir=sidecar_run_check_dir,
+    )
+    create_connector_sidecar_harness_run_archive(
+        plan_path=sidecar_plan_dir,
+        workspace_dir=root,
+        archive_path=sidecar_run_archive_path,
+    )
+    validate_connector_sidecar_harness_run_archive(
+        archive_path=sidecar_run_archive_path,
+        out_dir=sidecar_run_archive_check_dir,
     )
     return manifest
