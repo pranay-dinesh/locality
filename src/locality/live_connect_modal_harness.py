@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import stat
 import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from locality.live_connect_check import (
@@ -368,11 +369,17 @@ def _write_harness_validation_report(
 
 
 def _read_directory_members(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in root.rglob("*")
-        if path.is_file()
-    }
+    members: dict[str, bytes] = {}
+    for path in root.rglob("*"):
+        if not path.is_file():
+            continue
+        if path.is_symlink():
+            raise ValueError(f"evidence member must not be a symlink: {path.name}")
+        member_name = _safe_directory_member_name(root=root, path=path)
+        if member_name in members:
+            raise ValueError(f"evidence has duplicate file: {member_name}")
+        members[member_name] = path.read_bytes()
+    return members
 
 
 def _read_zip_members(
@@ -384,16 +391,43 @@ def _read_zip_members(
     total_size = 0
     with zipfile.ZipFile(archive_path) as archive:
         for info in archive.infolist():
+            member_name = _safe_zip_member_name(info)
             if info.is_dir():
                 continue
-            name = info.filename.replace("\\", "/")
-            if name.startswith("/") or ".." in Path(name).parts:
-                raise ValueError(f"unsafe archive member: {info.filename}")
             total_size += info.file_size
             if total_size > max_uncompressed_bytes:
                 raise ValueError("archive is too large to validate")
-            members[name] = archive.read(info)
+            if member_name in members:
+                raise ValueError(f"archive has duplicate file: {member_name}")
+            members[member_name] = archive.read(info)
     return members
+
+
+def _safe_directory_member_name(*, root: Path, path: Path) -> str:
+    try:
+        relative = path.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(f"evidence member escapes root: {path}") from exc
+    member_name = relative.as_posix()
+    return _safe_posix_member_name(member_name)
+
+
+def _safe_zip_member_name(info: zipfile.ZipInfo) -> str:
+    if stat.S_IFMT(info.external_attr >> 16) == stat.S_IFLNK:
+        raise ValueError(f"archive member must not be a symlink: {info.filename}")
+    return _safe_posix_member_name(info.filename)
+
+
+def _safe_posix_member_name(name: str) -> str:
+    if "\\" in name:
+        raise ValueError(f"archive member must use POSIX paths: {name}")
+    raw_path = PurePosixPath(name)
+    if raw_path.is_absolute():
+        raise ValueError(f"archive member must be relative: {name}")
+    parts = raw_path.parts
+    if not parts or any(part in {"", ".", ".."} or ":" in part for part in parts):
+        raise ValueError(f"archive member has unsafe path: {name}")
+    return raw_path.as_posix()
 
 
 def _check_evidence_present(

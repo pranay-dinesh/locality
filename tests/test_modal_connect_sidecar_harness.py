@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 import zipfile
 from pathlib import Path
 
@@ -232,6 +233,52 @@ def test_modal_connector_sidecar_harness_check_revalidates_nested_archive(
     assert report.status == "fail"
     failed = {check.name for check in report.checks if check.status == "fail"}
     assert "modal_harness_sidecar_run_archive" in failed
+
+
+def test_modal_connector_sidecar_harness_check_rejects_duplicate_zip_member(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    zip_path = tmp_path / "duplicate.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        for path in evidence_dir.rglob("*"):
+            if path.is_file():
+                archive.write(path, arcname=path.relative_to(evidence_dir))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            archive.writestr(
+                "runs/modal_sidecar_unit/modal_connector_sidecar_harness_manifest.json",
+                "{}",
+            )
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=zip_path,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    present = next(check for check in report.checks if check.name == "modal_harness_evidence_present")
+    assert present.status == "fail"
+    assert "duplicate file" in present.evidence
+
+
+def test_modal_connector_sidecar_harness_check_rejects_unsafe_zip_path(
+    tmp_path: Path,
+) -> None:
+    zip_path = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("../modal_connector_sidecar_harness_manifest.json", "{}")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=zip_path,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    present = next(check for check in report.checks if check.name == "modal_harness_evidence_present")
+    assert present.status == "fail"
+    assert "unsafe path" in present.evidence
 
 
 def write_harness_evidence(root: Path) -> dict[str, object]:
