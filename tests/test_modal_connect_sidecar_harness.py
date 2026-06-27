@@ -117,6 +117,7 @@ def test_modal_connector_sidecar_harness_check_accepts_directory_and_zip(
         "modal_harness_evidence_present",
         "modal_harness_manifest",
         "modal_harness_required_artifacts",
+        "modal_harness_sidecar_run_archive",
         "modal_harness_command_boundary",
         "modal_harness_validation_statuses",
         "modal_harness_raw_text_and_secret_absent",
@@ -198,6 +199,39 @@ def test_modal_connector_sidecar_harness_check_requires_connect_step(
     )
     assert boundary.status == "fail"
     assert "missing step: start_locality_connect" in boundary.evidence
+
+
+def test_modal_connector_sidecar_harness_check_revalidates_nested_archive(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    nested_archive = evidence_dir / "reports" / "modal_sidecar_unit_sidecar_run.zip"
+    _rewrite_zip_member(
+        source=nested_archive,
+        target=tmp_path / "tampered_sidecar_run.zip",
+        member_name="sidecar/sidecar_summary.json",
+        replacement=json.dumps(
+            {
+                "schema": "locality-connector-sidecar-summary-v1",
+                "status": "fail",
+                "mode": "dry-run",
+                "event_count": 2,
+                "latest_event": {"mode": "dry-run"},
+            },
+            sort_keys=True,
+        ).encode("utf-8"),
+    )
+    nested_archive.write_bytes((tmp_path / "tampered_sidecar_run.zip").read_bytes())
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    failed = {check.name for check in report.checks if check.status == "fail"}
+    assert "modal_harness_sidecar_run_archive" in failed
 
 
 def write_harness_evidence(root: Path) -> dict[str, object]:
@@ -405,3 +439,27 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
         out_dir=sidecar_run_archive_check_dir,
     )
     return manifest
+
+
+def _rewrite_zip_member(
+    *,
+    source: Path,
+    target: Path,
+    member_name: str,
+    replacement: bytes,
+) -> None:
+    with zipfile.ZipFile(source) as source_zip:
+        payloads = {
+            name: source_zip.read(name)
+            for name in source_zip.namelist()
+            if not name.endswith("/")
+        }
+    payloads[member_name] = replacement
+    with zipfile.ZipFile(
+        target,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+        compresslevel=9,
+    ) as target_zip:
+        for name, payload in sorted(payloads.items()):
+            target_zip.writestr(name, payload)

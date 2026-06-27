@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -12,6 +13,9 @@ from locality.live_connect_check import (
     _raw_text_and_secret_findings,
     _rollup_status,
     _shareable_path_label,
+)
+from locality.live_connect_harness_plan import (
+    validate_connector_sidecar_harness_run_archive,
 )
 
 MODAL_CONNECTOR_SIDECAR_HARNESS_MANIFEST_SCHEMA = (
@@ -245,10 +249,16 @@ def validate_modal_connector_sidecar_harness_evidence(
             "_sidecar_run_archive_check/connector_sidecar_harness_run_archive_check.json",
         ),
     )
+    sidecar_run_archive_member = _find_suffix_member(members, "_sidecar_run.zip")
     checks.extend(
         [
             _check_manifest(manifest_member, manifest),
             _check_required_harness_artifacts(members),
+            _check_nested_sidecar_run_archive(
+                members=members,
+                archive_member=sidecar_run_archive_member,
+                output_dir=output_dir,
+            ),
             _check_harness_command_boundary(manifest),
             _check_harness_validation_statuses(
                 connect_check=connect_check,
@@ -482,6 +492,53 @@ def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectC
         "pass",
         f"{len(required_suffixes)} required artifacts found",
         "Required harness artifacts are present.",
+    )
+
+
+def _check_nested_sidecar_run_archive(
+    *,
+    members: dict[str, bytes],
+    archive_member: str | None,
+    output_dir: Path,
+) -> LiveConnectCheck:
+    if archive_member is None:
+        return LiveConnectCheck(
+            "modal_harness_sidecar_run_archive",
+            "fail",
+            "sidecar run archive is missing",
+            "Regenerate the Modal harness packet with connect-sidecar-run-archive.",
+        )
+    with tempfile.TemporaryDirectory(prefix="locality-sidecar-run-archive-") as temp_dir:
+        archive_path = Path(temp_dir) / "sidecar_run.zip"
+        archive_path.write_bytes(members[archive_member])
+        try:
+            report = validate_connector_sidecar_harness_run_archive(
+                archive_path=archive_path,
+                out_dir=output_dir / "nested_sidecar_run_archive_check",
+            )
+        except Exception as exc:
+            return LiveConnectCheck(
+                "modal_harness_sidecar_run_archive",
+                "fail",
+                str(exc),
+                "Regenerate the nested sidecar run archive and Modal harness packet.",
+            )
+    if report.status != "pass":
+        failed = ", ".join(
+            check.name for check in report.checks if check.status == "fail"
+        )
+        evidence = failed or f"status={report.status}"
+        return LiveConnectCheck(
+            "modal_harness_sidecar_run_archive",
+            "fail" if report.status == "fail" else "warn",
+            evidence,
+            "Fix the nested sidecar run archive before sharing the Modal harness packet.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_sidecar_run_archive",
+        "pass",
+        archive_member,
+        "Nested sidecar run archive validates independently.",
     )
 
 

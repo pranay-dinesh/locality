@@ -954,6 +954,9 @@ Check the downloaded harness zip before sharing it:
 .venv\Scripts\locality.exe connect-sidecar-harness-check --evidence runs\<downloaded_zip>.zip --out reports\modal_connector_sidecar_harness_check --strict
 ```
 
+The harness check revalidates the nested sidecar run archive directly, so a
+stale archive-check report cannot hide a tampered sidecar packet.
+
 Package the downloaded zip:
 
 ```powershell

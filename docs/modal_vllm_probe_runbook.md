@@ -312,7 +312,9 @@ Before sharing the downloaded zip, validate the packet:
 The check verifies the harness manifest, required connect/poll/sidecar artifacts,
 the provider-neutral sidecar run plan, the nested sidecar run archive and
 archive-check report, dry-run command boundary, validation statuses, and
-raw-text/secret absence in the JSON summaries.
+raw-text/secret absence in the JSON summaries. It revalidates the embedded
+sidecar run archive directly, so a stale archive-check report cannot hide a
+tampered nested packet.
 
 ## Tool-Wait Prefix Prewarm Experiment
 
