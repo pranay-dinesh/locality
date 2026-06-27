@@ -150,6 +150,18 @@ To turn the checked-in skewed Modal evidence summary into a shareable proof arti
 locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 ```
 
+When you run multiple Modal packets, summarize the repeats before making a
+performance claim:
+
+```powershell
+locality agent-locality-repeat-summary --evidence runs\<first_zip>.zip --evidence runs\<second_zip>.zip --out reports\agent_locality_repeat_summary
+```
+
+The repeat summary writes `agent_locality_repeat_summary.json`,
+`agent_locality_repeat_summary.md`, and `agent_locality_repeat_results.tsv`.
+Use it to distinguish stable routing/cache mechanics from latency variance;
+winners are policy candidates that still need provider-specific validation.
+
 The current proof report is
 `reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`. It records
 only aggregate routing counters, latency summaries, token counts, and worker id

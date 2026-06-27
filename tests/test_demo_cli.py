@@ -34,6 +34,7 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
         "policy-autotune",
         "autolocality-suite",
         "agent-locality-proof",
+        "agent-locality-repeat-summary",
         "agent-locality-compare",
     ):
         assert command in result.output

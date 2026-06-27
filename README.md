@@ -830,6 +830,16 @@ Package the downloaded zip:
 .venv\Scripts\locality.exe agent-locality-proof --evidence runs\<downloaded_zip>.zip --out reports\agent_locality_skewed_proof_live --run-url <modal_run_url>
 ```
 
+When you have two or more validation zips, aggregate them before making a
+claim:
+
+```powershell
+.venv\Scripts\locality.exe agent-locality-repeat-summary --evidence runs\<first_zip>.zip --evidence runs\<second_zip>.zip --out reports\agent_locality_repeat_summary
+```
+
+The repeat summary writes JSON, Markdown, and TSV artifacts that separate
+stable routing/cache mechanics from noisy latency or duration outcomes.
+
 ### Workflow 7: Generate Public Demo Material
 
 Use this before posting or sending screenshots.
@@ -913,6 +923,7 @@ packs, and live validation packets.
 | `locality autolocality-suite` | Run policy autotune across scenario directories and write suite results plus failure modes. |
 | `locality policy-validation-ledger` | Join an offline prediction to live or recorded validation evidence. |
 | `locality agent-locality-proof` | Package skewed validation evidence into a concise proof report. |
+| `locality agent-locality-repeat-summary` | Aggregate repeated skewed validation packets into JSON/Markdown/TSV evidence that separates stable routing mechanics from latency variance. |
 | `locality agent-locality-compare` | Combine single-policy live probe summaries into a side-by-side locality, balance, and latency report. |
 
 ### Archived/Internal Commands
@@ -1227,6 +1238,7 @@ src/locality/
   policy_probe_compare.py    Compare single-policy live probe summaries
   policy_validation.py       Prediction vs validation ledger
   policy_proof.py            Skewed locality proof packager
+  policy_repeat_summary.py   Repeat live validation aggregator
   trace_check.py             Sanitized trace privacy/replayability preflight
   cli.py                     Typer CLI exposed as locality
   advisor.py                 Advanced import/scoring/reporting substrate

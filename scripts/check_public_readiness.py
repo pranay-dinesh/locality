@@ -80,6 +80,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "policy-validation-ledger",
     "policy-autotune",
     "agent-locality-proof",
+    "agent-locality-repeat-summary",
     "agent-locality-compare",
 )
 

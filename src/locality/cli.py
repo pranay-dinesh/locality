@@ -124,6 +124,7 @@ from locality.policy_pack import (
 )
 from locality.policy_probe_compare import run_agent_locality_probe_comparison
 from locality.policy_proof import run_agent_locality_skewed_proof
+from locality.policy_repeat_summary import run_agent_locality_repeat_summary
 from locality.policy_replay import (
     DEFAULT_POLICY_SWEEP_LEASE_MS,
     REPLAY_POLICIES,
@@ -3796,6 +3797,13 @@ def _format_cli_pct(value: Any) -> str:
     return _format_cli_number(value, suffix="%")
 
 
+def _cli_delta_pct(value: Any) -> str:
+    try:
+        return f"{float(value):+.1f}%"
+    except (TypeError, ValueError):
+        return "n/a"
+
+
 @advisor_app.command("brief")
 def advisor_brief_cmd(
     study: Path = typer.Option(
@@ -4662,6 +4670,61 @@ def agent_locality_proof_cmd(
     console.print(f"Recommendation: {proof.recommendation['policy_label']}")
     console.print(str(proof.recommendation["why"]), soft_wrap=True)
     console.print(f"Report: {proof.out_dir}")
+
+
+@app.command("agent-locality-repeat-summary")
+def agent_locality_repeat_summary_cmd(
+    evidence: list[Path] = typer.Option(
+        ...,
+        "--evidence",
+        "-e",
+        help=(
+            "Modal agent-locality lease evidence zip, directory, or "
+            "agent_locality_lease_comparison_summary.json path. Repeat for each run."
+        ),
+    ),
+    out: Path = typer.Option(..., "--out", help="Output repeat summary directory."),
+) -> None:
+    """Aggregate repeated skewed agent-locality evidence packets."""
+
+    try:
+        summary = run_agent_locality_repeat_summary(
+            evidence_paths=evidence,
+            out_dir=out,
+        )
+    except Exception as exc:
+        console.print(f"[red]Agent locality repeat summary failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    table = Table(title="Agent Locality Repeat Summary")
+    table.add_column("Run", justify="right")
+    table.add_column("p95 rank", justify="right")
+    table.add_column("Duration rank", justify="right")
+    table.add_column("Lease p95", justify="right")
+    table.add_column("vs affinity", justify="right")
+    table.add_column("vs RR", justify="right")
+    table.add_column("Switches", justify="right")
+    for run in summary.runs:
+        lease = run.policies["agent-locality-lease"]
+        table.add_row(
+            str(run.index),
+            str(run.lease_p95_rank),
+            str(run.lease_duration_rank),
+            f"{lease.latency_p95_ms:.3f} ms",
+            _cli_delta_pct(run.lease_vs_session_affinity["latency_p95_ms"]["delta_pct"]),
+            _cli_delta_pct(run.lease_vs_round_robin["latency_p95_ms"]["delta_pct"]),
+            str(lease.session_worker_switch_count),
+        )
+    console.print(table)
+    console.print(f"Status: {summary.recommendation['status']}")
+    console.print(str(summary.recommendation["why"]), soft_wrap=True)
+    console.print(
+        "Win counts: "
+        f"p95 best {summary.win_counts['lease_p95_best_count']}/{summary.run_count}, "
+        f"duration best {summary.win_counts['lease_duration_best_count']}/"
+        f"{summary.run_count}"
+    )
+    console.print(f"Report: {summary.out_dir}")
 
 
 @app.command("agent-locality-compare")
