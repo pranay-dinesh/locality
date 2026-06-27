@@ -296,6 +296,16 @@ This is evidence automation only. The sidecar remains dry-run, dedupes by
 It does not mutate provider runtime state, KV cache state, production routing,
 GPU allocation, or external deployment policy.
 
+Before sharing the downloaded zip, validate the packet:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-harness-check --evidence runs\<downloaded_zip>.zip --out reports\modal_connector_sidecar_harness_check --strict
+```
+
+The check verifies the harness manifest, required connect/poll/sidecar
+artifacts, dry-run command boundary, validation statuses, and raw-text/secret
+absence in the JSON summaries.
+
 ## Tool-Wait Prefix Prewarm Experiment
 
 Session affinity and prompt layout improve repeated turns, but the first

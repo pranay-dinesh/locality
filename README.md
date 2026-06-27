@@ -902,6 +902,12 @@ plus connect, poll, sidecar, check, and log artifacts. Treat it as evidence that
 the external connector loop can run against a cloud GPU sandbox, not as
 production policy automation.
 
+Check the downloaded harness zip before sharing it:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-harness-check --evidence runs\<downloaded_zip>.zip --out reports\modal_connector_sidecar_harness_check --strict
+```
+
 Package the downloaded zip:
 
 ```powershell
@@ -990,6 +996,7 @@ packs, and live validation packets.
 | `locality connect-poll-check` | Validate connector-poll history, fingerprints, and automation hints before trusting them. |
 | `locality connect-sidecar` | Dedupe connector poll action plans and write dry-run sidecar event/summary artifacts. |
 | `locality connect-sidecar-check` | Validate sidecar logs for Locality-only commands, privacy, and non-mutating boundaries. |
+| `locality connect-sidecar-harness-check` | Validate a Modal connector-sidecar harness zip or extracted directory. |
 | `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
 | `locality connect-validate` | Join a checked Locality Connect prediction to live comparison evidence. |
 | `locality connect-archive` | Zip a checked Locality Connect validation packet for review. |

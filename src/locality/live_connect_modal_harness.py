@@ -1,13 +1,36 @@
 from __future__ import annotations
 
 import json
+import zipfile
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+from locality.live_connect_check import (
+    LiveConnectCheck,
+    _raw_text_and_secret_findings,
+    _rollup_status,
+    _shareable_path_label,
+)
 
 MODAL_CONNECTOR_SIDECAR_HARNESS_MANIFEST_SCHEMA = (
     "locality-modal-connector-sidecar-harness-manifest-v1"
 )
+MODAL_CONNECTOR_SIDECAR_HARNESS_CHECK_SCHEMA = (
+    "locality-modal-connector-sidecar-harness-check-v1"
+)
+Status = Literal["pass", "warn", "fail"]
+MAX_MODAL_HARNESS_EVIDENCE_BYTES = 80 * 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ModalConnectorSidecarHarnessValidationReport:
+    generated_at_utc: str
+    status: Status
+    evidence_path: Path
+    checks: tuple[LiveConnectCheck, ...]
+    outputs: dict[str, Path]
 
 
 def build_modal_connector_sidecar_harness_manifest(
@@ -147,6 +170,427 @@ def write_modal_connector_sidecar_harness_manifest(
     )
 
 
+def validate_modal_connector_sidecar_harness_evidence(
+    *,
+    evidence_path: Path,
+    out_dir: Path | None = None,
+    max_uncompressed_bytes: int = MAX_MODAL_HARNESS_EVIDENCE_BYTES,
+) -> ModalConnectorSidecarHarnessValidationReport:
+    """Validate Modal connector-sidecar harness evidence from a zip or directory."""
+
+    output_dir = out_dir or evidence_path.parent / f"{evidence_path.stem}_harness_check"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    checks: list[LiveConnectCheck] = []
+    members: dict[str, bytes] = {}
+    evidence_error: str | None = None
+    if not evidence_path.exists():
+        evidence_error = "evidence path is missing"
+    elif evidence_path.is_dir():
+        try:
+            members = _read_directory_members(evidence_path)
+        except OSError as exc:
+            evidence_error = str(exc)
+    elif evidence_path.suffix.lower() == ".zip":
+        if not zipfile.is_zipfile(evidence_path):
+            evidence_error = "evidence path is not a zip file"
+        else:
+            try:
+                members = _read_zip_members(
+                    evidence_path,
+                    max_uncompressed_bytes=max_uncompressed_bytes,
+                )
+            except (OSError, zipfile.BadZipFile, ValueError) as exc:
+                evidence_error = str(exc)
+    else:
+        evidence_error = "evidence path must be a directory or .zip file"
+
+    checks.append(_check_evidence_present(evidence_path, evidence_error, members))
+    manifest_member = _find_unique_member(
+        members,
+        "modal_connector_sidecar_harness_manifest.json",
+    )
+    manifest = _load_member_json(members, manifest_member)
+    connect_check = _load_member_json(
+        members,
+        _find_suffix_member(members, "_connect_check/live_connect_check.json"),
+    )
+    poll_check = _load_member_json(
+        members,
+        _find_suffix_member(members, "_poll/connector_poll_check.json"),
+    )
+    sidecar_check = _load_member_json(
+        members,
+        _find_suffix_member(members, "_sidecar/sidecar_check.json"),
+    )
+    poll_summary = _load_member_json(
+        members,
+        _find_suffix_member(members, "_poll/connector_poll_summary.json"),
+    )
+    sidecar_summary = _load_member_json(
+        members,
+        _find_suffix_member(members, "_sidecar/sidecar_summary.json"),
+    )
+    checks.extend(
+        [
+            _check_manifest(manifest_member, manifest),
+            _check_required_harness_artifacts(members),
+            _check_harness_command_boundary(manifest),
+            _check_harness_validation_statuses(
+                connect_check=connect_check,
+                poll_check=poll_check,
+                sidecar_check=sidecar_check,
+            ),
+            _check_harness_privacy(
+                manifest=manifest,
+                connect_check=connect_check,
+                poll_check=poll_check,
+                sidecar_check=sidecar_check,
+                poll_summary=poll_summary,
+                sidecar_summary=sidecar_summary,
+            ),
+        ]
+    )
+    report = ModalConnectorSidecarHarnessValidationReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=_rollup_status(tuple(checks)),
+        evidence_path=evidence_path,
+        checks=tuple(checks),
+        outputs={
+            "json": output_dir / "modal_connector_sidecar_harness_check.json",
+            "markdown": output_dir / "modal_connector_sidecar_harness_check.md",
+        },
+    )
+    _write_harness_validation_report(report)
+    return report
+
+
+def modal_connector_sidecar_harness_validation_report_to_dict(
+    report: ModalConnectorSidecarHarnessValidationReport,
+) -> dict[str, Any]:
+    return {
+        "schema": MODAL_CONNECTOR_SIDECAR_HARNESS_CHECK_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "evidence_path": _shareable_path_label(
+            report.evidence_path,
+            placeholder="<redacted-modal-harness-evidence>",
+        ),
+        "checks": [
+            {
+                "name": check.name,
+                "status": check.status,
+                "evidence": check.evidence,
+                "remediation": check.remediation,
+            }
+            for check in report.checks
+        ],
+        "outputs": {
+            key: _shareable_path_label(path, placeholder=f"<redacted-{key}-output>")
+            for key, path in report.outputs.items()
+        },
+    }
+
+
+def render_modal_connector_sidecar_harness_validation_markdown(
+    report: ModalConnectorSidecarHarnessValidationReport,
+) -> str:
+    lines = [
+        "# Modal Connector Sidecar Harness Check",
+        "",
+        f"Status: `{report.status}`",
+        "Evidence: `"
+        + _shareable_path_label(
+            report.evidence_path,
+            placeholder="<redacted-modal-harness-evidence>",
+        )
+        + "`",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---:|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=check.name,
+                status=check.status,
+                evidence=_escape_table(check.evidence),
+                remediation=_escape_table(check.remediation),
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _write_harness_validation_report(
+    report: ModalConnectorSidecarHarnessValidationReport,
+) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(
+            modal_connector_sidecar_harness_validation_report_to_dict(report),
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_modal_connector_sidecar_harness_validation_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def _read_directory_members(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+def _read_zip_members(
+    archive_path: Path,
+    *,
+    max_uncompressed_bytes: int,
+) -> dict[str, bytes]:
+    members: dict[str, bytes] = {}
+    total_size = 0
+    with zipfile.ZipFile(archive_path) as archive:
+        for info in archive.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename.replace("\\", "/")
+            if name.startswith("/") or ".." in Path(name).parts:
+                raise ValueError(f"unsafe archive member: {info.filename}")
+            total_size += info.file_size
+            if total_size > max_uncompressed_bytes:
+                raise ValueError("archive is too large to validate")
+            members[name] = archive.read(info)
+    return members
+
+
+def _check_evidence_present(
+    evidence_path: Path,
+    evidence_error: str | None,
+    members: dict[str, bytes],
+) -> LiveConnectCheck:
+    if evidence_error is not None:
+        return LiveConnectCheck(
+            "modal_harness_evidence_present",
+            "fail",
+            evidence_error,
+            "Provide the zip or extracted directory from the Modal connector-sidecar harness.",
+        )
+    if not members:
+        return LiveConnectCheck(
+            "modal_harness_evidence_present",
+            "fail",
+            "no files found",
+            "Provide a non-empty Modal connector-sidecar harness packet.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_evidence_present",
+        "pass",
+        f"{len(members)} files found for "
+        + _shareable_path_label(
+            evidence_path,
+            placeholder="<redacted-modal-harness-evidence>",
+        ),
+        "Evidence packet is present.",
+    )
+
+
+def _check_manifest(
+    manifest_member: str | None,
+    manifest: dict[str, Any],
+) -> LiveConnectCheck:
+    failures = []
+    if manifest_member is None:
+        failures.append("manifest=missing")
+    if manifest.get("schema") != MODAL_CONNECTOR_SIDECAR_HARNESS_MANIFEST_SCHEMA:
+        failures.append(f"schema={manifest.get('schema')!r}")
+    if manifest.get("dry_run_only") is not True:
+        failures.append(f"dry_run_only={manifest.get('dry_run_only')!r}")
+    if manifest.get("runtime_mutation_allowed") is not False:
+        failures.append(
+            f"runtime_mutation_allowed={manifest.get('runtime_mutation_allowed')!r}"
+        )
+    if manifest.get("provider_mutation_allowed") is not False:
+        failures.append(
+            f"provider_mutation_allowed={manifest.get('provider_mutation_allowed')!r}"
+        )
+    provider = _dict_value(manifest.get("provider_context"))
+    if provider.get("provider_label") != "modal":
+        failures.append(f"provider_label={provider.get('provider_label')!r}")
+    if failures:
+        return LiveConnectCheck(
+            "modal_harness_manifest",
+            "fail",
+            ", ".join(failures),
+            "Regenerate the harness packet with the current Modal connector-sidecar harness.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_manifest",
+        "pass",
+        f"manifest={manifest_member}",
+        "Harness manifest is present and non-mutating.",
+    )
+
+
+def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectCheck:
+    required_suffixes = (
+        "modal_connector_sidecar_harness_manifest.json",
+        "modal_connector_sidecar_harness_manifest.md",
+        "_connect_check/live_connect_check.json",
+        "_poll/connector_poll_check.json",
+        "_poll/connector_poll_summary.json",
+        "_sidecar/sidecar_check.json",
+        "_sidecar/sidecar_summary.json",
+    )
+    missing = [suffix for suffix in required_suffixes if _find_suffix_member(members, suffix) is None]
+    if missing:
+        return LiveConnectCheck(
+            "modal_harness_required_artifacts",
+            "fail",
+            "missing: " + ", ".join(missing),
+            "Regenerate the harness packet after all connect, poll, and sidecar checks complete.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_required_artifacts",
+        "pass",
+        f"{len(required_suffixes)} required artifacts found",
+        "Required harness artifacts are present.",
+    )
+
+
+def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectCheck:
+    command_steps = [item for item in _list_value(manifest.get("command_steps")) if isinstance(item, dict)]
+    commands = [str(item.get("command") or "") for item in command_steps]
+    failures = []
+    required_fragments = (
+        "locality.cli connect",
+        "locality.cli connect-check",
+        "locality.cli connect-poll",
+        "locality.cli connect-poll-check",
+        "locality.cli connect-sidecar",
+        "locality.cli connect-sidecar-check",
+    )
+    for fragment in required_fragments:
+        if not any(fragment in command for command in commands):
+            failures.append(f"missing command: {fragment}")
+            break
+    if not any("--dry-run" in command for command in commands if "connect-sidecar" in command):
+        failures.append("connect-sidecar.--dry-run=missing")
+    if any("--execute" in command for command in commands):
+        failures.append("connect-sidecar.--execute=present")
+    if manifest.get("sidecar_execute_mode") != "dry-run":
+        failures.append(f"sidecar_execute_mode={manifest.get('sidecar_execute_mode')!r}")
+    if failures:
+        return LiveConnectCheck(
+            "modal_harness_command_boundary",
+            "fail",
+            ", ".join(failures),
+            "Harness command manifest must run the connector sidecar in dry-run mode only.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_command_boundary",
+        "pass",
+        f"{len(commands)} command steps recorded with dry-run sidecar",
+        "Harness command boundary is explicit.",
+    )
+
+
+def _check_harness_validation_statuses(
+    *,
+    connect_check: dict[str, Any],
+    poll_check: dict[str, Any],
+    sidecar_check: dict[str, Any],
+) -> LiveConnectCheck:
+    failures = []
+    if connect_check.get("status") == "fail":
+        failures.append("connect_check.status=fail")
+    if not connect_check:
+        failures.append("connect_check=missing")
+    if poll_check.get("status") != "pass":
+        failures.append(f"poll_check.status={poll_check.get('status')!r}")
+    if sidecar_check.get("status") != "pass":
+        failures.append(f"sidecar_check.status={sidecar_check.get('status')!r}")
+    if failures:
+        return LiveConnectCheck(
+            "modal_harness_validation_statuses",
+            "fail",
+            ", ".join(failures),
+            "Rerun the harness after fixing failed connector, poll, or sidecar checks.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_validation_statuses",
+        "pass",
+        (
+            f"connect={connect_check.get('status')}, "
+            f"poll={poll_check.get('status')}, "
+            f"sidecar={sidecar_check.get('status')}"
+        ),
+        "Harness validation checks passed.",
+    )
+
+
+def _check_harness_privacy(
+    *,
+    manifest: dict[str, Any],
+    connect_check: dict[str, Any],
+    poll_check: dict[str, Any],
+    sidecar_check: dict[str, Any],
+    poll_summary: dict[str, Any],
+    sidecar_summary: dict[str, Any],
+) -> LiveConnectCheck:
+    findings: list[str] = []
+    for label, payload in (
+        ("modal_connector_sidecar_harness_manifest.json", manifest),
+        ("live_connect_check.json", connect_check),
+        ("connector_poll_check.json", poll_check),
+        ("sidecar_check.json", sidecar_check),
+        ("connector_poll_summary.json", poll_summary),
+        ("sidecar_summary.json", sidecar_summary),
+    ):
+        findings.extend(_raw_text_and_secret_findings(payload, path=label))
+    if findings:
+        return LiveConnectCheck(
+            "modal_harness_raw_text_and_secret_absent",
+            "fail",
+            "; ".join(findings[:5]),
+            "Remove raw text fields, local paths, or secrets and regenerate the harness packet.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_raw_text_and_secret_absent",
+        "pass",
+        "checked manifest and connector/poll/sidecar JSON summaries",
+        "No raw text fields, local paths, or common secret patterns were found.",
+    )
+
+
+def _find_unique_member(members: dict[str, bytes], suffix: str) -> str | None:
+    matches = [name for name in members if name.endswith(suffix)]
+    if len(matches) != 1:
+        return None
+    return matches[0]
+
+
+def _find_suffix_member(members: dict[str, bytes], suffix: str) -> str | None:
+    matches = [name for name in members if name.endswith(suffix)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _load_member_json(
+    members: dict[str, bytes],
+    member: str | None,
+) -> dict[str, Any]:
+    if member is None:
+        return {}
+    try:
+        payload = json.loads(members[member].decode("utf-8-sig"))
+    except (KeyError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def _dict_value(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
@@ -159,3 +603,7 @@ def _format_text(value: Any) -> str:
     if value is None:
         return "n/a"
     return str(value).replace("|", "\\|")
+
+
+def _escape_table(value: str) -> str:
+    return value.replace("|", "\\|").replace("\n", " ")

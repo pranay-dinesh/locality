@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import json
+import zipfile
 from pathlib import Path
 
+from typer.testing import CliRunner
+
+from locality.cli import app
 from locality.live_connect_modal_harness import (
+    MODAL_CONNECTOR_SIDECAR_HARNESS_CHECK_SCHEMA,
     MODAL_CONNECTOR_SIDECAR_HARNESS_MANIFEST_SCHEMA,
     build_modal_connector_sidecar_harness_manifest,
     render_modal_connector_sidecar_harness_markdown,
+    validate_modal_connector_sidecar_harness_evidence,
 )
 
 
@@ -72,3 +79,182 @@ def test_modal_connect_sidecar_script_uses_dry_run_sidecar_loop() -> None:
     assert "\"--execute\"" not in script
     assert "\"--provider-label\",\n            \"modal\"" in script
     assert "build_modal_connector_sidecar_harness_manifest" in script
+
+
+def test_modal_connector_sidecar_harness_check_accepts_directory_and_zip(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "dir-check",
+    )
+
+    assert report.status == "pass"
+    payload = json.loads(
+        (tmp_path / "dir-check" / "modal_connector_sidecar_harness_check.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert payload["schema"] == MODAL_CONNECTOR_SIDECAR_HARNESS_CHECK_SCHEMA
+    assert payload["evidence_path"] == "<redacted-modal-harness-evidence>"
+    assert {
+        check["name"] for check in payload["checks"] if check["status"] == "pass"
+    } >= {
+        "modal_harness_evidence_present",
+        "modal_harness_manifest",
+        "modal_harness_required_artifacts",
+        "modal_harness_command_boundary",
+        "modal_harness_validation_statuses",
+        "modal_harness_raw_text_and_secret_absent",
+    }
+
+    zip_path = tmp_path / "evidence.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        for path in evidence_dir.rglob("*"):
+            if path.is_file():
+                archive.write(path, arcname=path.relative_to(evidence_dir))
+
+    cli_result = CliRunner().invoke(
+        app,
+        [
+            "connect-sidecar-harness-check",
+            "--evidence",
+            str(zip_path),
+            "--out",
+            str(tmp_path / "zip-check"),
+            "--strict",
+        ],
+    )
+
+    assert cli_result.exit_code == 0, cli_result.output
+    assert "Modal Connector Sidecar Harness Check" in cli_result.output
+
+
+def test_modal_connector_sidecar_harness_check_rejects_execute_mode(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["sidecar_execute_mode"] = "execute"
+    manifest["command_steps"][-2]["command"] = manifest["command_steps"][-2][
+        "command"
+    ].replace("--dry-run", "--execute")
+    (
+        evidence_dir
+        / "runs"
+        / "modal_vllm_connect_sidecar_20260101T000000Z"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    result = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert result.status == "fail"
+    failed = {check.name for check in result.checks if check.status == "fail"}
+    assert "modal_harness_command_boundary" in failed
+
+
+def write_harness_evidence(root: Path) -> dict[str, object]:
+    run_label = "modal_vllm_connect_sidecar_20260101T000000Z"
+    run_root = root / "runs" / run_label
+    connect_check_dir = root / "reports" / f"{run_label}_connect_check"
+    poll_dir = root / "reports" / f"{run_label}_poll"
+    sidecar_dir = root / "reports" / f"{run_label}_sidecar"
+    command_steps = [
+        {
+            "name": "start_locality_connect",
+            "command": (
+                "python -m locality.cli connect --provider-label modal "
+                "--out runs/example/connect"
+            ),
+        },
+        {
+            "name": "connect_check",
+            "command": (
+                "python -m locality.cli connect-check --run runs/example/connect "
+                "--out reports/example_connect_check"
+            ),
+        },
+        {
+            "name": "connect_poll",
+            "command": (
+                "python -m locality.cli connect-poll --connector http://127.0.0.1:8088 "
+                "--out reports/example_poll --watch --max-samples 2"
+            ),
+        },
+        {
+            "name": "connect_poll_check",
+            "command": (
+                "python -m locality.cli connect-poll-check --poll-dir "
+                "reports/example_poll --strict"
+            ),
+        },
+        {
+            "name": "connect_sidecar",
+            "command": (
+                "python -m locality.cli connect-sidecar --poll-dir reports/example_poll "
+                "--out reports/example_sidecar --dry-run --watch --max-samples 2"
+            ),
+        },
+        {
+            "name": "connect_sidecar_check",
+            "command": (
+                "python -m locality.cli connect-sidecar-check --sidecar-dir "
+                "reports/example_sidecar --strict"
+            ),
+        },
+    ]
+    manifest = build_modal_connector_sidecar_harness_manifest(
+        run_label=run_label,
+        model="Qwen/Qwen2.5-1.5B-Instruct",
+        calls=12,
+        max_tokens=96,
+        static_context_repetitions=48,
+        poll_samples=2,
+        sidecar_iterations=2,
+        command_steps=command_steps,
+        artifacts={
+            "run_root": f"runs/{run_label}",
+            "connect_check_dir": f"reports/{run_label}_connect_check",
+            "poll_dir": f"reports/{run_label}_poll",
+            "sidecar_dir": f"reports/{run_label}_sidecar",
+        },
+    )
+    run_root.mkdir(parents=True, exist_ok=True)
+    connect_check_dir.mkdir(parents=True, exist_ok=True)
+    poll_dir.mkdir(parents=True, exist_ok=True)
+    sidecar_dir.mkdir(parents=True, exist_ok=True)
+    (run_root / "modal_connector_sidecar_harness_manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (run_root / "modal_connector_sidecar_harness_manifest.md").write_text(
+        render_modal_connector_sidecar_harness_markdown(manifest),
+        encoding="utf-8",
+    )
+    (connect_check_dir / "live_connect_check.json").write_text(
+        json.dumps({"schema": "locality-live-connect-check-v1", "status": "warn"}),
+        encoding="utf-8",
+    )
+    (poll_dir / "connector_poll_check.json").write_text(
+        json.dumps({"schema": "locality-live-connector-poll-check-v1", "status": "pass"}),
+        encoding="utf-8",
+    )
+    (poll_dir / "connector_poll_summary.json").write_text(
+        json.dumps({"schema": "locality-live-connector-poll-history-summary-v1"}),
+        encoding="utf-8",
+    )
+    (sidecar_dir / "sidecar_check.json").write_text(
+        json.dumps({"schema": "locality-connector-sidecar-check-v1", "status": "pass"}),
+        encoding="utf-8",
+    )
+    (sidecar_dir / "sidecar_summary.json").write_text(
+        json.dumps({"schema": "locality-connector-sidecar-summary-v1"}),
+        encoding="utf-8",
+    )
+    return manifest

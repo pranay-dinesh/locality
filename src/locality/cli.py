@@ -109,6 +109,10 @@ from locality.live_connect_check import (
     validate_live_connector_poll,
     validate_live_connect_run,
 )
+from locality.live_connect_modal_harness import (
+    ModalConnectorSidecarHarnessValidationReport,
+    validate_modal_connector_sidecar_harness_evidence,
+)
 from locality.live_connect_sidecar import (
     LiveConnectorSidecarValidationReport,
     run_live_connector_sidecar,
@@ -2138,6 +2142,59 @@ def _print_live_connector_sidecar_validation(
     validation: LiveConnectorSidecarValidationReport,
 ) -> None:
     table = Table(title="Locality Connector Sidecar Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
+
+
+@app.command("connect-sidecar-harness-check")
+def connect_sidecar_harness_check_cmd(
+    evidence: Path = typer.Option(
+        ...,
+        "--evidence",
+        help="Modal connector-sidecar harness zip or extracted directory.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for modal_connector_sidecar_harness_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate a Modal connector-sidecar harness evidence packet."""
+
+    try:
+        validation = validate_modal_connector_sidecar_harness_evidence(
+            evidence_path=evidence,
+            out_dir=out,
+        )
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar harness check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_modal_connector_sidecar_harness_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_modal_connector_sidecar_harness_validation(
+    validation: ModalConnectorSidecarHarnessValidationReport,
+) -> None:
+    table = Table(title="Modal Connector Sidecar Harness Check")
     table.add_column("Check")
     table.add_column("Status", no_wrap=True)
     table.add_column("Evidence")
