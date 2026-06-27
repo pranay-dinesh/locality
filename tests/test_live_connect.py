@@ -17,6 +17,11 @@ from locality.live_connect_archive import (
 )
 from locality.live_connect_check import LIVE_CONNECT_CHECK_SCHEMA
 from locality.live_connect_check import LIVE_CONNECTOR_POLL_CHECK_SCHEMA
+from locality.live_connect_sidecar import (
+    LIVE_CONNECTOR_SIDECAR_CHECK_SCHEMA,
+    LIVE_CONNECTOR_SIDECAR_EVENT_SCHEMA,
+    LIVE_CONNECTOR_SIDECAR_SUMMARY_SCHEMA,
+)
 from locality.live_connect import (
     CURRENT_RECOMMENDATION_SCHEMA,
     LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
@@ -1742,6 +1747,97 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "poll_history_consistency",
             "poll_action_plan_boundary",
             "poll_raw_text_and_secret_absent",
+        }
+        sidecar_dir = tmp_path / "connector-sidecar"
+        sidecar = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar",
+                "--poll-dir",
+                str(poll_dir),
+                "--out",
+                str(sidecar_dir),
+            ],
+        )
+        assert sidecar.exit_code == 0, sidecar.output
+        assert "Locality Connector Sidecar" in sidecar.output
+        sidecar_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        assert len(sidecar_events) == 1
+        assert sidecar_events[0]["schema"] == LIVE_CONNECTOR_SIDECAR_EVENT_SCHEMA
+        assert sidecar_events[0]["status"] == "dry_run_planned"
+        assert sidecar_events[0]["mode"] == "dry-run"
+        assert sidecar_events[0]["decision_fingerprint"] == poll_snapshot[
+            "decision_fingerprint"
+        ]
+        assert sidecar_events[0]["runtime_mutation_allowed"] is False
+        assert sidecar_events[0]["provider_mutation_allowed"] is False
+        assert sidecar_events[0]["poll_dir"] == "<redacted-connector-poll-dir>"
+        assert all(
+            command["command_template"].startswith("locality ")
+            for command in sidecar_events[0]["commands"]
+        )
+        assert any(
+            command["status"] == "placeholder_required"
+            for command in sidecar_events[0]["commands"]
+        )
+        sidecar_again = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar",
+                "--poll-dir",
+                str(poll_dir),
+                "--out",
+                str(sidecar_dir),
+            ],
+        )
+        assert sidecar_again.exit_code == 0, sidecar_again.output
+        sidecar_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        assert len(sidecar_events) == 2
+        assert sidecar_events[1]["status"] == "skipped_duplicate"
+        assert sidecar_events[1]["decision_fingerprint"] == poll_snapshot[
+            "decision_fingerprint"
+        ]
+        sidecar_summary = json.loads(
+            (sidecar_dir / "sidecar_summary.json").read_text(encoding="utf-8")
+        )
+        assert sidecar_summary["schema"] == LIVE_CONNECTOR_SIDECAR_SUMMARY_SCHEMA
+        assert sidecar_summary["status"] == "pass"
+        assert sidecar_summary["event_count"] == 2
+        assert sidecar_summary["dry_run_planned_count"] == 1
+        assert sidecar_summary["duplicate_skip_count"] == 1
+        assert sidecar_summary["latest_event"]["status"] == "skipped_duplicate"
+        assert sidecar_summary["processed_decision_fingerprints"] == [
+            poll_snapshot["decision_fingerprint"]
+        ]
+        assert "Locality Connector Sidecar" in (
+            sidecar_dir / "sidecar_summary.md"
+        ).read_text(encoding="utf-8")
+        sidecar_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--strict",
+            ],
+        )
+        assert sidecar_checked.exit_code == 0, sidecar_checked.output
+        sidecar_check = json.loads(
+            (sidecar_dir / "sidecar_check.json").read_text(encoding="utf-8")
+        )
+        assert sidecar_check["schema"] == LIVE_CONNECTOR_SIDECAR_CHECK_SCHEMA
+        assert sidecar_check["status"] == "pass"
+        assert sidecar_check["sidecar_dir"] == "<redacted-connector-sidecar-dir>"
+        assert {
+            check["name"]
+            for check in sidecar_check["checks"]
+            if check["status"] == "pass"
+        } >= {
+            "sidecar_artifacts_present",
+            "sidecar_artifact_schemas",
+            "sidecar_summary_consistency",
+            "sidecar_control_boundary",
+            "sidecar_raw_text_and_secret_absent",
         }
         selected_tampered_summary = {
             **poll_summary,

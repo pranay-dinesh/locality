@@ -351,6 +351,43 @@ automation-event dedupe state, and raw-text/secret absence. It also verifies
 that the latest poll summary matches the history row for candidate,
 selected-policy, and action-plan fields.
 
+Run the sidecar loop over a validated poll directory:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar --poll-dir reports\locality_connector_poll --out reports\locality_connector_sidecar
+```
+
+Or let the sidecar invoke one poll first:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar --connector http://127.0.0.1:8088 --out reports\locality_connector_sidecar
+```
+
+The sidecar records `sidecar_events.jsonl/.tsv` and
+`sidecar_summary.json/.md`. Each event includes the redacted poll source,
+`decision_fingerprint`, poll-check status, automation trigger, action-plan
+action, command count, and a reason such as `dry_run_planned`,
+`skipped_duplicate`, `placeholder_required`, or `blocked_runtime_mutation`.
+Repeated fingerprints are skipped after the first planned/executed/blocking
+event, so wrappers can run the loop continuously without repeating the same
+operator notification or evidence job.
+
+`connect-sidecar` is dry-run by default. `--execute` is intentionally narrow: it
+only considers approved `locality` evidence commands from the connector/check
+archive surface, requires concrete commands with no `<placeholder>` values, and
+does not run long-lived `--watch` templates. It never mutates provider runtime
+state, KV cache state, production routing, or GPU allocation.
+
+Validate the sidecar artifacts:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-check --sidecar-dir reports\locality_connector_sidecar --strict
+```
+
+The sidecar check verifies required artifacts, schemas, summary rollups,
+Locality-only command boundaries, disabled provider/runtime mutation flags, and
+raw-text/secret/local-path absence.
+
 The status response also links the history artifacts:
 
 ```json

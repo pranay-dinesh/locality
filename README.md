@@ -733,6 +733,27 @@ The poll check verifies fingerprints, history rollups, dry-run boundaries, and
 action-plan boundaries, plus candidate/selected-policy consistency, before a
 wrapper acts on an automation hint.
 
+To run the first Locality sidecar loop over those hints:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar --poll-dir reports\locality_connector_poll --out reports\locality_connector_sidecar
+```
+
+`connect-sidecar` is dry-run by default. It validates poll artifacts, dedupes by
+`decision_fingerprint`, inspects `automation_hint.action_plan`, and writes
+`sidecar_events.jsonl/.tsv` plus `sidecar_summary.json/.md` with every planned or
+skipped action and the reason. With `--connector`, it polls the running Locality
+connector before processing the action plan. `--execute` is explicit and only
+considers concrete, placeholder-free `locality ...` evidence commands from the
+approved connector/check/archive surface; provider/runtime mutation remains
+disabled.
+
+Validate the sidecar artifacts before sharing automation evidence:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-check --sidecar-dir reports\locality_connector_sidecar --strict
+```
+
 Read [Locality Connect](docs/live_connect.md) for the exact evidence boundary:
 this is a dry-run recommendation loop, not an automatic production optimizer.
 
@@ -951,6 +972,8 @@ packs, and live validation packets.
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
 | `locality connect-poll` | Poll a running connector and write a provider-sandbox control snapshot. |
 | `locality connect-poll-check` | Validate connector-poll history, fingerprints, and automation hints before trusting them. |
+| `locality connect-sidecar` | Dedupe connector poll action plans and write dry-run sidecar event/summary artifacts. |
+| `locality connect-sidecar-check` | Validate sidecar logs for Locality-only commands, privacy, and non-mutating boundaries. |
 | `locality connect-check` | Validate a Locality Connect run before sharing or trusting policy claims. |
 | `locality connect-validate` | Join a checked Locality Connect prediction to live comparison evidence. |
 | `locality connect-archive` | Zip a checked Locality Connect validation packet for review. |

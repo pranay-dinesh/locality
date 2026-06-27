@@ -109,6 +109,11 @@ from locality.live_connect_check import (
     validate_live_connector_poll,
     validate_live_connect_run,
 )
+from locality.live_connect_sidecar import (
+    LiveConnectorSidecarValidationReport,
+    run_live_connector_sidecar,
+    validate_live_connector_sidecar,
+)
 from locality.pause_resume_lab import (
     DEFAULT_COMPRESSED_GAP_MS,
     DEFAULT_PAUSE_THRESHOLD_MS,
@@ -1970,6 +1975,169 @@ def _print_live_connector_poll_validation(
     validation: LiveConnectorPollValidationReport,
 ) -> None:
     table = Table(title="Locality Connector Poll Check")
+    table.add_column("Check")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Evidence")
+    for check in validation.checks:
+        style = {
+            "pass": "green",
+            "warn": "yellow",
+            "fail": "red",
+        }[check.status]
+        table.add_row(check.name, f"[{style}]{check.status}[/{style}]", check.evidence)
+    console.print(table)
+    console.print(f"Status: {validation.status}")
+    console.print(f"Report: {validation.outputs['markdown']}")
+
+
+@app.command("connect-sidecar")
+def connect_sidecar_cmd(
+    poll_dir: Optional[Path] = typer.Option(
+        None,
+        "--poll-dir",
+        help="Directory produced by `locality connect-poll`.",
+    ),
+    connector: Optional[str] = typer.Option(
+        None,
+        "--connector",
+        help="Optional Locality Connect root URL to poll before processing sidecar actions.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Output directory for sidecar_events and sidecar_summary artifacts.",
+    ),
+    timeout_sec: float = typer.Option(
+        5.0,
+        "--timeout-sec",
+        help="HTTP timeout when --connector is used.",
+    ),
+    dry_run: bool = typer.Option(
+        True,
+        "--dry-run/--execute",
+        help=(
+            "Record a safe execution plan by default. Use --execute only for concrete "
+            "Locality evidence commands with no placeholders."
+        ),
+    ),
+    watch: bool = typer.Option(
+        False,
+        "--watch/--once",
+        help="Keep processing connector decisions until stopped.",
+    ),
+    interval_sec: float = typer.Option(
+        5.0,
+        "--interval-sec",
+        help="Seconds between sidecar iterations when --watch is enabled.",
+    ),
+    max_samples: Optional[int] = typer.Option(
+        None,
+        "--max-samples",
+        help="Optional maximum sidecar iterations for watch mode.",
+    ),
+) -> None:
+    """Run a safe connector sidecar loop over Locality poll action plans."""
+
+    if poll_dir is None and connector is None:
+        console.print("[red]Invalid sidecar input:[/red] provide --poll-dir or --connector")
+        raise typer.Exit(code=2)
+    if timeout_sec <= 0:
+        console.print("[red]Invalid timeout:[/red] --timeout-sec must be > 0")
+        raise typer.Exit(code=2)
+    if interval_sec <= 0:
+        console.print("[red]Invalid interval:[/red] --interval-sec must be > 0")
+        raise typer.Exit(code=2)
+    if max_samples is not None and max_samples < 1:
+        console.print("[red]Invalid sample count:[/red] --max-samples must be >= 1")
+        raise typer.Exit(code=2)
+    output_dir = out or Path("reports") / (
+        "locality_connector_sidecar_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    )
+    sample_count = 0
+    report = None
+    try:
+        while True:
+            report = run_live_connector_sidecar(
+                out_dir=output_dir,
+                poll_dir=poll_dir,
+                connector_url=connector,
+                timeout_sec=timeout_sec,
+                execute=not dry_run,
+            )
+            sample_count += 1
+            if not watch:
+                break
+            if max_samples is not None and sample_count >= max_samples:
+                break
+            time.sleep(interval_sec)
+    except KeyboardInterrupt:
+        if report is None:
+            console.print("[yellow]Connector sidecar interrupted before first sample.[/yellow]")
+            raise typer.Exit(code=130) from None
+    except ValueError as exc:
+        console.print(f"[red]Connector sidecar failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    if report is None:
+        console.print("[red]Connector sidecar failed:[/red] no sample was processed")
+        raise typer.Exit(code=1)
+
+    event = report.event
+    table = Table(title="Locality Connector Sidecar")
+    table.add_column("Field")
+    table.add_column("Value")
+    table.add_row("Mode", str(event.get("mode")))
+    table.add_row("Status", str(event.get("status")))
+    table.add_row("Reason", str(event.get("reason")))
+    table.add_row("Automation", str(event.get("automation_trigger")))
+    table.add_row("Action plan", str(event.get("action_plan_action")))
+    table.add_row("Commands", str(event.get("command_count")))
+    table.add_row("Runtime mutation", str(event.get("runtime_mutation_allowed")))
+    table.add_row("Decision", str(event.get("decision_fingerprint", ""))[:12])
+    table.add_row("Iterations", str(sample_count))
+    console.print(table)
+    console.print(f"Summary: {report.outputs['summary_markdown']}")
+    console.print(f"Events: {report.outputs['events_jsonl']}")
+
+
+@app.command("connect-sidecar-check")
+def connect_sidecar_check_cmd(
+    sidecar_dir: Path = typer.Option(
+        ...,
+        "--sidecar-dir",
+        help="Directory produced by `locality connect-sidecar`.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Optional output directory for sidecar_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero on warnings as well as failures.",
+    ),
+) -> None:
+    """Validate connector sidecar artifacts before sharing automation evidence."""
+
+    try:
+        validation = validate_live_connector_sidecar(sidecar_dir=sidecar_dir, out_dir=out)
+    except Exception as exc:
+        console.print(f"[red]Connector sidecar check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_live_connector_sidecar_validation(validation)
+    if validation.status == "fail" or (strict and validation.status == "warn"):
+        raise typer.Exit(code=2)
+
+
+def _print_live_connector_sidecar_validation(
+    validation: LiveConnectorSidecarValidationReport,
+) -> None:
+    table = Table(title="Locality Connector Sidecar Check")
     table.add_column("Check")
     table.add_column("Status", no_wrap=True)
     table.add_column("Evidence")
