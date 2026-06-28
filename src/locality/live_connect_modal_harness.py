@@ -11,16 +11,21 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from locality.live_connect_check import (
+    LIVE_CONNECT_CHECK_SCHEMA,
+    LIVE_CONNECTOR_POLL_CHECK_SCHEMA,
     LiveConnectCheck,
     _raw_text_and_secret_findings,
     _rollup_status,
     _shareable_path_label,
 )
 from locality.live_connect_harness_plan import (
+    CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA,
+    CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA,
     validate_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_run,
     validate_connector_sidecar_harness_run_archive,
 )
+from locality.live_connect_sidecar import LIVE_CONNECTOR_SIDECAR_CHECK_SCHEMA
 
 MODAL_CONNECTOR_SIDECAR_HARNESS_MANIFEST_SCHEMA = (
     "locality-modal-connector-sidecar-harness-manifest-v1"
@@ -1136,6 +1141,24 @@ def _check_harness_validation_statuses(
     sidecar_run_archive_check: dict[str, Any],
 ) -> LiveConnectCheck:
     failures = []
+    expected_schemas = (
+        ("connect_check", connect_check, LIVE_CONNECT_CHECK_SCHEMA),
+        ("poll_check", poll_check, LIVE_CONNECTOR_POLL_CHECK_SCHEMA),
+        ("sidecar_check", sidecar_check, LIVE_CONNECTOR_SIDECAR_CHECK_SCHEMA),
+        (
+            "sidecar_run_check",
+            sidecar_run_check,
+            CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA,
+        ),
+        (
+            "sidecar_run_archive_check",
+            sidecar_run_archive_check,
+            CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA,
+        ),
+    )
+    for label, payload, expected_schema in expected_schemas:
+        if payload.get("schema") != expected_schema:
+            failures.append(f"{label}.schema={payload.get('schema')!r}")
     if connect_check.get("status") == "fail":
         failures.append("connect_check.status=fail")
     if not connect_check:

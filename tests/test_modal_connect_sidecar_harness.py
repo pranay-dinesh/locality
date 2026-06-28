@@ -604,6 +604,37 @@ def test_modal_connector_sidecar_harness_check_rejects_plan_polling_mismatch(
     assert "polling.sidecar_iterations" in context.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_wrong_check_schema(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    poll_check_path = (
+        evidence_dir
+        / "reports"
+        / "modal_sidecar_unit_poll"
+        / "connector_poll_check.json"
+    )
+    poll_check = json.loads(poll_check_path.read_text(encoding="utf-8"))
+    poll_check["schema"] = "locality-live-connect-check-v1"
+    poll_check_path.write_text(
+        json.dumps(poll_check, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    statuses = next(
+        check for check in report.checks if check.name == "modal_harness_validation_statuses"
+    )
+    assert statuses.status == "fail"
+    assert "poll_check.schema='locality-live-connect-check-v1'" in statuses.evidence
+
+
 def test_modal_connector_sidecar_harness_check_revalidates_embedded_run(
     tmp_path: Path,
 ) -> None:
