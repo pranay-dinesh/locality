@@ -772,11 +772,12 @@ Verify the packet before sharing or trusting it:
 ```
 
 The archive contains the plan, run-check report, connect check, poll check and
-summary, and sidecar check and summary. Its manifest records hashes and repeats
-the non-mutating dry-run boundary; the archive check validates those hashes and
-rescans payloads for raw text, local paths, and secret-like strings. It also
-replays the embedded sidecar run validation so a stale run-check report cannot
-hide changed connect, poll, or sidecar evidence.
+summary, plus sidecar check, summary, JSONL, and TSV artifacts. Its manifest
+records hashes and repeats the non-mutating dry-run boundary; the archive check
+validates those hashes and rescans payloads for raw text, local paths, and
+secret-like strings. It also replays the embedded sidecar and sidecar-run
+validation so stale check reports cannot hide changed connect, poll, or sidecar
+evidence.
 
 To run the first Locality sidecar loop over those hints:
 

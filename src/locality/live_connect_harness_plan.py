@@ -16,6 +16,7 @@ from locality.live_connect_check import (
     _rollup_status,
     _shareable_path_label,
 )
+from locality.live_connect_sidecar import validate_live_connector_sidecar
 
 CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA = "locality-connector-sidecar-harness-plan-v1"
 CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA = (
@@ -603,6 +604,7 @@ def validate_connector_sidecar_harness_run_archive(
         _check_run_archive_members(manifest, archive_members),
         _check_run_archive_hashes(manifest, archive_members),
         _check_run_archive_payloads(archive_members),
+        _check_run_archive_sidecar_replay(archive_members, output_dir=output_dir),
         _check_run_archive_replay(archive_members, output_dir=output_dir),
     )
     report = ConnectorSidecarHarnessRunArchiveValidationReport(
@@ -1060,6 +1062,9 @@ def _check_run_archive_members(
         "poll/connector_poll_summary.json",
         "sidecar/sidecar_check.json",
         "sidecar/sidecar_summary.json",
+        "sidecar/sidecar_summary.md",
+        "sidecar/sidecar_events.jsonl",
+        "sidecar/sidecar_events.tsv",
     }
     missing = sorted(required - set(archive_members))
     manifest_missing = sorted(set(archive_members) - {"manifest.json"} - set(artifacts))
@@ -1202,6 +1207,71 @@ def _check_run_archive_replay(
         "embedded sidecar run artifacts replay-validated",
         "Archived run evidence matches the provider-neutral run validator.",
     )
+
+
+def _check_run_archive_sidecar_replay(
+    archive_members: dict[str, bytes],
+    *,
+    output_dir: Path,
+) -> LiveConnectCheck:
+    with tempfile.TemporaryDirectory(
+        prefix="locality-sidecar-archive-sidecar-"
+    ) as temp_dir:
+        sidecar_dir = Path(temp_dir) / "sidecar"
+        try:
+            _materialize_sidecar_archive_members(
+                archive_members=archive_members,
+                sidecar_dir=sidecar_dir,
+            )
+            report = validate_live_connector_sidecar(
+                sidecar_dir=sidecar_dir,
+                out_dir=output_dir / "replayed_sidecar_validation",
+            )
+        except Exception as exc:
+            return LiveConnectCheck(
+                "connector_sidecar_run_archive_sidecar_replay",
+                "fail",
+                str(exc),
+                "Regenerate the archive so sidecar artifacts can be replay-validated.",
+            )
+    if report.status != "pass":
+        failed = ", ".join(
+            check.name for check in report.checks if check.status == "fail"
+        )
+        evidence = failed or f"status={report.status}"
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_sidecar_replay",
+            "fail" if report.status == "fail" else "warn",
+            evidence,
+            "Fix archived sidecar artifacts before trusting the sidecar run packet.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_sidecar_replay",
+        "pass",
+        "embedded sidecar artifacts replay-validated",
+        "Archived sidecar evidence matches the sidecar validator.",
+    )
+
+
+def _materialize_sidecar_archive_members(
+    *,
+    archive_members: dict[str, bytes],
+    sidecar_dir: Path,
+) -> None:
+    for archive_name in (
+        "sidecar/sidecar_events.jsonl",
+        "sidecar/sidecar_events.tsv",
+        "sidecar/sidecar_summary.json",
+        "sidecar/sidecar_summary.md",
+    ):
+        payload = archive_members.get(archive_name)
+        if payload is None:
+            continue
+        _write_materialized_payload(
+            path=sidecar_dir / Path(archive_name).name,
+            payload=payload,
+            workspace_dir=sidecar_dir.parent,
+        )
 
 
 def _materialize_run_archive_workspace(

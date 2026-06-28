@@ -353,6 +353,7 @@ def test_connector_sidecar_run_archive_round_trip(tmp_path: Path) -> None:
         "connector_sidecar_run_archive_members",
         "connector_sidecar_run_archive_hashes",
         "connector_sidecar_run_archive_payloads",
+        "connector_sidecar_run_archive_sidecar_replay",
         "connector_sidecar_run_archive_replay",
     }
 
@@ -477,6 +478,42 @@ def test_connector_sidecar_run_archive_check_replays_embedded_artifacts(
     assert statuses["connector_sidecar_run_archive_replay"] == "fail"
 
 
+def test_connector_sidecar_run_archive_check_replays_sidecar_artifacts(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    stale_path = tmp_path / "sidecar_run_stale_sidecar.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+    with zipfile.ZipFile(archive_path) as archive:
+        tsv_payload = archive.read("sidecar/sidecar_events.tsv")
+
+    _rewrite_zip_member_and_manifest_hash(
+        source=archive_path,
+        target=stale_path,
+        member_name="sidecar/sidecar_events.tsv",
+        replacement=tsv_payload.replace(b"skipped_duplicate", b"stale_duplicate", 1),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=stale_path,
+        out_dir=tmp_path / "stale_sidecar_check",
+    )
+
+    assert report.status == "fail"
+    statuses = {check.name: check.status for check in report.checks}
+    assert statuses["connector_sidecar_run_archive_hashes"] == "pass"
+    assert statuses["connector_sidecar_run_archive_payloads"] == "pass"
+    assert statuses["connector_sidecar_run_archive_sidecar_replay"] == "fail"
+    assert statuses["connector_sidecar_run_archive_replay"] == "pass"
+
+
 def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
     plan = build_connector_sidecar_harness_plan(
         target_url="http://127.0.0.1:8000/v1",
@@ -525,16 +562,128 @@ def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
         json.dumps({"schema": "locality-connector-sidecar-check-v1", "status": "pass"}),
         encoding="utf-8",
     )
-    (sidecar_dir / "sidecar_summary.json").write_text(
-        json.dumps(
-            {
-                "schema": "locality-connector-sidecar-summary-v1",
-                "status": "pass",
-                "mode": "dry-run",
-                "event_count": 2,
-                "latest_event": {"mode": "dry-run"},
-            }
+    fingerprint = "f" * 64
+    sidecar_events = [
+        {
+            "schema": "locality-connector-sidecar-event-v1",
+            "generated_at_utc": "2026-01-01T00:00:00+00:00",
+            "mode": "dry-run",
+            "decision_fingerprint": fingerprint,
+            "status": "dry_run_planned",
+            "reason": "dry run recorded the safe Locality execution plan",
+            "automation_trigger": "action_plan_ready",
+            "action_plan_action": "collect_validation_packet",
+            "operator_review_required": False,
+            "runtime_mutation_allowed": False,
+            "provider_mutation_allowed": False,
+            "command_count": 1,
+            "poll_check_status": "pass",
+            "commands": [
+                {
+                    "command_template": (
+                        "locality connect-poll-check --poll-dir runs/unit_sidecar_harness/poll --strict"
+                    ),
+                    "locality_subcommand": "connect-poll-check",
+                    "status": "dry_run_planned",
+                    "reason": "safe Locality command template recorded",
+                    "provider_mutation_allowed": False,
+                }
+            ],
+            "control_boundary": "The sidecar may plan or run Locality evidence commands only.",
+        },
+        {
+            "schema": "locality-connector-sidecar-event-v1",
+            "generated_at_utc": "2026-01-01T00:00:01+00:00",
+            "mode": "dry-run",
+            "decision_fingerprint": fingerprint,
+            "status": "skipped_duplicate",
+            "reason": "decision_fingerprint already processed",
+            "automation_trigger": "action_plan_ready",
+            "action_plan_action": "collect_validation_packet",
+            "operator_review_required": False,
+            "runtime_mutation_allowed": False,
+            "provider_mutation_allowed": False,
+            "command_count": 1,
+            "poll_check_status": "pass",
+            "commands": [],
+            "control_boundary": "The sidecar may plan or run Locality evidence commands only.",
+        },
+    ]
+    (sidecar_dir / "sidecar_events.jsonl").write_text(
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in sidecar_events),
+        encoding="utf-8",
+    )
+    (sidecar_dir / "sidecar_events.tsv").write_text(
+        "\n".join(
+            [
+                (
+                    "generated_at_utc\tmode\tdecision_fingerprint\tstatus\treason\t"
+                    "automation_trigger\taction_plan_action\toperator_review_required\t"
+                    "runtime_mutation_allowed\tprovider_mutation_allowed\tcommand_count\t"
+                    "poll_check_status"
+                ),
+                (
+                    "2026-01-01T00:00:00+00:00\tdry-run\t"
+                    f"{fingerprint}\tdry_run_planned\t"
+                    "dry run recorded the safe Locality execution plan\t"
+                    "action_plan_ready\tcollect_validation_packet\tFalse\tFalse\tFalse\t1\tpass"
+                ),
+                (
+                    "2026-01-01T00:00:01+00:00\tdry-run\t"
+                    f"{fingerprint}\tskipped_duplicate\t"
+                    "decision_fingerprint already processed\t"
+                    "action_plan_ready\tcollect_validation_packet\tFalse\tFalse\tFalse\t1\tpass"
+                ),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    sidecar_summary = {
+        "schema": "locality-connector-sidecar-summary-v1",
+        "generated_at_utc": "2026-01-01T00:00:02+00:00",
+        "status": "pass",
+        "mode": "dry-run",
+        "event_count": 2,
+        "dry_run_planned_count": 1,
+        "executed_count": 0,
+        "execution_failed_count": 0,
+        "duplicate_skip_count": 1,
+        "blocked_count": 0,
+        "latest_event": {
+            "generated_at_utc": "2026-01-01T00:00:01+00:00",
+            "mode": "dry-run",
+            "decision_fingerprint": fingerprint,
+            "status": "skipped_duplicate",
+            "reason": "decision_fingerprint already processed",
+            "automation_trigger": "action_plan_ready",
+            "action_plan_action": "collect_validation_packet",
+            "operator_review_required": False,
+            "runtime_mutation_allowed": False,
+            "provider_mutation_allowed": False,
+            "command_count": 1,
+            "poll_check_status": "pass",
+        },
+        "processed_decision_fingerprints": [fingerprint],
+        "privacy": {
+            "stored_prompt_text": False,
+            "stored_completion_text": False,
+            "stored_tool_output": False,
+            "stored_kv_tensors": False,
+            "stored_provider_secret": False,
+        },
+        "control_boundary": (
+            "Connector sidecar artifacts are evidence automation only. They do not "
+            "mutate provider/runtime state or promote production policy."
         ),
+        "evidence_boundary": "Sidecar decisions are derived from sanitized connector poll artifacts.",
+    }
+    (sidecar_dir / "sidecar_summary.json").write_text(
+        json.dumps(sidecar_summary, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    (sidecar_dir / "sidecar_summary.md").write_text(
+        "# Locality Connector Sidecar\n\nStatus: `pass`\n",
         encoding="utf-8",
     )
 

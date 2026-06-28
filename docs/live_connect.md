@@ -391,11 +391,11 @@ Verify the packet itself before sharing it:
 ```
 
 The packet includes only the harness plan, run check, connect/poll checks,
-poll summary, and sidecar check/summary artifacts. Its manifest records
+poll summary, and sidecar check/summary/event artifacts. Its manifest records
 content hashes and keeps `runtime_mutation_allowed=false` and
 `provider_mutation_allowed=false`; the packet validator checks hashes, required
-members, dry-run sidecar status, raw-text/secret/local-path absence, and a
-fresh replay of the embedded sidecar run validation.
+members, dry-run sidecar status, raw-text/secret/local-path absence, and fresh
+replays of the embedded sidecar and sidecar-run validation.
 
 Run the sidecar loop over a validated poll directory:
 
