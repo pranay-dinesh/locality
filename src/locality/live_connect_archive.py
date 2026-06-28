@@ -8,6 +8,7 @@ import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 from locality.live_connect_check import (
@@ -277,6 +278,7 @@ def validate_live_connect_validation_archive(
             ),
             _check_archive_privacy(archive_members),
             _check_archive_payload_consistency(archive_members),
+            _check_archive_validator_replay(archive_members),
         ]
     )
     report = LiveConnectArchiveValidationReport(
@@ -816,6 +818,143 @@ def _check_archive_payload_consistency(
         ),
         "Packet payloads are internally consistent.",
     )
+
+
+def _check_archive_validator_replay(
+    archive_members: dict[str, bytes],
+) -> LiveConnectArchiveCheck:
+    required = {f"connect/{path}" for path in _REQUIRED_CONNECT_ARTIFACTS}
+    missing = sorted(required - set(archive_members))
+    if missing:
+        return _check(
+            "validator_replay",
+            "fail",
+            "missing: " + ", ".join(missing[:8]),
+            "Regenerate the packet before replaying embedded validators.",
+        )
+    try:
+        embedded_connect = _load_json_bytes(
+            archive_members["validation/connect_check/live_connect_check.json"]
+        )
+        embedded_trace = _load_json_bytes(
+            archive_members["validation/trace_check/agent_trace_check.json"]
+        )
+        with TemporaryDirectory(prefix="locality-connect-archive-check-") as temp_dir:
+            temp_root = Path(temp_dir)
+            run_dir = temp_root / "connect"
+            _write_replay_run_dir(
+                run_dir=run_dir,
+                archive_members=archive_members,
+            )
+            replay_connect = validate_live_connect_run(
+                run_dir=run_dir,
+                out_dir=temp_root / "replay_connect_check",
+            )
+            replay_trace = validate_agent_trace(
+                trace_path=run_dir / "current_window",
+                out_dir=temp_root / "replay_trace_check",
+            )
+    except (KeyError, OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        return _check(
+            "validator_replay",
+            "fail",
+            str(exc),
+            "Regenerate the packet from complete connector and trace artifacts.",
+        )
+
+    failures = []
+    failures.extend(
+        _embedded_validator_mismatches(
+            label="connect_check",
+            embedded=embedded_connect,
+            replay_status=replay_connect.status,
+            replay_checks={check.name: check.status for check in replay_connect.checks},
+        )
+    )
+    failures.extend(
+        _embedded_validator_mismatches(
+            label="trace_check",
+            embedded=embedded_trace,
+            replay_status=replay_trace.status,
+            replay_checks={check.name: check.status for check in replay_trace.checks},
+        )
+    )
+    if failures:
+        return _check(
+            "validator_replay",
+            "fail",
+            "; ".join(failures[:8]),
+            "Regenerate embedded check reports from the archived artifacts.",
+        )
+    if replay_connect.status == "warn" or replay_trace.status == "warn":
+        return _check(
+            "validator_replay",
+            "warn",
+            f"connect_replay={replay_connect.status}, trace_replay={replay_trace.status}",
+            "Treat replay warnings as smoke evidence until checks pass.",
+        )
+    return _check(
+        "validator_replay",
+        "pass",
+        "connect and trace validators replayed from archived artifacts",
+        "Embedded validator reports match replayed results.",
+    )
+
+
+def _write_replay_run_dir(
+    *,
+    run_dir: Path,
+    archive_members: dict[str, bytes],
+) -> None:
+    for archive_path, data in archive_members.items():
+        if not archive_path.startswith("connect/"):
+            continue
+        relative_path = archive_path.removeprefix("connect/")
+        output_path = run_dir / Path(*PurePosixPath(relative_path).parts)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(data)
+
+
+def _embedded_validator_mismatches(
+    *,
+    label: str,
+    embedded: dict[str, Any],
+    replay_status: Status,
+    replay_checks: dict[str, Status],
+) -> list[str]:
+    failures: list[str] = []
+    embedded_status = embedded.get("status")
+    if embedded_status != replay_status:
+        failures.append(f"{label}.status={embedded_status!r}, replay={replay_status!r}")
+    embedded_checks = _embedded_check_statuses(embedded)
+    if not embedded_checks:
+        failures.append(f"{label}.checks=missing")
+        return failures
+    missing = sorted(set(replay_checks) - set(embedded_checks))
+    extra = sorted(set(embedded_checks) - set(replay_checks))
+    changed = sorted(
+        name
+        for name, status in replay_checks.items()
+        if embedded_checks.get(name) != status
+    )
+    if missing:
+        failures.append(f"{label}.checks_missing=" + ",".join(missing[:5]))
+    if extra:
+        failures.append(f"{label}.checks_extra=" + ",".join(extra[:5]))
+    if changed:
+        failures.append(f"{label}.checks_changed=" + ",".join(changed[:5]))
+    return failures
+
+
+def _embedded_check_statuses(payload: dict[str, Any]) -> dict[str, Status]:
+    statuses: dict[str, Status] = {}
+    for check in _list_value(payload.get("checks")):
+        item = _dict_value(check)
+        name = item.get("name")
+        status = item.get("status")
+        if isinstance(name, str) and status in {"pass", "warn", "fail"}:
+            statuses[name] = status
+    return statuses
 
 
 def _recommendation_payload_failures(

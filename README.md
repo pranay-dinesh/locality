@@ -691,6 +691,10 @@ Recipients can verify the packet without extracting it manually:
 .venv\Scripts\locality.exe connect-archive-check --archive reports\locality_live_validation_packet.zip --out reports\locality_live_validation_packet_check --strict
 ```
 
+The archive check validates manifest hashes, privacy boundaries, payload
+consistency, and replayed connector/trace validator results from the bundled
+artifacts so stale embedded reports cannot make edited evidence look clean.
+
 While it is running, inspect the live loop at:
 
 ```text

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import urllib.request
@@ -589,6 +590,54 @@ def test_live_connect_writes_current_recommendation_from_trace(tmp_path: Path) -
     assert "manifest_integrity" in passed_archive_checks
     assert "privacy_scan" in passed_archive_checks
     assert "payload_consistency" in passed_archive_checks
+    assert "validator_replay" in passed_archive_checks
+
+    stale_history_archive = tmp_path / "stale-history-packet.zip"
+    with zipfile.ZipFile(archive_path) as source:
+        payloads = {info.filename: source.read(info.filename) for info in source.infolist()}
+    history_member = "connect/window_history_summary.json"
+    history_payload = json.loads(payloads[history_member].decode("utf-8"))
+    history_payload["window_count"] = 999
+    payloads[history_member] = json.dumps(history_payload, indent=2).encode("utf-8")
+    stale_manifest = json.loads(payloads["manifest.json"].decode("utf-8"))
+    for artifact in stale_manifest["artifacts"]:
+        if artifact["path"] == history_member:
+            artifact["size_bytes"] = len(payloads[history_member])
+            artifact["sha256"] = hashlib.sha256(payloads[history_member]).hexdigest()
+            break
+    payloads["manifest.json"] = json.dumps(
+        stale_manifest,
+        indent=2,
+        sort_keys=True,
+    ).encode("utf-8")
+    with zipfile.ZipFile(stale_history_archive, "w") as target:
+        for name, payload in payloads.items():
+            target.writestr(name, payload)
+    stale_history_checked = CliRunner().invoke(
+        app,
+        [
+            "connect-archive-check",
+            "--archive",
+            str(stale_history_archive),
+            "--out",
+            str(tmp_path / "stale-history-archive-check"),
+            "--strict",
+        ],
+    )
+    assert stale_history_checked.exit_code == 2, stale_history_checked.output
+    stale_history_check = json.loads(
+        (
+            tmp_path
+            / "stale-history-archive-check"
+            / "live_connect_archive_check.json"
+        ).read_text(encoding="utf-8")
+    )
+    stale_history_failed = {
+        check["name"]
+        for check in stale_history_check["checks"]
+        if check["status"] == "fail"
+    }
+    assert "validator_replay" in stale_history_failed
 
     tampered_archive = tmp_path / "tampered-phase-packet.zip"
     with zipfile.ZipFile(archive_path) as source, zipfile.ZipFile(

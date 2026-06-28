@@ -225,8 +225,11 @@ Verify a received packet before trusting it:
 The archive check reads the zip safely, validates manifest hashes, checks
 required evidence members, scans for raw-text keys, local paths, and common
 secret patterns, and confirms that the summary, ledger, best policy, connector
-check, and trace check agree. It also compares the prediction phase evidence
-across `best_policy.json`, `policy_validation_ledger.json`, and
+check, and trace check agree. It also reconstructs the archived connector
+artifacts in a temporary replay workspace, reruns the connector and trace
+validators, and compares those results with the embedded check reports so stale
+reports cannot hide edited evidence. It also compares the prediction phase
+evidence across `best_policy.json`, `policy_validation_ledger.json`, and
 `live_connect_validation_summary.json` so stale packets cannot mix one policy
 winner with another phase/waste rationale. The packet check also verifies that
 `connect/current_recommendation.json` still matches the copy embedded in
