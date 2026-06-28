@@ -2432,6 +2432,86 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             original_sidecar_events_text,
             encoding="utf-8",
         )
+        malformed_fingerprint_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        malformed_fingerprint_events[0]["decision_fingerprint"] = "not-a-digest"
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in malformed_fingerprint_events
+            ),
+            encoding="utf-8",
+        )
+        malformed_fingerprint_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "malformed-fingerprint-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert malformed_fingerprint_checked.exit_code == 2, (
+            malformed_fingerprint_checked.output
+        )
+        malformed_fingerprint_check = json.loads(
+            (
+                tmp_path
+                / "malformed-fingerprint-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        malformed_fingerprint_failures = {
+            check["name"]
+            for check in malformed_fingerprint_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in malformed_fingerprint_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
+        malformed_timestamp_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        malformed_timestamp_events[1]["generated_at_utc"] = "2026-01-01 00:00:01"
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in malformed_timestamp_events
+            ),
+            encoding="utf-8",
+        )
+        malformed_timestamp_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "malformed-timestamp-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert malformed_timestamp_checked.exit_code == 2, (
+            malformed_timestamp_checked.output
+        )
+        malformed_timestamp_check = json.loads(
+            (
+                tmp_path
+                / "malformed-timestamp-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        malformed_timestamp_failures = {
+            check["name"]
+            for check in malformed_timestamp_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in malformed_timestamp_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
         poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
         restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
         tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)

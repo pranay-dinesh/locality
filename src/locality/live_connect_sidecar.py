@@ -8,7 +8,7 @@ import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -97,6 +97,7 @@ _SIDECAR_PRIVACY_FLAGS = (
     "stored_kv_tensors",
     "stored_provider_secret",
 )
+_DECISION_FINGERPRINT_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
 @dataclass(frozen=True)
@@ -821,6 +822,12 @@ def _check_sidecar_control_boundary(
     if summary_privacy_failure is not None:
         failures.append(f"summary.privacy.{summary_privacy_failure}")
     for index, row in enumerate(events, 1):
+        if not _is_utc_timestamp(row.get("generated_at_utc")):
+            failures.append(f"events[{index}].generated_at_utc")
+            break
+        if not _is_decision_fingerprint(row.get("decision_fingerprint")):
+            failures.append(f"events[{index}].decision_fingerprint")
+            break
         if row.get("status") not in _SIDECAR_EVENT_STATUSES:
             failures.append(f"events[{index}].status")
             break
@@ -942,6 +949,20 @@ def _check_sidecar_privacy(summary: Any, events: list[dict[str, Any]]) -> LiveCo
 
 def _command_output_tail_is_redacted(value: Any) -> bool:
     return value in {None, "", "<redacted-command-output>"}
+
+
+def _is_utc_timestamp(value: Any) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return parsed.utcoffset() == timedelta(0)
+
+
+def _is_decision_fingerprint(value: Any) -> bool:
+    return isinstance(value, str) and _DECISION_FINGERPRINT_RE.fullmatch(value) is not None
 
 
 def _command_execution_metadata_failure(command: dict[str, Any]) -> str | None:
