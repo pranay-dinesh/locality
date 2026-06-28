@@ -55,6 +55,20 @@ _REQUIRED_SIDECAR_ARTIFACTS = (
     "sidecar_summary.json",
     "sidecar_summary.md",
 )
+_SIDECAR_EVENT_TSV_FIELDS = (
+    "generated_at_utc",
+    "mode",
+    "decision_fingerprint",
+    "status",
+    "reason",
+    "automation_trigger",
+    "action_plan_action",
+    "operator_review_required",
+    "runtime_mutation_allowed",
+    "provider_mutation_allowed",
+    "command_count",
+    "poll_check_status",
+)
 
 
 @dataclass(frozen=True)
@@ -180,10 +194,12 @@ def validate_live_connector_sidecar(
     output_dir.mkdir(parents=True, exist_ok=True)
     summary, summary_error = _load_json(sidecar_dir / "sidecar_summary.json")
     events, events_error = _read_jsonl_with_error(sidecar_dir / "sidecar_events.jsonl")
+    tsv_events, tsv_error = _read_tsv_with_error(sidecar_dir / "sidecar_events.tsv")
     checks = (
         _check_sidecar_required_artifacts(sidecar_dir),
         _check_sidecar_schemas(summary, summary_error, events, events_error),
         _check_sidecar_summary_consistency(summary, events, events_error),
+        _check_sidecar_tsv_consistency(events, events_error, tsv_events, tsv_error),
         _check_sidecar_control_boundary(summary, events),
         _check_sidecar_privacy(summary, events),
     )
@@ -577,22 +593,13 @@ def _summarize_sidecar_events(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def _render_sidecar_events_tsv(rows: list[dict[str, Any]]) -> str:
-    fields = (
-        "generated_at_utc",
-        "mode",
-        "decision_fingerprint",
-        "status",
-        "reason",
-        "automation_trigger",
-        "action_plan_action",
-        "operator_review_required",
-        "runtime_mutation_allowed",
-        "provider_mutation_allowed",
-        "command_count",
-        "poll_check_status",
-    )
     buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=fields, extrasaction="ignore", delimiter="\t")
+    writer = csv.DictWriter(
+        buffer,
+        fieldnames=_SIDECAR_EVENT_TSV_FIELDS,
+        extrasaction="ignore",
+        delimiter="\t",
+    )
     writer.writeheader()
     writer.writerows(rows)
     return buffer.getvalue()
@@ -720,6 +727,43 @@ def _check_sidecar_summary_consistency(
     )
 
 
+def _check_sidecar_tsv_consistency(
+    events: list[dict[str, Any]],
+    events_error: str | None,
+    tsv_events: list[dict[str, str]],
+    tsv_error: str | None,
+) -> LiveConnectCheck:
+    failures = []
+    if events_error is not None:
+        failures.append(f"sidecar_events.jsonl: {events_error}")
+    if tsv_error is not None:
+        failures.append(f"sidecar_events.tsv: {tsv_error}")
+    if not failures and len(tsv_events) != len(events):
+        failures.append(f"tsv_rows={len(tsv_events)}, expected={len(events)}")
+    if not failures:
+        for row_index, (event, tsv_event) in enumerate(zip(events, tsv_events), 1):
+            for field in _SIDECAR_EVENT_TSV_FIELDS:
+                expected = _tsv_value(event.get(field))
+                if tsv_event.get(field, "") != expected:
+                    failures.append(f"row[{row_index}].{field}")
+                    break
+            if failures:
+                break
+    if failures:
+        return LiveConnectCheck(
+            "sidecar_event_tsv_consistency",
+            "fail",
+            ", ".join(failures),
+            "Regenerate sidecar_events.tsv from sidecar_events.jsonl.",
+        )
+    return LiveConnectCheck(
+        "sidecar_event_tsv_consistency",
+        "pass",
+        f"{len(events)} TSV rows match JSONL events",
+        "Sidecar TSV review artifact matches the JSONL event log.",
+    )
+
+
 def _check_sidecar_control_boundary(
     summary: Any,
     events: list[dict[str, Any]],
@@ -836,6 +880,23 @@ def _read_jsonl_with_error(path: Path) -> tuple[list[dict[str, Any]], str | None
     return rows, None
 
 
+def _read_tsv_with_error(path: Path) -> tuple[list[dict[str, str]], str | None]:
+    if not path.exists():
+        return [], f"missing {path.name}"
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+        reader = csv.DictReader(io.StringIO(text), delimiter="\t")
+        if reader.fieldnames != list(_SIDECAR_EVENT_TSV_FIELDS):
+            return [], f"{path.name}: unexpected header"
+        rows = [
+            {key: value or "" for key, value in row.items() if key is not None}
+            for row in reader
+        ]
+    except OSError as exc:
+        return [], str(exc)
+    return rows, None
+
+
 def _write_json_atomic(path: Path, payload: dict[str, Any]) -> None:
     _write_text_atomic(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
@@ -872,6 +933,12 @@ def _list_value(value: Any) -> list[Any]:
 
 def _string_value(value: Any) -> str | None:
     return value if isinstance(value, str) else None
+
+
+def _tsv_value(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value)
 
 
 def _format_optional_text(value: Any) -> str:

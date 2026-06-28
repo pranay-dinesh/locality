@@ -431,8 +431,9 @@ Validate the sidecar artifacts:
 ```
 
 The sidecar check verifies required artifacts, schemas, summary rollups,
-processed dedupe fingerprints, Locality-only command boundaries, disabled
-provider/runtime mutation flags, and raw-text/secret/local-path absence.
+processed dedupe fingerprints, TSV review rows, Locality-only command
+boundaries, disabled provider/runtime mutation flags, and
+raw-text/secret/local-path absence.
 
 The status response also links the history artifacts:
 

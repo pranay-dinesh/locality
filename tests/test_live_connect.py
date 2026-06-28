@@ -1836,9 +1836,44 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "sidecar_artifacts_present",
             "sidecar_artifact_schemas",
             "sidecar_summary_consistency",
+            "sidecar_event_tsv_consistency",
             "sidecar_control_boundary",
             "sidecar_raw_text_and_secret_absent",
         }
+        sidecar_events_tsv = (sidecar_dir / "sidecar_events.tsv").read_text(
+            encoding="utf-8"
+        )
+        (sidecar_dir / "sidecar_events.tsv").write_text(
+            sidecar_events_tsv.replace("skipped_duplicate", "stale_duplicate", 1),
+            encoding="utf-8",
+        )
+        tampered_tsv_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "tampered-sidecar-tsv-check"),
+                "--strict",
+            ],
+        )
+        assert tampered_tsv_checked.exit_code == 2, tampered_tsv_checked.output
+        tampered_tsv_check = json.loads(
+            (tmp_path / "tampered-sidecar-tsv-check" / "sidecar_check.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        tampered_tsv_failed = {
+            check["name"]
+            for check in tampered_tsv_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_event_tsv_consistency" in tampered_tsv_failed
+        (sidecar_dir / "sidecar_events.tsv").write_text(
+            sidecar_events_tsv,
+            encoding="utf-8",
+        )
         tampered_sidecar_summary = {
             **sidecar_summary,
             "processed_decision_fingerprints": [],
