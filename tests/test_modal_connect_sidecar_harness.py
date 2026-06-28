@@ -120,6 +120,7 @@ def test_modal_connector_sidecar_harness_check_accepts_directory_and_zip(
         "modal_harness_evidence_present",
         "modal_harness_manifest",
         "modal_harness_required_artifacts",
+        "modal_harness_member_surface",
         "modal_harness_manifest_artifacts",
         "modal_harness_sidecar_plan_context",
         "modal_harness_sidecar_plan",
@@ -484,6 +485,27 @@ def test_modal_connector_sidecar_harness_check_scans_text_logs(
     )
     assert privacy.status == "fail"
     assert "vllm_server.log" in privacy.evidence
+
+
+def test_modal_connector_sidecar_harness_check_rejects_binary_extra_member(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    debug_path = evidence_dir / "runs" / "modal_sidecar_unit" / "provider_debug.bin"
+    debug_path.write_bytes(b"opaque-provider-debug")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    member_surface = next(
+        check for check in report.checks if check.name == "modal_harness_member_surface"
+    )
+    assert member_surface.status == "fail"
+    assert "provider_debug.bin" in member_surface.evidence
 
 
 def write_harness_evidence(root: Path) -> dict[str, object]:

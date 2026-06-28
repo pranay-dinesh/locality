@@ -268,6 +268,7 @@ def validate_modal_connector_sidecar_harness_evidence(
         [
             _check_manifest(manifest_member, manifest),
             _check_required_harness_artifacts(members),
+            _check_harness_member_surface(members),
             _check_manifest_artifact_labels(manifest, members),
             _check_manifest_sidecar_plan_context(manifest, sidecar_plan),
             _check_embedded_sidecar_plan(
@@ -552,6 +553,28 @@ def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectC
         "pass",
         f"{len(required_suffixes)} required artifacts found",
         "Required harness artifacts are present.",
+    )
+
+
+def _check_harness_member_surface(members: dict[str, bytes]) -> LiveConnectCheck:
+    allowed_suffixes = (".json", ".jsonl", ".md", ".tsv", ".txt", ".log", ".csv", ".zip")
+    unexpected = sorted(
+        name
+        for name in members
+        if not PurePosixPath(name).name.endswith(allowed_suffixes)
+    )
+    if unexpected:
+        return LiveConnectCheck(
+            "modal_harness_member_surface",
+            "fail",
+            "unexpected member type: " + ", ".join(unexpected[:5]),
+            "Regenerate the Modal harness packet with text evidence and the nested sidecar zip only.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_member_surface",
+        "pass",
+        f"{len(members)} members use text or nested-zip evidence suffixes",
+        "Harness packet member surface is bounded.",
     )
 
 
@@ -972,7 +995,7 @@ def _check_harness_privacy(
 
 def _text_member_privacy_findings(members: dict[str, bytes]) -> list[str]:
     findings: list[str] = []
-    text_suffixes = (".json", ".jsonl", ".md", ".tsv", ".txt", ".log")
+    text_suffixes = (".json", ".jsonl", ".md", ".tsv", ".txt", ".log", ".csv")
     for name, raw in members.items():
         if not name.endswith(text_suffixes):
             continue

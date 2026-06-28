@@ -975,8 +975,9 @@ checks manifest/plan provider context, rejects duplicate, unknown,
 shell-chained, or credential-like command manifests, and revalidates the nested
 sidecar run archive directly, so stale manifest labels, plan-check reports,
 run-check reports, or archive-check reports cannot hide a tampered sidecar
-packet. It also scans text and log packet members for local paths and
-secret-like strings.
+packet. It also bounds the outer packet to text evidence plus the nested zip,
+and scans text, CSV, and log packet members for local paths and secret-like
+strings.
 
 Package the downloaded zip:
 
