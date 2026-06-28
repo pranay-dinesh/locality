@@ -320,6 +320,83 @@ def test_connector_sidecar_plan_check_rejects_duplicate_or_unknown_steps(
     assert "unknown step: extra_operator_step" in commands.evidence
 
 
+def test_connector_sidecar_plan_check_rejects_malformed_command_steps(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "plan"
+    plan = build_connector_sidecar_harness_plan(
+        target_url="http://127.0.0.1:8000/v1",
+        model="unit",
+        provider_label="local",
+        accelerator_label=None,
+        deployment_label=None,
+        plan_dir=Path("reports") / "sidecar_harness_plan",
+        out_root=Path("runs") / "sidecar_harness",
+        calls=1,
+        max_tokens=1,
+        static_context_repetitions=0,
+        min_requests=1,
+        lease_ms=0,
+        min_prefix_tokens=0,
+        poll_samples=1,
+        sidecar_iterations=1,
+        connect_port=8088,
+    )
+    plan["command_steps"][0] = "locality connect-check --run runs/unit"
+    out_dir.mkdir()
+    plan_path = out_dir / "connector_sidecar_harness_plan.json"
+    plan_path.write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_connector_sidecar_harness_plan(plan_path=out_dir)
+
+    assert report.status == "fail"
+    commands = next(
+        check for check in report.checks if check.name == "connector_sidecar_plan_commands"
+    )
+    assert commands.status == "fail"
+    assert "command_steps[0]=object required" in commands.evidence
+
+
+def test_connector_sidecar_plan_check_requires_command_step_list(
+    tmp_path: Path,
+) -> None:
+    out_dir = tmp_path / "plan"
+    plan = build_connector_sidecar_harness_plan(
+        target_url="http://127.0.0.1:8000/v1",
+        model="unit",
+        provider_label="local",
+        accelerator_label=None,
+        deployment_label=None,
+        plan_dir=Path("reports") / "sidecar_harness_plan",
+        out_root=Path("runs") / "sidecar_harness",
+        calls=1,
+        max_tokens=1,
+        static_context_repetitions=0,
+        min_requests=1,
+        lease_ms=0,
+        min_prefix_tokens=0,
+        poll_samples=1,
+        sidecar_iterations=1,
+        connect_port=8088,
+    )
+    plan["command_steps"] = {
+        "name": "connect_sidecar",
+        "command": "locality connect-sidecar --dry-run",
+    }
+    out_dir.mkdir()
+    plan_path = out_dir / "connector_sidecar_harness_plan.json"
+    plan_path.write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_connector_sidecar_harness_plan(plan_path=out_dir)
+
+    assert report.status == "fail"
+    commands = next(
+        check for check in report.checks if check.name == "connector_sidecar_plan_commands"
+    )
+    assert commands.status == "fail"
+    assert "command_steps=list required" in commands.evidence
+
+
 def test_connector_sidecar_run_check_accepts_completed_dry_run(
     tmp_path: Path,
 ) -> None:

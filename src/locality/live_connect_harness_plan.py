@@ -1807,7 +1807,25 @@ def _check_plan_schema_and_boundary(plan: dict[str, Any]) -> LiveConnectCheck:
 
 
 def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
-    steps = [item for item in _list_value(plan.get("command_steps")) if isinstance(item, dict)]
+    raw_steps = plan.get("command_steps")
+    steps: list[dict[str, Any]] = []
+    step_shape_failures: list[str] = []
+    if not isinstance(raw_steps, list):
+        step_shape_failures.append("command_steps=list required")
+    else:
+        for index, item in enumerate(raw_steps):
+            if not isinstance(item, dict):
+                step_shape_failures.append(f"command_steps[{index}]=object required")
+                continue
+            name = item.get("name")
+            command = item.get("command")
+            if not isinstance(name, str) or not name.strip():
+                step_shape_failures.append(f"command_steps[{index}].name=string required")
+            if not isinstance(command, str) or not command.strip():
+                step_shape_failures.append(
+                    f"command_steps[{index}].command=string required"
+                )
+            steps.append(item)
     required_steps = {
         "start_locality_connect": "locality connect ",
         "run_sanitized_probe": "locality-packet-probe",
@@ -1828,7 +1846,7 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
         for item in steps
     }
     commands = [str(item.get("command") or "") for item in steps]
-    failures = []
+    failures = step_shape_failures[:]
     duplicate_names = _duplicate_command_step_names(step_names)
     if duplicate_names:
         failures.append("duplicate step: " + duplicate_names[0])
