@@ -20,6 +20,7 @@ from locality.live_connect_check import (
 )
 from locality.live_connect_sidecar import (
     LIVE_CONNECTOR_SIDECAR_CHECK_SCHEMA,
+    LIVE_CONNECTOR_SIDECAR_SUMMARY_SCHEMA,
     validate_live_connector_sidecar,
 )
 
@@ -1197,6 +1198,10 @@ def _check_run_archive_payloads(archive_members: dict[str, bytes]) -> LiveConnec
         archive_members,
         "sidecar/sidecar_summary.json",
     )
+    if run_check.get("schema") != CONNECTOR_SIDECAR_HARNESS_RUN_CHECK_SCHEMA:
+        findings.append(f"run_check.schema={run_check.get('schema')!r}")
+    if sidecar_summary.get("schema") != LIVE_CONNECTOR_SIDECAR_SUMMARY_SCHEMA:
+        findings.append(f"sidecar_summary.schema={sidecar_summary.get('schema')!r}")
     if run_check.get("status") != "pass":
         findings.append(f"run_check.status={run_check.get('status')!r}")
     if sidecar_summary.get("status") != "pass":

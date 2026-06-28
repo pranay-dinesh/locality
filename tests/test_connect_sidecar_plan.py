@@ -816,6 +816,67 @@ def test_connector_sidecar_run_archive_check_rejects_manifest_byte_mismatch(
     assert "sidecar/sidecar_summary.json=bytes" in hashes.evidence
 
 
+def test_connector_sidecar_run_archive_check_rejects_wrong_payload_schema(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    run_schema_path = tmp_path / "sidecar_run_bad_run_schema.zip"
+    summary_schema_path = tmp_path / "sidecar_run_bad_summary_schema.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+    with zipfile.ZipFile(archive_path) as archive:
+        run_check = json.loads(
+            archive.read("run_check/connector_sidecar_harness_run_check.json").decode(
+                "utf-8"
+            )
+        )
+    run_check["schema"] = "locality-live-connect-check-v1"
+    _rewrite_zip_member_and_manifest_hash(
+        source=archive_path,
+        target=run_schema_path,
+        member_name="run_check/connector_sidecar_harness_run_check.json",
+        replacement=json.dumps(run_check, indent=2, sort_keys=True).encode("utf-8"),
+    )
+    with zipfile.ZipFile(run_schema_path) as archive:
+        sidecar_summary = json.loads(
+            archive.read("sidecar/sidecar_summary.json").decode("utf-8")
+        )
+    sidecar_summary["schema"] = "locality-live-window-report-v1"
+    _rewrite_zip_member_and_manifest_hash(
+        source=run_schema_path,
+        target=summary_schema_path,
+        member_name="sidecar/sidecar_summary.json",
+        replacement=json.dumps(sidecar_summary, indent=2, sort_keys=True).encode(
+            "utf-8"
+        ),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=summary_schema_path,
+        out_dir=tmp_path / "payload_schema_check",
+    )
+
+    assert report.status == "fail"
+    statuses = {check.name: check.status for check in report.checks}
+    assert statuses["connector_sidecar_run_archive_hashes"] == "pass"
+    payloads = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_archive_payloads"
+    )
+    assert payloads.status == "fail"
+    assert "run_check.schema='locality-live-connect-check-v1'" in payloads.evidence
+    assert "sidecar_summary.schema='locality-live-window-report-v1'" in (
+        payloads.evidence
+    )
+
+
 def test_connector_sidecar_run_archive_check_rejects_bad_manifest_hash_metadata(
     tmp_path: Path,
 ) -> None:
