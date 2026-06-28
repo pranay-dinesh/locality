@@ -851,6 +851,15 @@ def _check_sidecar_control_boundary(
             if not isinstance(reason, str) or not reason.strip():
                 failures.append(f"events[{index}].commands[{command_index}].reason")
                 break
+            execution_metadata_failure = _command_execution_metadata_failure(
+                command_payload
+            )
+            if execution_metadata_failure is not None:
+                failures.append(
+                    f"events[{index}].commands[{command_index}]."
+                    f"{execution_metadata_failure}"
+                )
+                break
             command_text = command_payload.get("command_template")
             if not isinstance(command_text, str):
                 failures.append(
@@ -918,6 +927,26 @@ def _check_sidecar_privacy(summary: Any, events: list[dict[str, Any]]) -> LiveCo
 
 def _command_output_tail_is_redacted(value: Any) -> bool:
     return value in {None, "", "<redacted-command-output>"}
+
+
+def _command_execution_metadata_failure(command: dict[str, Any]) -> str | None:
+    status = command.get("status")
+    if status not in {"executed", "execution_failed"}:
+        return None
+    returncode = command.get("returncode")
+    if not isinstance(returncode, int) or isinstance(returncode, bool):
+        return "returncode"
+    if status == "executed" and returncode != 0:
+        return "returncode"
+    if status == "execution_failed" and returncode == 0:
+        return "returncode"
+    for key in ("stdout_bytes", "stderr_bytes"):
+        value = command.get(key)
+        if value is None and status == "execution_failed":
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            return key
+    return None
 
 
 def _privacy_flags_failure(privacy: dict[str, Any]) -> str | None:

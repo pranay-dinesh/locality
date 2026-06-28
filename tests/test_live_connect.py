@@ -2304,6 +2304,49 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             original_sidecar_events_text,
             encoding="utf-8",
         )
+        malformed_execution_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        malformed_execution_events[0]["commands"][0]["status"] = "executed"
+        malformed_execution_events[0]["commands"][0]["returncode"] = True
+        malformed_execution_events[0]["commands"][0]["stdout_bytes"] = -1
+        malformed_execution_events[0]["commands"][0]["stderr_bytes"] = 0
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in malformed_execution_events
+            ),
+            encoding="utf-8",
+        )
+        malformed_execution_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "malformed-execution-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert malformed_execution_checked.exit_code == 2, (
+            malformed_execution_checked.output
+        )
+        malformed_execution_check = json.loads(
+            (
+                tmp_path
+                / "malformed-execution-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        malformed_execution_failures = {
+            check["name"]
+            for check in malformed_execution_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in malformed_execution_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
         poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
         restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
         tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)
