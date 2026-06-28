@@ -1933,6 +1933,16 @@ def _check_plan_schema_and_boundary(plan: dict[str, Any]) -> LiveConnectCheck:
         )
     if plan.get("sidecar_execute_mode") != "dry-run":
         failures.append(f"sidecar_execute_mode={plan.get('sidecar_execute_mode')!r}")
+    workload = _dict_value(plan.get("workload"))
+    for key in ("calls", "max_tokens", "static_context_repetitions"):
+        if not _is_non_bool_int(workload.get(key)):
+            failures.append(f"workload.{key}={workload.get(key)!r}")
+    polling = _dict_value(plan.get("polling"))
+    for key in ("poll_samples", "sidecar_iterations"):
+        if not _is_non_bool_int(polling.get(key)):
+            failures.append(f"polling.{key}={polling.get(key)!r}")
+    if polling.get("dedupe_key") != "decision_fingerprint":
+        failures.append(f"polling.dedupe_key={polling.get('dedupe_key')!r}")
     if failures:
         return LiveConnectCheck(
             "connector_sidecar_plan_boundary",
