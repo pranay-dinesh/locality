@@ -804,7 +804,9 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         if isinstance(item, dict)
     ]
     required_steps = {
+        "start_vllm": "vllm serve ",
         "start_locality_connect": "locality.cli connect ",
+        "run_sanitized_probe": "run_agent_packet_probe.py",
         "connect_check": "locality.cli connect-check",
         "connect_poll": "locality.cli connect-poll",
         "connect_poll_check": "locality.cli connect-poll-check",

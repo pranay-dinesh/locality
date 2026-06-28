@@ -79,6 +79,8 @@ def test_modal_connect_sidecar_script_uses_dry_run_sidecar_loop() -> None:
     script = script_path.read_text(encoding="utf-8")
 
     assert "APP_NAME = \"locality-vllm-connect-sidecar-harness\"" in script
+    assert "\"start_vllm\"" in script
+    assert "\"run_sanitized_probe\"" in script
     assert "\"connect\"" in script
     assert "\"connect-poll\"" in script
     assert "\"connect-poll-check\"" in script
@@ -229,7 +231,7 @@ def test_modal_connector_sidecar_harness_check_rejects_shell_control_command(
         check for check in result.checks if check.name == "modal_harness_command_boundary"
     )
     assert boundary.status == "fail"
-    assert "start_locality_connect.shell_control=present" in boundary.evidence
+    assert "start_vllm.shell_control=present" in boundary.evidence
 
 
 def test_modal_connector_sidecar_harness_check_rejects_duplicate_or_unknown_steps(
@@ -498,10 +500,24 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
     )
     command_steps = [
         {
+            "name": "start_vllm",
+            "command": (
+                "vllm serve Qwen/Qwen2.5-1.5B-Instruct --host 0.0.0.0 "
+                "--port 8000 --enable-prefix-caching"
+            ),
+        },
+        {
             "name": "start_locality_connect",
             "command": (
                 "python -m locality.cli connect --provider-label modal "
                 "--out runs/example/connect"
+            ),
+        },
+        {
+            "name": "run_sanitized_probe",
+            "command": (
+                "python scripts/run_agent_packet_probe.py --engine vllm "
+                "--base-url http://127.0.0.1:8088/v1 --out-dir runs/example/packet_probe"
             ),
         },
         {
