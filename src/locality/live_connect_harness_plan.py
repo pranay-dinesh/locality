@@ -1072,6 +1072,16 @@ def _check_run_archive_manifest(manifest: dict[str, Any] | None) -> LiveConnectC
     privacy_failure = _privacy_flags_failure(_dict_value(manifest.get("privacy")))
     if privacy_failure is not None:
         failures.append(f"privacy.{privacy_failure}")
+    workload = _dict_value(manifest.get("workload"))
+    for key in ("calls", "max_tokens", "static_context_repetitions"):
+        if not isinstance(workload.get(key), int):
+            failures.append(f"workload.{key}={workload.get(key)!r}")
+    polling = _dict_value(manifest.get("polling"))
+    for key in ("poll_samples", "sidecar_iterations"):
+        if not isinstance(polling.get(key), int):
+            failures.append(f"polling.{key}={polling.get(key)!r}")
+    if polling.get("dedupe_key") != "decision_fingerprint":
+        failures.append(f"polling.dedupe_key={polling.get('dedupe_key')!r}")
     if failures:
         return LiveConnectCheck(
             "connector_sidecar_run_archive_manifest",
