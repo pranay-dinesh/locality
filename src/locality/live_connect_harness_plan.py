@@ -1075,11 +1075,11 @@ def _check_run_archive_manifest(manifest: dict[str, Any] | None) -> LiveConnectC
         failures.append(f"privacy.{privacy_failure}")
     workload = _dict_value(manifest.get("workload"))
     for key in ("calls", "max_tokens", "static_context_repetitions"):
-        if not isinstance(workload.get(key), int):
+        if not _is_non_bool_int(workload.get(key)):
             failures.append(f"workload.{key}={workload.get(key)!r}")
     polling = _dict_value(manifest.get("polling"))
     for key in ("poll_samples", "sidecar_iterations"):
-        if not isinstance(polling.get(key), int):
+        if not _is_non_bool_int(polling.get(key)):
             failures.append(f"polling.{key}={polling.get(key)!r}")
     if polling.get("dedupe_key") != "decision_fingerprint":
         failures.append(f"polling.dedupe_key={polling.get('dedupe_key')!r}")
@@ -1270,6 +1270,10 @@ def _is_sha256_digest(value: Any) -> bool:
         and len(value) == 64
         and all(character in "0123456789abcdef" for character in value)
     )
+
+
+def _is_non_bool_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _check_run_archive_payloads(archive_members: dict[str, bytes]) -> LiveConnectCheck:

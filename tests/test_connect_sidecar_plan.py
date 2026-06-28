@@ -799,6 +799,7 @@ def test_connector_sidecar_run_archive_check_rejects_malformed_run_shape_manifes
     with zipfile.ZipFile(archive_path) as archive:
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
     manifest["workload"]["calls"] = "3"
+    manifest["polling"]["poll_samples"] = True
     manifest["polling"]["dedupe_key"] = "poll_index"
     _rewrite_zip_member(
         source=archive_path,
@@ -820,6 +821,7 @@ def test_connector_sidecar_run_archive_check_rejects_malformed_run_shape_manifes
     )
     assert manifest_check.status == "fail"
     assert "workload.calls='3'" in manifest_check.evidence
+    assert "polling.poll_samples=True" in manifest_check.evidence
     assert "polling.dedupe_key='poll_index'" in manifest_check.evidence
 
 
