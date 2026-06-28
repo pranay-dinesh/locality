@@ -55,6 +55,13 @@ _REQUIRED_SIDECAR_ARTIFACTS = (
     "sidecar_summary.json",
     "sidecar_summary.md",
 )
+_SIDECAR_SUMMARY_ARTIFACTS = {
+    "sidecar_events_jsonl": "sidecar_events.jsonl",
+    "sidecar_events_tsv": "sidecar_events.tsv",
+    "sidecar_summary_json": "sidecar_summary.json",
+    "sidecar_summary_markdown": "sidecar_summary.md",
+    "poll_check_dir": "poll_check/",
+}
 _SIDECAR_EVENT_TSV_FIELDS = (
     "generated_at_utc",
     "mode",
@@ -585,13 +592,7 @@ def _summarize_sidecar_events(rows: list[dict[str, Any]]) -> dict[str, Any]:
                 and isinstance(row.get("decision_fingerprint"), str)
             }
         ),
-        "artifacts": {
-            "sidecar_events_jsonl": "sidecar_events.jsonl",
-            "sidecar_events_tsv": "sidecar_events.tsv",
-            "sidecar_summary_json": "sidecar_summary.json",
-            "sidecar_summary_markdown": "sidecar_summary.md",
-            "poll_check_dir": "poll_check/",
-        },
+        "artifacts": dict(_SIDECAR_SUMMARY_ARTIFACTS),
         "privacy": {
             "stored_prompt_text": False,
             "stored_completion_text": False,
@@ -739,6 +740,8 @@ def _check_sidecar_summary_consistency(
     )
     if payload.get("processed_decision_fingerprints") != expected_fingerprints:
         failures.append("processed_decision_fingerprints")
+    if payload.get("artifacts") != _SIDECAR_SUMMARY_ARTIFACTS:
+        failures.append("artifacts")
     if failures:
         return LiveConnectCheck(
             "sidecar_summary_consistency",

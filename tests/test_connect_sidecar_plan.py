@@ -1236,6 +1236,13 @@ def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
             "poll_check_status": "pass",
         },
         "processed_decision_fingerprints": [fingerprint],
+        "artifacts": {
+            "sidecar_events_jsonl": "sidecar_events.jsonl",
+            "sidecar_events_tsv": "sidecar_events.tsv",
+            "sidecar_summary_json": "sidecar_summary.json",
+            "sidecar_summary_markdown": "sidecar_summary.md",
+            "poll_check_dir": "poll_check/",
+        },
         "privacy": {
             "stored_prompt_text": False,
             "stored_completion_text": False,

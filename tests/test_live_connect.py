@@ -1998,6 +1998,46 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             json.dumps(sidecar_summary, indent=2, sort_keys=True),
             encoding="utf-8",
         )
+        stale_artifact_summary = {
+            **sidecar_summary,
+            "artifacts": {
+                **sidecar_summary["artifacts"],
+                "sidecar_events_jsonl": "stale_sidecar_events.jsonl",
+            },
+        }
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(stale_artifact_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        stale_artifact_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "stale-artifact-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert stale_artifact_checked.exit_code == 2, stale_artifact_checked.output
+        stale_artifact_check = json.loads(
+            (
+                tmp_path
+                / "stale-artifact-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        stale_artifact_failed = {
+            check["name"]
+            for check in stale_artifact_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_summary_consistency" in stale_artifact_failed
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(sidecar_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
         privacy_flag_summary = {
             **sidecar_summary,
             "privacy": {
