@@ -11,12 +11,17 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from locality.live_connect_check import (
+    LIVE_CONNECT_CHECK_SCHEMA,
+    LIVE_CONNECTOR_POLL_CHECK_SCHEMA,
     LiveConnectCheck,
     _raw_text_and_secret_findings,
     _rollup_status,
     _shareable_path_label,
 )
-from locality.live_connect_sidecar import validate_live_connector_sidecar
+from locality.live_connect_sidecar import (
+    LIVE_CONNECTOR_SIDECAR_CHECK_SCHEMA,
+    validate_live_connector_sidecar,
+)
 
 CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA = "locality-connector-sidecar-harness-plan-v1"
 CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA = (
@@ -1617,6 +1622,14 @@ def _check_run_validation_statuses(
     poll_check = _load_json(paths["poll_check_json"])[0]
     sidecar_check = _load_json(paths["sidecar_check_json"])[0]
     failures = []
+    expected_schemas = (
+        ("connect_check", connect_check, LIVE_CONNECT_CHECK_SCHEMA),
+        ("poll_check", poll_check, LIVE_CONNECTOR_POLL_CHECK_SCHEMA),
+        ("sidecar_check", sidecar_check, LIVE_CONNECTOR_SIDECAR_CHECK_SCHEMA),
+    )
+    for label, payload, expected_schema in expected_schemas:
+        if payload.get("schema") != expected_schema:
+            failures.append(f"{label}.schema={payload.get('schema')!r}")
     if not connect_check:
         failures.append("connect_check=missing")
     elif connect_check.get("status") == "fail":

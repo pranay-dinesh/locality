@@ -468,6 +468,42 @@ def test_connector_sidecar_run_check_rejects_failed_sidecar_summary(
     assert "connector_sidecar_run_summary_boundary" in failed
 
 
+def test_connector_sidecar_run_check_rejects_wrong_check_schema(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    sidecar_check = (
+        workspace
+        / "runs"
+        / "unit_sidecar_harness"
+        / "sidecar"
+        / "sidecar_check.json"
+    )
+    payload = json.loads(sidecar_check.read_text(encoding="utf-8"))
+    payload["schema"] = "locality-live-connect-check-v1"
+    sidecar_check.write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    report = validate_connector_sidecar_harness_run(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    statuses = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_validation_statuses"
+    )
+    assert statuses.status == "fail"
+    assert "sidecar_check.schema='locality-live-connect-check-v1'" in statuses.evidence
+
+
 def test_connector_sidecar_run_check_replays_sidecar_artifacts(
     tmp_path: Path,
 ) -> None:
