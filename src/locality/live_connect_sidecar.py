@@ -823,6 +823,13 @@ def _check_sidecar_control_boundary(
         if not isinstance(raw_commands, list):
             failures.append(f"events[{index}].commands")
             break
+        command_count = row.get("command_count")
+        if not isinstance(command_count, int) or isinstance(command_count, bool):
+            failures.append(f"events[{index}].command_count")
+            break
+        if command_count < 0 or (raw_commands and command_count != len(raw_commands)):
+            failures.append(f"events[{index}].command_count")
+            break
         for command_index, command in enumerate(raw_commands):
             if not isinstance(command, dict):
                 failures.append(f"events[{index}].commands[{command_index}]")

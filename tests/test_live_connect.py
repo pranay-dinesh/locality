@@ -2204,6 +2204,61 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             original_sidecar_events_text,
             encoding="utf-8",
         )
+        stale_command_count_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        stale_command_count_events[0]["command_count"] = True
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in stale_command_count_events
+            ),
+            encoding="utf-8",
+        )
+        stale_command_count_summary = {
+            **sidecar_summary,
+            "latest_event": {
+                **sidecar_summary["latest_event"],
+                "command_count": True,
+            },
+        }
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(stale_command_count_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        stale_command_count_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "stale-command-count-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert stale_command_count_checked.exit_code == 2, (
+            stale_command_count_checked.output
+        )
+        stale_command_count_check = json.loads(
+            (
+                tmp_path
+                / "stale-command-count-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        stale_command_count_failures = {
+            check["name"]
+            for check in stale_command_count_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in stale_command_count_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(sidecar_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
         poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
         restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
         tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)
