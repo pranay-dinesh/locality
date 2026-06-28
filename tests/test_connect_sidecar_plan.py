@@ -816,6 +816,47 @@ def test_connector_sidecar_run_archive_check_rejects_manifest_covered_extra_memb
     assert "unexpected: sidecar/provider_debug.bin" in members.evidence
 
 
+def test_connector_sidecar_run_archive_check_rejects_manifest_only_artifact(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    padded_path = tmp_path / "sidecar_run_manifest_extra.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+    with zipfile.ZipFile(archive_path) as archive:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    manifest["artifacts"]["sidecar/operator_notes.txt"] = {
+        "sha256": "0" * 64,
+        "bytes": 0,
+    }
+    _rewrite_zip_member(
+        source=archive_path,
+        target=padded_path,
+        member_name="manifest.json",
+        replacement=json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=padded_path,
+        out_dir=tmp_path / "manifest_extra_check",
+    )
+
+    assert report.status == "fail"
+    members = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_archive_members"
+    )
+    assert members.status == "fail"
+    assert "manifest extra: sidecar/operator_notes.txt" in members.evidence
+
+
 def test_connector_sidecar_run_archive_check_replays_embedded_artifacts(
     tmp_path: Path,
 ) -> None:

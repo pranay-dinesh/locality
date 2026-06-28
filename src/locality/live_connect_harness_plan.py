@@ -1107,7 +1107,8 @@ def _check_run_archive_members(
         - _CONNECTOR_SIDECAR_RUN_ARCHIVE_ALLOWED_MEMBERS
     )
     manifest_missing = sorted(set(archive_members) - {"manifest.json"} - set(artifacts))
-    if missing or unexpected or manifest_missing:
+    manifest_extra = sorted(set(artifacts) - set(archive_members))
+    if missing or unexpected or manifest_missing or manifest_extra:
         evidence = []
         if missing:
             evidence.append("missing: " + ", ".join(missing))
@@ -1115,6 +1116,8 @@ def _check_run_archive_members(
             evidence.append("unexpected: " + ", ".join(unexpected[:5]))
         if manifest_missing:
             evidence.append("not in manifest: " + ", ".join(manifest_missing[:5]))
+        if manifest_extra:
+            evidence.append("manifest extra: " + ", ".join(manifest_extra[:5]))
         return LiveConnectCheck(
             "connector_sidecar_run_archive_members",
             "fail",
