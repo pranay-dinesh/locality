@@ -978,6 +978,8 @@ def _run_archive_manifest(
 ) -> dict[str, Any]:
     provider = _dict_value(plan.get("provider_context"))
     target = _dict_value(plan.get("target"))
+    workload = _dict_value(plan.get("workload"))
+    polling = _dict_value(plan.get("polling"))
     return {
         "schema": CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA,
         "generated_at_utc": datetime.now(UTC).replace(microsecond=0).isoformat(),
@@ -989,6 +991,16 @@ def _run_archive_manifest(
         "target": {
             "base_url": target.get("base_url"),
             "model": target.get("model"),
+        },
+        "workload": {
+            "calls": workload.get("calls"),
+            "max_tokens": workload.get("max_tokens"),
+            "static_context_repetitions": workload.get("static_context_repetitions"),
+        },
+        "polling": {
+            "poll_samples": polling.get("poll_samples"),
+            "sidecar_iterations": polling.get("sidecar_iterations"),
+            "dedupe_key": polling.get("dedupe_key"),
         },
         "artifacts": {
             archive_name: {

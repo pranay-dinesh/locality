@@ -922,6 +922,9 @@ def _check_nested_sidecar_run_archive_context(
     archive_context = _dict_value(archive_manifest.get("provider_context"))
     modal_workload = _dict_value(manifest.get("workload"))
     archive_target = _dict_value(archive_manifest.get("target"))
+    archive_workload = _dict_value(archive_manifest.get("workload"))
+    modal_polling = _dict_value(manifest.get("polling"))
+    archive_polling = _dict_value(archive_manifest.get("polling"))
     failures = []
     for key in ("provider_label", "accelerator_label", "deployment_label"):
         if modal_context.get(key) != archive_context.get(key):
@@ -935,6 +938,18 @@ def _check_nested_sidecar_run_archive_context(
             f"{modal_workload.get('model')!r} "
             f"archive={archive_target.get('model')!r}"
         )
+    for key in ("calls", "max_tokens", "static_context_repetitions"):
+        if modal_workload.get(key) != archive_workload.get(key):
+            failures.append(
+                f"workload.{key}: manifest={modal_workload.get(key)!r} "
+                f"archive={archive_workload.get(key)!r}"
+            )
+    for key in ("poll_samples", "sidecar_iterations", "dedupe_key"):
+        if modal_polling.get(key) != archive_polling.get(key):
+            failures.append(
+                f"polling.{key}: manifest={modal_polling.get(key)!r} "
+                f"archive={archive_polling.get(key)!r}"
+            )
     if failures:
         return LiveConnectCheck(
             "modal_harness_sidecar_run_archive_context",
@@ -945,7 +960,7 @@ def _check_nested_sidecar_run_archive_context(
     return LiveConnectCheck(
         "modal_harness_sidecar_run_archive_context",
         "pass",
-        "nested archive provider and model context match Modal manifest",
+        "nested archive provider, workload, and polling context match Modal manifest",
         "Nested sidecar run archive context agrees with the Modal harness.",
     )
 

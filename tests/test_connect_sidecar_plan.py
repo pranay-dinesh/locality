@@ -585,6 +585,16 @@ def test_connector_sidecar_run_archive_round_trip(tmp_path: Path) -> None:
     assert manifest["schema"] == CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA
     assert manifest["dry_run_only"] is True
     assert manifest["provider_mutation_allowed"] is False
+    assert manifest["workload"] == {
+        "calls": 3,
+        "max_tokens": 32,
+        "static_context_repetitions": 4,
+    }
+    assert manifest["polling"] == {
+        "poll_samples": 2,
+        "sidecar_iterations": 2,
+        "dedupe_key": "decision_fingerprint",
+    }
     assert {
         "manifest.json",
         "plan/connector_sidecar_harness_plan.json",
