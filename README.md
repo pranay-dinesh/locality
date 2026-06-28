@@ -966,7 +966,8 @@ The harness check verifies manifest artifact labels against packet members,
 revalidates the embedded sidecar plan, replays the sidecar run validation,
 checks manifest/plan provider context, and revalidates the nested sidecar run
 archive directly, so stale manifest labels, plan-check reports, run-check
-reports, or archive-check reports cannot hide a tampered sidecar packet.
+reports, or archive-check reports cannot hide a tampered sidecar packet. It
+also scans text and log packet members for local paths and secret-like strings.
 
 Package the downloaded zip:
 

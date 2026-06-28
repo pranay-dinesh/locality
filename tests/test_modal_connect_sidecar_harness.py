@@ -389,6 +389,32 @@ def test_modal_connector_sidecar_harness_check_rejects_unsafe_zip_path(
     assert "unsafe path" in present.evidence
 
 
+def test_modal_connector_sidecar_harness_check_scans_text_logs(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    log_path = evidence_dir / "runs" / "modal_sidecar_unit" / "vllm_server.log"
+    log_path.write_text(
+        "startup ok\nprovider token sk-test1234567890abcdef leaked\n",
+        encoding="utf-8",
+    )
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    privacy = next(
+        check
+        for check in report.checks
+        if check.name == "modal_harness_raw_text_and_secret_absent"
+    )
+    assert privacy.status == "fail"
+    assert "vllm_server.log" in privacy.evidence
+
+
 def write_harness_evidence(root: Path) -> dict[str, object]:
     run_label = "modal_sidecar_unit"
     run_root = root / "runs" / run_label

@@ -302,6 +302,7 @@ def validate_modal_connector_sidecar_harness_evidence(
                 sidecar_summary=sidecar_summary,
                 sidecar_run_check=sidecar_run_check,
                 sidecar_run_archive_check=sidecar_run_archive_check,
+                members=members,
             ),
         ]
     )
@@ -907,6 +908,7 @@ def _check_harness_privacy(
     sidecar_summary: dict[str, Any],
     sidecar_run_check: dict[str, Any],
     sidecar_run_archive_check: dict[str, Any],
+    members: dict[str, bytes],
 ) -> LiveConnectCheck:
     findings: list[str] = []
     for label, payload in (
@@ -923,19 +925,34 @@ def _check_harness_privacy(
         ),
     ):
         findings.extend(_raw_text_and_secret_findings(payload, path=label))
+    findings.extend(_text_member_privacy_findings(members))
     if findings:
         return LiveConnectCheck(
             "modal_harness_raw_text_and_secret_absent",
             "fail",
             "; ".join(findings[:5]),
-            "Remove raw text fields, local paths, or secrets and regenerate the harness packet.",
+            "Remove raw text fields, local paths, logs, or secrets and regenerate the harness packet.",
         )
     return LiveConnectCheck(
         "modal_harness_raw_text_and_secret_absent",
         "pass",
-        "checked manifest and connector/poll/sidecar JSON summaries",
-        "No raw text fields, local paths, or common secret patterns were found.",
+        "checked manifest, JSON summaries, and text/log packet members",
+        "No raw text fields, local paths, logs, or common secret patterns were found.",
     )
+
+
+def _text_member_privacy_findings(members: dict[str, bytes]) -> list[str]:
+    findings: list[str] = []
+    text_suffixes = (".json", ".jsonl", ".md", ".tsv", ".txt", ".log")
+    for name, raw in members.items():
+        if not name.endswith(text_suffixes):
+            continue
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("utf-8", errors="replace")
+        findings.extend(_raw_text_and_secret_findings(text, path=name))
+    return findings
 
 
 def _find_unique_member(members: dict[str, bytes], suffix: str) -> str | None:
