@@ -662,6 +662,44 @@ def test_connector_sidecar_run_archive_check_rejects_manifest_privacy_flag(
     assert "privacy.stored_provider_secret" in manifest_check.evidence
 
 
+def test_connector_sidecar_run_archive_check_rejects_non_dry_run_manifest(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    tampered_path = tmp_path / "sidecar_run_not_dry_run.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+    with zipfile.ZipFile(archive_path) as archive:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    manifest["dry_run_only"] = False
+    _rewrite_zip_member(
+        source=archive_path,
+        target=tampered_path,
+        member_name="manifest.json",
+        replacement=json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=tampered_path,
+        out_dir=tmp_path / "dry_run_check",
+    )
+
+    assert report.status == "fail"
+    manifest_check = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_archive_manifest"
+    )
+    assert manifest_check.status == "fail"
+    assert "dry_run_only=False" in manifest_check.evidence
+
+
 def test_connector_sidecar_run_archive_check_rejects_tampering(
     tmp_path: Path,
 ) -> None:

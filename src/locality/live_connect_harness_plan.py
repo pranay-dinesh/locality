@@ -1041,6 +1041,8 @@ def _check_run_archive_manifest(manifest: dict[str, Any] | None) -> LiveConnectC
     failures = []
     if manifest.get("schema") != CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_MANIFEST_SCHEMA:
         failures.append(f"schema={manifest.get('schema')!r}")
+    if manifest.get("dry_run_only") is not True:
+        failures.append(f"dry_run_only={manifest.get('dry_run_only')!r}")
     if manifest.get("runtime_mutation_allowed") is not False:
         failures.append(
             f"runtime_mutation_allowed={manifest.get('runtime_mutation_allowed')!r}"
