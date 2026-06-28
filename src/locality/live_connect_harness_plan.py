@@ -1759,6 +1759,10 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
         failures.append("connect-sidecar.--dry-run=missing")
     if any("--execute" in command for command in command_by_name.values()):
         failures.append("connect-sidecar.--execute=present")
+    for name, command in command_by_name.items():
+        if _contains_shell_control(command):
+            failures.append(f"{name}.shell_control=present")
+            break
     if any("@" in command and "://" in command for command in command_by_name.values()):
         failures.append("credential-like-url=present")
     if failures:
@@ -1774,6 +1778,10 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
         f"{len(required_steps)} command steps verified",
         "Plan command sequence is complete.",
     )
+
+
+def _contains_shell_control(command: str) -> bool:
+    return any(token in command for token in (";", "&&", "||", "|", "`", "$("))
 
 
 def _check_plan_privacy(plan: dict[str, Any]) -> LiveConnectCheck:

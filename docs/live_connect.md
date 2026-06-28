@@ -368,7 +368,9 @@ the advisory proxy, checking connect artifacts, polling, checking poll
 artifacts, running `connect-sidecar --dry-run`, checking sidecar artifacts,
 running `connect-sidecar-run-check`, and creating/checking the run archive. It
 rejects target URLs with embedded credentials and remains an operator runbook,
-not an executed claim or provider mutation request.
+not an executed claim or provider mutation request. `connect-sidecar-plan-check`
+rejects shell-chained or credential-like command manifests before an operator
+runs the harness.
 
 Check the generated plan before running it:
 

@@ -750,7 +750,9 @@ steps for `connect`, a sanitized packet probe, `connect-check`, `connect-poll`,
 `connect-poll-check`, `connect-sidecar --dry-run`, and
 `connect-sidecar-check`, `connect-sidecar-run-check`, and the run archive
 create/check commands. It rejects target URLs with embedded credentials and
-does not authorize provider/runtime mutation.
+does not authorize provider/runtime mutation. `connect-sidecar-plan-check`
+also rejects shell-chained or credential-like command manifests before an
+operator runs the harness.
 
 Check the plan before running it:
 
