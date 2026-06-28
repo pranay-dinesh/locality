@@ -2115,6 +2115,40 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         }
         assert "poll_action_plan_boundary" in unsafe_action_failures
         poll_snapshot_path.write_text(restored_poll_snapshot_text, encoding="utf-8")
+        provider_mutation_snapshot = json.loads(restored_poll_snapshot_text)
+        provider_mutation_plan = provider_mutation_snapshot["automation_hint"][
+            "action_plan"
+        ]
+        provider_mutation_plan["provider_mutation_allowed"] = True
+        poll_snapshot_path.write_text(
+            json.dumps(provider_mutation_snapshot, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        provider_mutation_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-poll-check",
+                "--poll-dir",
+                str(poll_dir),
+                "--out",
+                str(tmp_path / "provider-mutation-poll-check"),
+            ],
+        )
+        assert provider_mutation_checked.exit_code == 2, provider_mutation_checked.output
+        provider_mutation_poll_check = json.loads(
+            (
+                tmp_path
+                / "provider-mutation-poll-check"
+                / "connector_poll_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        provider_mutation_failures = {
+            check["name"]
+            for check in provider_mutation_poll_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "poll_action_plan_boundary" in provider_mutation_failures
+        poll_snapshot_path.write_text(restored_poll_snapshot_text, encoding="utf-8")
         selected_tampered_summary = {
             **poll_summary,
             "latest_poll": {
@@ -2218,6 +2252,30 @@ def test_connector_sidecar_execute_redacts_command_output(monkeypatch) -> None:
     assert "Pranay Dinesh" not in result_text
     assert "sk-live-test-token" not in result_text
     assert "/home/locality" not in result_text
+
+
+def test_connector_sidecar_blocks_malformed_operator_review_flag() -> None:
+    snapshot = {
+        "schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
+        "dry_run_only": True,
+        "runtime_mutation_allowed": False,
+    }
+    action_plan = {
+        "schema": LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
+        "runtime_mutation_allowed": False,
+        "operator_review_required": "false",
+    }
+
+    error = live_connect_sidecar_module._action_plan_boundary_error(
+        snapshot,
+        action_plan,
+        ["locality connect-poll-check --poll-dir reports/example --strict"],
+    )
+
+    assert error == (
+        "blocked_unsafe_action_plan",
+        "operator_review_required must be a boolean",
+    )
 
 
 def test_connector_poll_history_records_decision_changes(tmp_path: Path) -> None:

@@ -604,6 +604,16 @@ def _check_poll_action_plan_boundary(snapshot: Any) -> LiveConnectCheck:
                 "runtime_mutation_allowed="
                 f"{action_plan.get('runtime_mutation_allowed')!r}"
             )
+        if action_plan.get("provider_mutation_allowed", False) is not False:
+            failures.append(
+                "provider_mutation_allowed="
+                f"{action_plan.get('provider_mutation_allowed')!r}"
+            )
+        if action_plan.get("operator_review_required") not in {False, True}:
+            failures.append(
+                "operator_review_required="
+                f"{action_plan.get('operator_review_required')!r}"
+            )
         if action_plan.get("action") != automation.get("trigger"):
             failures.append("action!=automation_hint.trigger")
         if action_plan.get("allowed_next_action") != automation.get(

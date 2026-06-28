@@ -449,6 +449,13 @@ def _action_plan_boundary_error(
         return ("blocked_unsafe_action_plan", "action plan schema is missing or invalid")
     if action_plan.get("runtime_mutation_allowed") is not False:
         return ("blocked_runtime_mutation", "action plan allows runtime mutation")
+    if action_plan.get("provider_mutation_allowed", False) is not False:
+        return ("blocked_runtime_mutation", "action plan allows provider mutation")
+    if action_plan.get("operator_review_required") not in {False, True}:
+        return (
+            "blocked_unsafe_action_plan",
+            "operator_review_required must be a boolean",
+        )
     for command in commands:
         safety = _locality_command_safety(command)
         if safety["safe"] is not True:
