@@ -276,7 +276,7 @@ def validate_modal_connector_sidecar_harness_evidence(
         [
             _check_manifest(manifest_member, manifest),
             _check_required_harness_artifacts(members),
-            _check_harness_member_surface(members),
+            _check_harness_member_surface(manifest, members),
             _check_manifest_artifact_labels(manifest, members),
             _check_manifest_sidecar_plan_context(manifest, sidecar_plan),
             _check_embedded_sidecar_plan(
@@ -583,7 +583,10 @@ def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectC
     )
 
 
-def _check_harness_member_surface(members: dict[str, bytes]) -> LiveConnectCheck:
+def _check_harness_member_surface(
+    manifest: dict[str, Any],
+    members: dict[str, bytes],
+) -> LiveConnectCheck:
     allowed_text_suffixes = (".json", ".jsonl", ".md", ".tsv", ".txt", ".log", ".csv")
     unexpected = sorted(
         name
@@ -597,6 +600,16 @@ def _check_harness_member_surface(members: dict[str, bytes]) -> LiveConnectCheck
     if len(zip_members) > 1:
         unexpected.append("zip_count=" + str(len(zip_members)))
     unexpected.extend(invalid_zip_members)
+    expected_labels, run_label_error = _expected_modal_harness_artifact_labels(manifest)
+    if run_label_error is not None:
+        unexpected.append(run_label_error)
+    else:
+        uncovered = [
+            name
+            for name in sorted(members)
+            if not _modal_harness_member_is_expected(name, expected_labels)
+        ]
+        unexpected.extend(f"uncovered: {name}" for name in uncovered[:5])
     if unexpected:
         return LiveConnectCheck(
             "modal_harness_member_surface",
@@ -609,6 +622,35 @@ def _check_harness_member_surface(members: dict[str, bytes]) -> LiveConnectCheck
         "pass",
         f"{len(members)} members use text or nested-zip evidence suffixes",
         "Harness packet member surface is bounded.",
+    )
+
+
+def _modal_harness_member_is_expected(
+    member_name: str,
+    expected_labels: dict[str, str],
+) -> bool:
+    run_root = expected_labels["run_root"]
+    allowed_files = {
+        f"{run_root}/modal_connector_sidecar_harness_manifest.json",
+        f"{run_root}/modal_connector_sidecar_harness_manifest.md",
+        expected_labels["vllm_log"],
+        expected_labels["connect_log"],
+        expected_labels["sidecar_run_archive"],
+    }
+    if member_name in allowed_files:
+        return True
+    allowed_dir_keys = (
+        "connect_dir",
+        "packet_probe_dir",
+        "connect_check_dir",
+        "poll_dir",
+        "sidecar_dir",
+        "sidecar_plan_dir",
+        "sidecar_run_check_dir",
+        "sidecar_run_archive_check_dir",
+    )
+    return any(
+        member_name.startswith(expected_labels[key] + "/") for key in allowed_dir_keys
     )
 
 

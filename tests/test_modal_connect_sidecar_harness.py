@@ -794,6 +794,29 @@ def test_modal_connector_sidecar_harness_check_rejects_binary_extra_member(
     assert "provider_debug.bin" in member_surface.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_uncovered_text_member(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    notes_path = evidence_dir / "runs" / "modal_sidecar_unit" / "operator_notes.txt"
+    notes_path.write_text("reviewed dry-run packet\n", encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    member_surface = next(
+        check for check in report.checks if check.name == "modal_harness_member_surface"
+    )
+    assert member_surface.status == "fail"
+    assert "uncovered: runs/modal_sidecar_unit/operator_notes.txt" in (
+        member_surface.evidence
+    )
+
+
 def test_modal_connector_sidecar_harness_check_rejects_extra_zip_member(
     tmp_path: Path,
 ) -> None:
