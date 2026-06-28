@@ -378,6 +378,10 @@ After following the plan, verify the resulting connect/poll/sidecar artifacts:
 .venv\Scripts\locality.exe connect-sidecar-run-check --plan reports\locality_connector_sidecar_harness_plan --strict
 ```
 
+The run check reruns the sidecar validator against the JSONL/TSV event log and
+summary artifacts, so stale sidecar-check reports cannot hide changed sidecar
+evidence.
+
 Create a compact review packet for the checked dry-run evidence:
 
 ```powershell

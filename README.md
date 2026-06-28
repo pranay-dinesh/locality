@@ -759,6 +759,10 @@ After following the plan, verify the produced connect/poll/sidecar evidence:
 .venv\Scripts\locality.exe connect-sidecar-run-check --plan reports\locality_connector_sidecar_harness_plan --strict
 ```
 
+The run check reruns the sidecar validator against `sidecar_events.jsonl/.tsv`
+and `sidecar_summary.json/.md`, so stale sidecar-check reports cannot hide
+changed sidecar evidence.
+
 Then package the checked dry-run evidence for review:
 
 ```powershell

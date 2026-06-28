@@ -271,6 +271,7 @@ def test_connector_sidecar_run_check_accepts_completed_dry_run(
         "connector_sidecar_run_required_artifacts",
         "connector_sidecar_run_validation_statuses",
         "connector_sidecar_run_summary_boundary",
+        "connector_sidecar_run_sidecar_replay",
         "connector_sidecar_run_raw_text_and_secret_absent",
     }
 
@@ -301,6 +302,39 @@ def test_connector_sidecar_run_check_rejects_failed_sidecar_summary(
     assert report.status == "fail"
     failed = {check.name for check in report.checks if check.status == "fail"}
     assert "connector_sidecar_run_summary_boundary" in failed
+
+
+def test_connector_sidecar_run_check_replays_sidecar_artifacts(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    sidecar_events_tsv = (
+        workspace
+        / "runs"
+        / "unit_sidecar_harness"
+        / "sidecar"
+        / "sidecar_events.tsv"
+    )
+    sidecar_events_tsv.write_text(
+        sidecar_events_tsv.read_text(encoding="utf-8").replace(
+            "skipped_duplicate",
+            "stale_duplicate",
+            1,
+        ),
+        encoding="utf-8",
+    )
+
+    report = validate_connector_sidecar_harness_run(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    failed = {check.name for check in report.checks if check.status == "fail"}
+    assert "connector_sidecar_run_sidecar_replay" in failed
 
 
 def test_connector_sidecar_run_archive_round_trip(tmp_path: Path) -> None:
@@ -511,7 +545,7 @@ def test_connector_sidecar_run_archive_check_replays_sidecar_artifacts(
     assert statuses["connector_sidecar_run_archive_hashes"] == "pass"
     assert statuses["connector_sidecar_run_archive_payloads"] == "pass"
     assert statuses["connector_sidecar_run_archive_sidecar_replay"] == "fail"
-    assert statuses["connector_sidecar_run_archive_replay"] == "pass"
+    assert statuses["connector_sidecar_run_archive_replay"] == "fail"
 
 
 def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:

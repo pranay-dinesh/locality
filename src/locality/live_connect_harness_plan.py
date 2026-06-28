@@ -498,6 +498,7 @@ def validate_connector_sidecar_harness_run(
         _check_run_required_artifacts(plan, resolved_workspace),
         _check_run_validation_statuses(plan, resolved_workspace),
         _check_run_sidecar_summary(plan, resolved_workspace),
+        _check_run_sidecar_replay(plan, resolved_workspace, output_dir),
         _check_run_privacy(plan, resolved_workspace),
     ]
     report = ConnectorSidecarHarnessRunValidationReport(
@@ -1293,6 +1294,11 @@ def _materialize_run_archive_workspace(
         "poll/connector_poll_summary.json": paths["poll_summary_json"],
         "sidecar/sidecar_check.json": paths["sidecar_check_json"],
         "sidecar/sidecar_summary.json": paths["sidecar_summary_json"],
+        "sidecar/sidecar_summary.md": paths["sidecar_summary_json"].with_suffix(".md"),
+        "sidecar/sidecar_events.jsonl": paths["sidecar_summary_json"].parent
+        / "sidecar_events.jsonl",
+        "sidecar/sidecar_events.tsv": paths["sidecar_summary_json"].parent
+        / "sidecar_events.tsv",
     }
     for archive_name, path in archive_to_workspace.items():
         payload = archive_members.get(archive_name)
@@ -1569,6 +1575,47 @@ def _check_run_sidecar_summary(
             f"sidecar_events={sidecar_summary.get('event_count', 'n/a')}"
         ),
         "Poll and sidecar summaries preserve the dry-run boundary.",
+    )
+
+
+def _check_run_sidecar_replay(
+    plan: dict[str, Any],
+    workspace_dir: Path,
+    output_dir: Path,
+) -> LiveConnectCheck:
+    artifacts = _dict_value(plan.get("artifacts"))
+    sidecar_dir = _resolve_workspace_path(
+        workspace_dir,
+        str(artifacts.get("sidecar_dir") or ""),
+    )
+    try:
+        report = validate_live_connector_sidecar(
+            sidecar_dir=sidecar_dir,
+            out_dir=output_dir / "sidecar_validation_replay",
+        )
+    except Exception as exc:
+        return LiveConnectCheck(
+            "connector_sidecar_run_sidecar_replay",
+            "fail",
+            str(exc),
+            "Regenerate sidecar artifacts before trusting run evidence.",
+        )
+    if report.status != "pass":
+        failed = ", ".join(
+            check.name for check in report.checks if check.status == "fail"
+        )
+        evidence = failed or f"status={report.status}"
+        return LiveConnectCheck(
+            "connector_sidecar_run_sidecar_replay",
+            "fail" if report.status == "fail" else "warn",
+            evidence,
+            "Fix sidecar artifacts before trusting run evidence.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_sidecar_replay",
+        "pass",
+        "sidecar artifacts replay-validated",
+        "Sidecar event and summary artifacts match the sidecar validator.",
     )
 
 
