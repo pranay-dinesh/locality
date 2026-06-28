@@ -312,6 +312,11 @@ def validate_modal_connector_sidecar_harness_evidence(
                 sidecar_run_check=sidecar_run_check,
                 sidecar_run_archive_check=sidecar_run_archive_check,
             ),
+            _check_harness_loop_counts(
+                manifest=manifest,
+                poll_summary=poll_summary,
+                sidecar_summary=sidecar_summary,
+            ),
             _check_harness_privacy(
                 manifest=manifest,
                 connect_check=connect_check,
@@ -1221,6 +1226,42 @@ def _check_harness_validation_statuses(
             f"archive={sidecar_run_archive_check.get('status')}"
         ),
         "Harness validation checks passed.",
+    )
+
+
+def _check_harness_loop_counts(
+    *,
+    manifest: dict[str, Any],
+    poll_summary: dict[str, Any],
+    sidecar_summary: dict[str, Any],
+) -> LiveConnectCheck:
+    polling = _dict_value(manifest.get("polling"))
+    failures = []
+    if poll_summary.get("poll_count") != polling.get("poll_samples"):
+        failures.append(
+            f"poll_count={poll_summary.get('poll_count')!r}, "
+            f"expected={polling.get('poll_samples')!r}"
+        )
+    if sidecar_summary.get("event_count") != polling.get("sidecar_iterations"):
+        failures.append(
+            f"sidecar_events={sidecar_summary.get('event_count')!r}, "
+            f"expected={polling.get('sidecar_iterations')!r}"
+        )
+    if failures:
+        return LiveConnectCheck(
+            "modal_harness_loop_counts",
+            "fail",
+            "; ".join(failures),
+            "Regenerate the Modal harness packet so declared loop counts match evidence summaries.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_loop_counts",
+        "pass",
+        (
+            f"polls={poll_summary.get('poll_count', 'n/a')}, "
+            f"sidecar_events={sidecar_summary.get('event_count', 'n/a')}"
+        ),
+        "Modal harness loop counts match poll and sidecar summaries.",
     )
 
 

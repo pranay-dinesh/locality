@@ -316,8 +316,9 @@ context, manifest workload/polling shape metadata, required connect/poll/sidecar
 artifacts, the provider-neutral sidecar run plan, sidecar run artifacts, the
 nested sidecar run archive and archive-check report, dry-run command boundary
 with the exact expected step set and no duplicate, unknown, shell-chained, or
-credential-like commands, manifest privacy flags, validation statuses, and
-raw-text/secret absence in the JSON summaries. It revalidates the embedded
+credential-like commands, manifest privacy flags, validation statuses, declared
+poll/sidecar loop counts against summaries, and raw-text/secret absence in the
+JSON summaries. It revalidates the embedded
 sidecar plan, replays sidecar run validation, and checks the sidecar run archive
 directly, so stale manifest labels, plan-check reports, run-check reports, or
 archive-check reports cannot hide a tampered nested packet. It bounds the outer

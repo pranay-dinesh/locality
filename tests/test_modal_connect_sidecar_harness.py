@@ -131,6 +131,7 @@ def test_modal_connector_sidecar_harness_check_accepts_directory_and_zip(
         "modal_harness_sidecar_run_archive_context",
         "modal_harness_command_boundary",
         "modal_harness_validation_statuses",
+        "modal_harness_loop_counts",
         "modal_harness_raw_text_and_secret_absent",
     }
 
@@ -266,6 +267,50 @@ def test_modal_connector_sidecar_harness_check_rejects_malformed_manifest_run_sh
     assert "workload.calls='12'" in manifest_check.evidence
     assert "polling.poll_samples=True" in manifest_check.evidence
     assert "polling.dedupe_key='poll_index'" in manifest_check.evidence
+
+
+def test_modal_connector_sidecar_harness_check_rejects_loop_count_mismatch(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    poll_summary_path = (
+        evidence_dir
+        / "reports"
+        / "modal_sidecar_unit_poll"
+        / "connector_poll_summary.json"
+    )
+    poll_summary = json.loads(poll_summary_path.read_text(encoding="utf-8"))
+    poll_summary["poll_count"] = 1
+    poll_summary_path.write_text(
+        json.dumps(poll_summary, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    sidecar_summary_path = (
+        evidence_dir
+        / "reports"
+        / "modal_sidecar_unit_sidecar"
+        / "sidecar_summary.json"
+    )
+    sidecar_summary = json.loads(sidecar_summary_path.read_text(encoding="utf-8"))
+    sidecar_summary["event_count"] = 1
+    sidecar_summary_path.write_text(
+        json.dumps(sidecar_summary, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    loop_counts = next(
+        check for check in report.checks if check.name == "modal_harness_loop_counts"
+    )
+    assert loop_counts.status == "fail"
+    assert "poll_count=1, expected=2" in loop_counts.evidence
+    assert "sidecar_events=1, expected=2" in loop_counts.evidence
 
 
 def test_modal_connector_sidecar_harness_check_requires_connect_step(
