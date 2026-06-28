@@ -1143,11 +1143,20 @@ def _check_run_archive_hashes(
         if payload is None:
             mismatches.append(f"{archive_name}=missing")
             continue
-        expected = _dict_value(metadata).get("sha256")
+        if not isinstance(metadata, dict):
+            mismatches.append(f"{archive_name}=metadata")
+            continue
+        expected = metadata.get("sha256")
+        if not _is_sha256_digest(expected):
+            mismatches.append(f"{archive_name}=sha256_metadata")
+            continue
         actual = hashlib.sha256(payload).hexdigest()
         if expected != actual:
             mismatches.append(f"{archive_name}=sha256")
-        expected_bytes = _dict_value(metadata).get("bytes")
+        expected_bytes = metadata.get("bytes")
+        if not isinstance(expected_bytes, int) or isinstance(expected_bytes, bool):
+            mismatches.append(f"{archive_name}=bytes_metadata")
+            continue
         if expected_bytes != len(payload):
             mismatches.append(f"{archive_name}=bytes")
     if mismatches:
@@ -1162,6 +1171,14 @@ def _check_run_archive_hashes(
         "pass",
         f"{len(artifacts)} manifest hashes verified",
         "Archive payload hashes match the manifest.",
+    )
+
+
+def _is_sha256_digest(value: Any) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(character in "0123456789abcdef" for character in value)
     )
 
 
