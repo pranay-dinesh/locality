@@ -1754,6 +1754,7 @@ def _check_run_sidecar_summary(
     poll_summary = _load_json(paths["poll_summary_json"])[0]
     sidecar_summary = _load_json(paths["sidecar_summary_json"])[0]
     latest = _dict_value(sidecar_summary.get("latest_event"))
+    polling = _dict_value(plan.get("polling"))
     failures = []
     if poll_summary.get("schema") != "locality-live-connector-poll-history-summary-v1":
         failures.append(f"poll_summary.schema={poll_summary.get('schema')!r}")
@@ -1763,6 +1764,16 @@ def _check_run_sidecar_summary(
         failures.append(f"sidecar_summary.status={sidecar_summary.get('status')!r}")
     if sidecar_summary.get("mode") != "dry-run" and latest.get("mode") != "dry-run":
         failures.append("sidecar_mode!=dry-run")
+    if poll_summary.get("poll_count") != polling.get("poll_samples"):
+        failures.append(
+            f"poll_count={poll_summary.get('poll_count')!r}, "
+            f"expected={polling.get('poll_samples')!r}"
+        )
+    if sidecar_summary.get("event_count") != polling.get("sidecar_iterations"):
+        failures.append(
+            f"sidecar_events={sidecar_summary.get('event_count')!r}, "
+            f"expected={polling.get('sidecar_iterations')!r}"
+        )
     if failures:
         return LiveConnectCheck(
             "connector_sidecar_run_summary_boundary",

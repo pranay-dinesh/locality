@@ -389,8 +389,9 @@ After following the plan, verify the resulting connect/poll/sidecar artifacts:
 
 The run check requires plan artifact labels to be relative paths inside the
 declared workspace, then reruns the sidecar validator against the JSONL/TSV
-event log and summary artifacts, so stale sidecar-check reports cannot hide
-changed sidecar evidence.
+event log and summary artifacts. It also checks poll and sidecar event counts
+against the declared polling plan, so stale sidecar-check reports cannot hide
+changed or incomplete sidecar evidence.
 
 Create a compact review packet for the checked dry-run evidence:
 

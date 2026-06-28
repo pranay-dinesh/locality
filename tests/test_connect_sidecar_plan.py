@@ -468,6 +468,42 @@ def test_connector_sidecar_run_check_rejects_failed_sidecar_summary(
     assert "connector_sidecar_run_summary_boundary" in failed
 
 
+def test_connector_sidecar_run_check_rejects_summary_count_mismatch(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    poll_summary = (
+        workspace
+        / "runs"
+        / "unit_sidecar_harness"
+        / "poll"
+        / "connector_poll_summary.json"
+    )
+    payload = json.loads(poll_summary.read_text(encoding="utf-8"))
+    payload["poll_count"] = 1
+    poll_summary.write_text(
+        json.dumps(payload, indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+
+    report = validate_connector_sidecar_harness_run(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    boundary = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_summary_boundary"
+    )
+    assert boundary.status == "fail"
+    assert "poll_count=1, expected=2" in boundary.evidence
+
+
 def test_connector_sidecar_run_check_rejects_wrong_check_schema(
     tmp_path: Path,
 ) -> None:
