@@ -2512,6 +2512,90 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             original_sidecar_events_text,
             encoding="utf-8",
         )
+        invalid_action_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        invalid_action_events[0]["automation_trigger"] = "promote_candidate"
+        invalid_action_events[0]["action_plan_action"] = "promote_candidate"
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in invalid_action_events
+            ),
+            encoding="utf-8",
+        )
+        invalid_action_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "invalid-action-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert invalid_action_checked.exit_code == 2, invalid_action_checked.output
+        invalid_action_check = json.loads(
+            (
+                tmp_path
+                / "invalid-action-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        invalid_action_failures = {
+            check["name"]
+            for check in invalid_action_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in invalid_action_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
+        mismatched_action_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        mismatched_action_events[0]["automation_trigger"] = (
+            "collect_followup_validation"
+        )
+        mismatched_action_events[0]["action_plan_action"] = (
+            "collect_controlled_validation"
+        )
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in mismatched_action_events
+            ),
+            encoding="utf-8",
+        )
+        mismatched_action_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "mismatched-action-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert mismatched_action_checked.exit_code == 2, (
+            mismatched_action_checked.output
+        )
+        mismatched_action_check = json.loads(
+            (
+                tmp_path
+                / "mismatched-action-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        mismatched_action_failures = {
+            check["name"]
+            for check in mismatched_action_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in mismatched_action_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
         poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
         restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
         tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)
@@ -2726,9 +2810,14 @@ def test_connector_sidecar_blocks_malformed_operator_review_flag() -> None:
         "schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
         "dry_run_only": True,
         "runtime_mutation_allowed": False,
+        "decision_fingerprint": "a" * 64,
+        "automation_hint": {
+            "trigger": "collect_followup_validation",
+        },
     }
     action_plan = {
         "schema": LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
+        "action": "collect_followup_validation",
         "runtime_mutation_allowed": False,
         "operator_review_required": "false",
     }

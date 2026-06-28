@@ -1123,8 +1123,8 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "decision_fingerprint": fingerprint,
             "status": "dry_run_planned",
             "reason": "dry run recorded the safe Locality execution plan",
-            "automation_trigger": "action_plan_ready",
-            "action_plan_action": "collect_validation_packet",
+            "automation_trigger": "collect_followup_validation",
+            "action_plan_action": "collect_followup_validation",
             "operator_review_required": False,
             "runtime_mutation_allowed": False,
             "provider_mutation_allowed": False,
@@ -1159,8 +1159,8 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "decision_fingerprint": fingerprint,
             "status": "skipped_duplicate",
             "reason": "decision_fingerprint already processed",
-            "automation_trigger": "action_plan_ready",
-            "action_plan_action": "collect_validation_packet",
+            "automation_trigger": "collect_followup_validation",
+            "action_plan_action": "collect_followup_validation",
             "operator_review_required": False,
             "runtime_mutation_allowed": False,
             "provider_mutation_allowed": False,
@@ -1196,13 +1196,13 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
                     "2026-01-01T00:00:00+00:00\tdry-run\t"
                     f"{fingerprint}\tdry_run_planned\t"
                     "dry run recorded the safe Locality execution plan\t"
-                    "action_plan_ready\tcollect_validation_packet\tFalse\tFalse\tFalse\t1\tpass"
+                    "collect_followup_validation\tcollect_followup_validation\tFalse\tFalse\tFalse\t1\tpass"
                 ),
                 (
                     "2026-01-01T00:00:01+00:00\tdry-run\t"
                     f"{fingerprint}\tskipped_duplicate\t"
                     "decision_fingerprint already processed\t"
-                    "action_plan_ready\tcollect_validation_packet\tFalse\tFalse\tFalse\t1\tpass"
+                    "collect_followup_validation\tcollect_followup_validation\tFalse\tFalse\tFalse\t1\tpass"
                 ),
             ]
         )
@@ -1228,8 +1228,8 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
                     "decision_fingerprint": fingerprint,
                     "status": "skipped_duplicate",
                     "reason": "decision_fingerprint already processed",
-                    "automation_trigger": "action_plan_ready",
-                    "action_plan_action": "collect_validation_packet",
+                    "automation_trigger": "collect_followup_validation",
+                    "action_plan_action": "collect_followup_validation",
                     "operator_review_required": False,
                     "runtime_mutation_allowed": False,
                     "provider_mutation_allowed": False,

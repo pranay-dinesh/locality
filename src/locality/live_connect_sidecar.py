@@ -63,6 +63,14 @@ _SIDECAR_COMMAND_STATUSES = {
     "executed",
     "execution_failed",
 }
+_SIDECAR_ACTION_PLAN_ACTIONS = {
+    "collect_controlled_validation",
+    "collect_followup_validation",
+    "prepare_operator_review",
+    "revert_external_candidate",
+    "fix_connector_window",
+    "none",
+}
 _REQUIRED_SIDECAR_ARTIFACTS = (
     "sidecar_events.jsonl",
     "sidecar_events.tsv",
@@ -463,12 +471,22 @@ def _action_plan_boundary_error(
 ) -> tuple[str, str] | None:
     if snapshot.get("schema") != LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA:
         return ("blocked_unsafe_action_plan", "snapshot schema is not a connector poll snapshot")
+    automation = _dict_value(snapshot.get("automation_hint"))
+    trigger = automation.get("trigger")
     if snapshot.get("dry_run_only") is not True:
         return ("blocked_runtime_mutation", "poll snapshot is not dry-run only")
     if snapshot.get("runtime_mutation_allowed") is not False:
         return ("blocked_runtime_mutation", "poll snapshot allows runtime mutation")
+    if not _is_decision_fingerprint(snapshot.get("decision_fingerprint")):
+        return ("blocked_unsafe_action_plan", "decision_fingerprint is invalid")
     if action_plan.get("schema") != LIVE_CONNECTOR_ACTION_PLAN_SCHEMA:
         return ("blocked_unsafe_action_plan", "action plan schema is missing or invalid")
+    if trigger not in _SIDECAR_ACTION_PLAN_ACTIONS:
+        return ("blocked_unsafe_action_plan", "automation trigger is invalid")
+    if action_plan.get("action") not in _SIDECAR_ACTION_PLAN_ACTIONS:
+        return ("blocked_unsafe_action_plan", "action plan action is invalid")
+    if action_plan.get("action") != trigger:
+        return ("blocked_unsafe_action_plan", "action plan is not trigger-aligned")
     if action_plan.get("runtime_mutation_allowed") is not False:
         return ("blocked_runtime_mutation", "action plan allows runtime mutation")
     if action_plan.get("provider_mutation_allowed", False) is not False:
@@ -827,6 +845,15 @@ def _check_sidecar_control_boundary(
             break
         if not _is_decision_fingerprint(row.get("decision_fingerprint")):
             failures.append(f"events[{index}].decision_fingerprint")
+            break
+        if row.get("automation_trigger") not in _SIDECAR_ACTION_PLAN_ACTIONS:
+            failures.append(f"events[{index}].automation_trigger")
+            break
+        if row.get("action_plan_action") not in _SIDECAR_ACTION_PLAN_ACTIONS:
+            failures.append(f"events[{index}].action_plan_action")
+            break
+        if row.get("action_plan_action") != row.get("automation_trigger"):
+            failures.append(f"events[{index}].action_plan_action")
             break
         if row.get("status") not in _SIDECAR_EVENT_STATUSES:
             failures.append(f"events[{index}].status")
