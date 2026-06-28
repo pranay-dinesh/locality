@@ -309,7 +309,8 @@ Before sharing the downloaded zip, validate the packet:
 .venv\Scripts\locality.exe connect-sidecar-harness-check --evidence runs\<downloaded_zip>.zip --out reports\modal_connector_sidecar_harness_check --strict
 ```
 
-The check verifies the harness manifest, manifest artifact labels for the real
+The check verifies the harness manifest, manifest artifact labels against the
+exact run/report paths implied by the run label, including the real
 connect/probe directories and vLLM/connect logs, manifest/plan provider
 context, required connect/poll/sidecar artifacts, the provider-neutral sidecar
 run plan, sidecar run artifacts, the nested sidecar run archive and

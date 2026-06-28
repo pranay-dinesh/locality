@@ -327,6 +327,34 @@ def test_modal_connector_sidecar_harness_check_requires_real_run_artifact_labels
     assert "missing artifact label: connect_log" in artifact_check.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_swapped_run_artifact_label(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["artifacts"]["connect_dir"] = "runs/modal_sidecar_unit/packet_probe"
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    artifact_check = next(
+        check for check in report.checks if check.name == "modal_harness_manifest_artifacts"
+    )
+    assert artifact_check.status == "fail"
+    assert "connect_dir=unexpected label runs/modal_sidecar_unit/packet_probe" in (
+        artifact_check.evidence
+    )
+
+
 def test_modal_connector_sidecar_harness_check_revalidates_embedded_plan(
     tmp_path: Path,
 ) -> None:

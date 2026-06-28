@@ -590,22 +590,12 @@ def _check_manifest_artifact_labels(
     members: dict[str, bytes],
 ) -> LiveConnectCheck:
     artifacts = _dict_value(manifest.get("artifacts"))
-    required_keys = {
-        "run_root",
-        "connect_dir",
-        "packet_probe_dir",
-        "connect_check_dir",
-        "poll_dir",
-        "sidecar_dir",
-        "sidecar_plan_dir",
-        "sidecar_run_check_dir",
-        "sidecar_run_archive",
-        "sidecar_run_archive_check_dir",
-        "vllm_log",
-        "connect_log",
-    }
+    expected_labels, run_label_error = _expected_modal_harness_artifact_labels(manifest)
+    required_keys = set(expected_labels)
     missing_keys = sorted(required_keys - set(artifacts))
     failures = [f"missing artifact label: {key}" for key in missing_keys]
+    if run_label_error is not None:
+        failures.append(run_label_error)
     for key, raw_label in sorted(artifacts.items()):
         if not isinstance(raw_label, str) or not raw_label.strip():
             failures.append(f"{key}=empty")
@@ -614,6 +604,10 @@ def _check_manifest_artifact_labels(
             label = _safe_posix_member_name(raw_label.strip().rstrip("/"))
         except ValueError as exc:
             failures.append(f"{key}: {exc}")
+            continue
+        expected_label = expected_labels.get(key)
+        if expected_label is not None and label != expected_label:
+            failures.append(f"{key}=unexpected label {label}; expected {expected_label}")
             continue
         if _artifact_label_is_file(label):
             if label not in members:
@@ -634,6 +628,40 @@ def _check_manifest_artifact_labels(
         "pass",
         f"{len(artifacts)} manifest artifact labels matched packet members",
         "Manifest artifact labels are consistent with packet contents.",
+    )
+
+
+def _expected_modal_harness_artifact_labels(
+    manifest: dict[str, Any],
+) -> tuple[dict[str, str], str | None]:
+    run_label = manifest.get("run_label")
+    if not isinstance(run_label, str) or not run_label.strip():
+        return {}, "run_label=missing"
+    run_label = run_label.strip()
+    if PurePosixPath(run_label).name != run_label:
+        return {}, f"run_label=unsafe {run_label!r}"
+    try:
+        _safe_posix_member_name(run_label)
+    except ValueError as exc:
+        return {}, f"run_label: {exc}"
+    return (
+        {
+            "run_root": f"runs/{run_label}",
+            "connect_dir": f"runs/{run_label}/connect",
+            "packet_probe_dir": f"runs/{run_label}/packet_probe",
+            "vllm_log": f"runs/{run_label}/vllm_server.log",
+            "connect_log": f"runs/{run_label}/locality_connect.log",
+            "connect_check_dir": f"reports/{run_label}_connect_check",
+            "poll_dir": f"reports/{run_label}_poll",
+            "sidecar_dir": f"reports/{run_label}_sidecar",
+            "sidecar_plan_dir": f"reports/{run_label}_sidecar_plan",
+            "sidecar_run_check_dir": f"reports/{run_label}_sidecar_run_check",
+            "sidecar_run_archive": f"reports/{run_label}_sidecar_run.zip",
+            "sidecar_run_archive_check_dir": (
+                f"reports/{run_label}_sidecar_run_archive_check"
+            ),
+        },
+        None,
     )
 
 
