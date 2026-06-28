@@ -1727,11 +1727,6 @@ def _check_plan_schema_and_boundary(plan: dict[str, Any]) -> LiveConnectCheck:
 
 def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
     steps = [item for item in _list_value(plan.get("command_steps")) if isinstance(item, dict)]
-    command_by_name = {
-        str(item.get("name") or ""): str(item.get("command") or "")
-        for item in steps
-    }
-    failures = []
     required_steps = {
         "start_locality_connect": "locality connect ",
         "run_sanitized_probe": "locality-packet-probe",
@@ -1746,6 +1741,19 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
             "locality connect-sidecar-run-archive-check"
         ),
     }
+    step_names = [str(item.get("name") or "") for item in steps]
+    command_by_name = {
+        str(item.get("name") or ""): str(item.get("command") or "")
+        for item in steps
+    }
+    commands = [str(item.get("command") or "") for item in steps]
+    failures = []
+    duplicate_names = _duplicate_command_step_names(step_names)
+    if duplicate_names:
+        failures.append("duplicate step: " + duplicate_names[0])
+    unknown_names = sorted(set(step_names) - set(required_steps))
+    if unknown_names:
+        failures.append("unknown step: " + (unknown_names[0] or "<empty>"))
     for name, expected_fragment in required_steps.items():
         command = command_by_name.get(name)
         if command is None:
@@ -1757,13 +1765,13 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
     sidecar_command = command_by_name.get("connect_sidecar", "")
     if "--dry-run" not in sidecar_command:
         failures.append("connect-sidecar.--dry-run=missing")
-    if any("--execute" in command for command in command_by_name.values()):
+    if any("--execute" in command for command in commands):
         failures.append("connect-sidecar.--execute=present")
-    for name, command in command_by_name.items():
+    for name, command in zip(step_names, commands, strict=True):
         if _contains_shell_control(command):
             failures.append(f"{name}.shell_control=present")
             break
-    if any("@" in command and "://" in command for command in command_by_name.values()):
+    if any("@" in command and "://" in command for command in commands):
         failures.append("credential-like-url=present")
     if failures:
         return LiveConnectCheck(
@@ -1778,6 +1786,16 @@ def _check_plan_command_steps(plan: dict[str, Any]) -> LiveConnectCheck:
         f"{len(required_steps)} command steps verified",
         "Plan command sequence is complete.",
     )
+
+
+def _duplicate_command_step_names(step_names: list[str]) -> list[str]:
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for name in step_names:
+        if name in seen and name not in duplicates:
+            duplicates.append(name)
+        seen.add(name)
+    return duplicates
 
 
 def _contains_shell_control(command: str) -> bool:

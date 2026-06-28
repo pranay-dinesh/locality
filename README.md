@@ -751,8 +751,9 @@ steps for `connect`, a sanitized packet probe, `connect-check`, `connect-poll`,
 `connect-sidecar-check`, `connect-sidecar-run-check`, and the run archive
 create/check commands. It rejects target URLs with embedded credentials and
 does not authorize provider/runtime mutation. `connect-sidecar-plan-check`
-also rejects shell-chained or credential-like command manifests before an
-operator runs the harness.
+also requires the exact expected command step set and rejects duplicate,
+unknown, shell-chained, or credential-like command manifests before an operator
+runs the harness.
 
 Check the plan before running it:
 
@@ -970,11 +971,12 @@ Check the downloaded harness zip before sharing it:
 
 The harness check verifies manifest artifact labels against packet members,
 revalidates the embedded sidecar plan, replays the sidecar run validation,
-checks manifest/plan provider context, rejects shell-chained or credential-like
-command manifests, and revalidates the nested sidecar run archive directly, so
-stale manifest labels, plan-check reports, run-check reports, or archive-check
-reports cannot hide a tampered sidecar packet. It also scans text and log packet
-members for local paths and secret-like strings.
+checks manifest/plan provider context, rejects duplicate, unknown,
+shell-chained, or credential-like command manifests, and revalidates the nested
+sidecar run archive directly, so stale manifest labels, plan-check reports,
+run-check reports, or archive-check reports cannot hide a tampered sidecar
+packet. It also scans text and log packet members for local paths and
+secret-like strings.
 
 Package the downloaded zip:
 

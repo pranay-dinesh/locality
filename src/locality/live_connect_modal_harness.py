@@ -803,12 +803,6 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         for item in _list_value(manifest.get("command_steps"))
         if isinstance(item, dict)
     ]
-    command_by_name = {
-        str(item.get("name") or ""): str(item.get("command") or "")
-        for item in command_steps
-    }
-    commands = list(command_by_name.values())
-    failures = []
     required_steps = {
         "start_locality_connect": "locality.cli connect ",
         "connect_check": "locality.cli connect-check",
@@ -823,6 +817,19 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
             "locality.cli connect-sidecar-run-archive-check"
         ),
     }
+    step_names = [str(item.get("name") or "") for item in command_steps]
+    command_by_name = {
+        str(item.get("name") or ""): str(item.get("command") or "")
+        for item in command_steps
+    }
+    commands = [str(item.get("command") or "") for item in command_steps]
+    failures = []
+    duplicate_names = _duplicate_command_step_names(step_names)
+    if duplicate_names:
+        failures.append("duplicate step: " + duplicate_names[0])
+    unknown_names = sorted(set(step_names) - set(required_steps))
+    if unknown_names:
+        failures.append("unknown step: " + (unknown_names[0] or "<empty>"))
     for name, expected_fragment in required_steps.items():
         command = command_by_name.get(name)
         if command is None:
@@ -836,7 +843,7 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         failures.append("connect-sidecar.--dry-run=missing")
     if any("--execute" in command for command in commands):
         failures.append("connect-sidecar.--execute=present")
-    for name, command in command_by_name.items():
+    for name, command in zip(step_names, commands, strict=True):
         if _contains_shell_control(command):
             failures.append(f"{name}.shell_control=present")
             break
@@ -857,6 +864,16 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         f"{len(commands)} command steps recorded with dry-run sidecar",
         "Harness command boundary is explicit.",
     )
+
+
+def _duplicate_command_step_names(step_names: list[str]) -> list[str]:
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for name in step_names:
+        if name in seen and name not in duplicates:
+            duplicates.append(name)
+        seen.add(name)
+    return duplicates
 
 
 def _contains_shell_control(command: str) -> bool:
