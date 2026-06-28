@@ -664,26 +664,47 @@ def _check_sidecar_summary_consistency(
     payload = _dict_value(summary)
     failures = []
     statuses = [_string_value(row.get("status")) for row in events]
+    blocked_count = sum(
+        1 for status in statuses if status and status.startswith("blocked")
+    )
+    execution_failed_count = statuses.count("execution_failed")
     expected = {
         "event_count": len(events),
         "dry_run_planned_count": statuses.count("dry_run_planned"),
         "executed_count": statuses.count("executed"),
-        "execution_failed_count": statuses.count("execution_failed"),
+        "execution_failed_count": execution_failed_count,
         "duplicate_skip_count": statuses.count("skipped_duplicate"),
-        "blocked_count": sum(
-            1 for status in statuses if status and status.startswith("blocked")
-        ),
+        "blocked_count": blocked_count,
+        "status": "fail" if blocked_count or execution_failed_count else "pass",
     }
     for key, value in expected.items():
         if payload.get(key) != value:
             failures.append(f"{key}={payload.get(key)!r}, expected={value!r}")
             break
     latest = events[-1] if events else {}
+    if payload.get("mode") != latest.get("mode", "dry-run"):
+        failures.append("mode")
     latest_payload = _dict_value(payload.get("latest_event"))
-    for key in ("decision_fingerprint", "status", "automation_trigger", "action_plan_action"):
+    for key in (
+        "mode",
+        "decision_fingerprint",
+        "status",
+        "automation_trigger",
+        "action_plan_action",
+    ):
         if latest_payload.get(key) != latest.get(key):
             failures.append(f"latest_event.{key}")
             break
+    expected_fingerprints = sorted(
+        {
+            str(row.get("decision_fingerprint"))
+            for row in events
+            if row.get("status") in _PROCESSED_EVENT_STATUSES
+            and isinstance(row.get("decision_fingerprint"), str)
+        }
+    )
+    if payload.get("processed_decision_fingerprints") != expected_fingerprints:
+        failures.append("processed_decision_fingerprints")
     if failures:
         return LiveConnectCheck(
             "sidecar_summary_consistency",

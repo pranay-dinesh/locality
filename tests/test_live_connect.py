@@ -1839,6 +1839,41 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             "sidecar_control_boundary",
             "sidecar_raw_text_and_secret_absent",
         }
+        tampered_sidecar_summary = {
+            **sidecar_summary,
+            "processed_decision_fingerprints": [],
+        }
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(tampered_sidecar_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        tampered_sidecar_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "tampered-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert tampered_sidecar_checked.exit_code == 2, tampered_sidecar_checked.output
+        tampered_sidecar_check = json.loads(
+            (tmp_path / "tampered-sidecar-check" / "sidecar_check.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        tampered_sidecar_failed = {
+            check["name"]
+            for check in tampered_sidecar_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_summary_consistency" in tampered_sidecar_failed
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(sidecar_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
         selected_tampered_summary = {
             **poll_summary,
             "latest_poll": {
