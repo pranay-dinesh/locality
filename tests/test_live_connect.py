@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import threading
 import urllib.request
 import zipfile
@@ -10,6 +11,7 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
+from locality import live_connect_sidecar as live_connect_sidecar_module
 from locality.agent_gateway import GatewayConfig, GatewayState
 from locality.cli import app
 from locality.live_connect_archive import (
@@ -2061,6 +2063,42 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_connector_sidecar_execute_redacts_command_output(monkeypatch) -> None:
+    def fake_run(*args, **kwargs):
+        assert kwargs["capture_output"] is True
+        assert kwargs["text"] is True
+        return subprocess.CompletedProcess(
+            args=args[0],
+            returncode=0,
+            stdout="wrote C:\\Users\\Pranay Dinesh\\secret.txt with sk-live-test-token",
+            stderr="see /home/locality/private.log",
+        )
+
+    monkeypatch.setattr(live_connect_sidecar_module.subprocess, "run", fake_run)
+
+    result = live_connect_sidecar_module._execute_sidecar_command(
+        {
+            "command_template": (
+                "locality connect-poll-check --poll-dir reports/example --strict"
+            ),
+            "locality_subcommand": "connect-poll-check",
+            "status": "ready_to_execute",
+            "reason": "test command",
+            "provider_mutation_allowed": False,
+        }
+    )
+
+    result_text = json.dumps(result, sort_keys=True)
+    assert result["status"] == "executed"
+    assert result["stdout_tail"] == "<redacted-command-output>"
+    assert result["stderr_tail"] == "<redacted-command-output>"
+    assert result["stdout_bytes"] > 0
+    assert result["stderr_bytes"] > 0
+    assert "Pranay Dinesh" not in result_text
+    assert "sk-live-test-token" not in result_text
+    assert "/home/locality" not in result_text
 
 
 def test_connector_poll_history_records_decision_changes(tmp_path: Path) -> None:

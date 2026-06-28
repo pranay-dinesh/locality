@@ -434,8 +434,10 @@ operator notification or evidence job.
 `connect-sidecar` is dry-run by default. `--execute` is intentionally narrow: it
 only considers approved `locality` evidence commands from the connector/check
 archive surface, requires concrete commands with no `<placeholder>` values, and
-does not run long-lived `--watch` templates. It never mutates provider runtime
-state, KV cache state, production routing, or GPU allocation.
+does not run long-lived `--watch` templates. Executed command artifacts retain
+return codes and output byte counts, but redact stdout/stderr text before
+persistence. It never mutates provider runtime state, KV cache state, production
+routing, or GPU allocation.
 
 Validate the sidecar artifacts:
 

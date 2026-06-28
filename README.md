@@ -805,7 +805,8 @@ skipped action and the reason. With `--connector`, it polls the running Locality
 connector before processing the action plan. `--execute` is explicit and only
 considers concrete, placeholder-free `locality ...` evidence commands from the
 approved connector/check/archive surface; provider/runtime mutation remains
-disabled.
+disabled. Executed command artifacts retain return codes and output byte counts,
+but redact stdout/stderr text before persistence.
 
 Validate the sidecar artifacts before sharing automation evidence:
 

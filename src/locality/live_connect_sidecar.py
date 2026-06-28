@@ -492,14 +492,18 @@ def _execute_sidecar_command(plan: dict[str, Any]) -> dict[str, Any]:
             **plan,
             "status": "execution_failed",
             "returncode": 1,
-            "reason": _truncate(str(exc), 160),
+            "reason": f"subprocess execution failed: {type(exc).__name__}",
         }
+    stdout = result.stdout or ""
+    stderr = result.stderr or ""
     return {
         **plan,
         "status": "executed" if result.returncode == 0 else "execution_failed",
         "returncode": result.returncode,
-        "stdout_tail": _truncate(result.stdout.strip(), 240),
-        "stderr_tail": _truncate(result.stderr.strip(), 240),
+        "stdout_tail": _redacted_command_output_tail(stdout),
+        "stderr_tail": _redacted_command_output_tail(stderr),
+        "stdout_bytes": len(stdout.encode("utf-8", errors="replace")),
+        "stderr_bytes": len(stderr.encode("utf-8", errors="replace")),
     }
 
 
@@ -955,3 +959,9 @@ def _truncate(value: str, limit: int) -> str:
     if len(value) <= limit:
         return value
     return value[: limit - 3] + "..."
+
+
+def _redacted_command_output_tail(value: str) -> str:
+    if not value.strip():
+        return ""
+    return "<redacted-command-output>"
