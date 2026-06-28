@@ -236,6 +236,36 @@ def test_modal_connector_sidecar_harness_check_rejects_wrong_manifest_context(
     assert "deployment_label='other-modal-probe'" in manifest_check.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_malformed_manifest_run_shape(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["workload"]["calls"] = "12"
+    manifest["polling"]["poll_samples"] = True
+    manifest["polling"]["dedupe_key"] = "poll_index"
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    manifest_check = next(
+        check for check in report.checks if check.name == "modal_harness_manifest"
+    )
+    assert manifest_check.status == "fail"
+    assert "workload.calls='12'" in manifest_check.evidence
+    assert "polling.poll_samples=True" in manifest_check.evidence
+    assert "polling.dedupe_key='poll_index'" in manifest_check.evidence
+
+
 def test_modal_connector_sidecar_harness_check_requires_connect_step(
     tmp_path: Path,
 ) -> None:

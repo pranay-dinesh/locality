@@ -542,6 +542,16 @@ def _check_manifest(
         failures.append(f"accelerator_label={provider.get('accelerator_label')!r}")
     if provider.get("deployment_label") != "modal-vllm-connect-sidecar":
         failures.append(f"deployment_label={provider.get('deployment_label')!r}")
+    workload = _dict_value(manifest.get("workload"))
+    for key in ("calls", "max_tokens", "static_context_repetitions"):
+        if not _is_non_bool_int(workload.get(key)):
+            failures.append(f"workload.{key}={workload.get(key)!r}")
+    polling = _dict_value(manifest.get("polling"))
+    for key in ("poll_samples", "sidecar_iterations"):
+        if not _is_non_bool_int(polling.get(key)):
+            failures.append(f"polling.{key}={polling.get(key)!r}")
+    if polling.get("dedupe_key") != "decision_fingerprint":
+        failures.append(f"polling.dedupe_key={polling.get('dedupe_key')!r}")
     if failures:
         return LiveConnectCheck(
             "modal_harness_manifest",
@@ -754,6 +764,10 @@ def _privacy_flags_failure(
         if privacy.get(key) is not False:
             return key
     return None
+
+
+def _is_non_bool_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _check_manifest_sidecar_plan_context(
