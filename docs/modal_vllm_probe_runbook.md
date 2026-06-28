@@ -319,8 +319,8 @@ summaries. It revalidates the embedded sidecar plan, replays sidecar run
 validation, and checks the sidecar run archive directly, so stale manifest
 labels, plan-check reports, run-check reports, or archive-check reports cannot
 hide a tampered nested packet. It bounds the outer packet to text evidence plus
-the nested sidecar zip, and scans text, CSV, and log packet members for local
-paths and secret-like strings.
+the single nested sidecar zip, and scans text, CSV, and log packet members for
+local paths and secret-like strings.
 
 ## Tool-Wait Prefix Prewarm Experiment
 

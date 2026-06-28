@@ -557,12 +557,19 @@ def _check_required_harness_artifacts(members: dict[str, bytes]) -> LiveConnectC
 
 
 def _check_harness_member_surface(members: dict[str, bytes]) -> LiveConnectCheck:
-    allowed_suffixes = (".json", ".jsonl", ".md", ".tsv", ".txt", ".log", ".csv", ".zip")
+    allowed_text_suffixes = (".json", ".jsonl", ".md", ".tsv", ".txt", ".log", ".csv")
     unexpected = sorted(
         name
         for name in members
-        if not PurePosixPath(name).name.endswith(allowed_suffixes)
+        if not PurePosixPath(name).name.endswith((*allowed_text_suffixes, ".zip"))
     )
+    zip_members = sorted(name for name in members if PurePosixPath(name).name.endswith(".zip"))
+    invalid_zip_members = [
+        name for name in zip_members if not PurePosixPath(name).name.endswith("_sidecar_run.zip")
+    ]
+    if len(zip_members) > 1:
+        unexpected.append("zip_count=" + str(len(zip_members)))
+    unexpected.extend(invalid_zip_members)
     if unexpected:
         return LiveConnectCheck(
             "modal_harness_member_surface",

@@ -508,6 +508,28 @@ def test_modal_connector_sidecar_harness_check_rejects_binary_extra_member(
     assert "provider_debug.bin" in member_surface.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_extra_zip_member(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    debug_zip = evidence_dir / "runs" / "modal_sidecar_unit" / "debug_bundle.zip"
+    with zipfile.ZipFile(debug_zip, "w") as archive:
+        archive.writestr("debug.txt", "opaque provider debug")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    member_surface = next(
+        check for check in report.checks if check.name == "modal_harness_member_surface"
+    )
+    assert member_surface.status == "fail"
+    assert "debug_bundle.zip" in member_surface.evidence
+
+
 def write_harness_evidence(root: Path) -> dict[str, object]:
     run_label = "modal_sidecar_unit"
     run_root = root / "runs" / run_label
