@@ -515,6 +515,7 @@ def validate_connector_sidecar_harness_run(
             "Fix the plan before trusting run artifacts.",
         ),
         _check_run_plan_loaded(effective_plan_path, load_error),
+        _check_run_artifact_labels(plan, resolved_workspace),
         _check_run_required_artifacts(plan, resolved_workspace),
         _check_run_validation_statuses(plan, resolved_workspace),
         _check_run_sidecar_summary(plan, resolved_workspace),
@@ -1534,6 +1535,44 @@ def _check_run_required_artifacts(
     )
 
 
+def _check_run_artifact_labels(
+    plan: dict[str, Any],
+    workspace_dir: Path,
+) -> LiveConnectCheck:
+    artifacts = _dict_value(plan.get("artifacts"))
+    required_labels = {"connect_check_dir", "poll_dir", "sidecar_dir"}
+    failures = []
+    for key in sorted(required_labels - set(artifacts)):
+        failures.append(f"{key}=missing")
+    for key, raw_label in sorted(artifacts.items()):
+        if not isinstance(raw_label, str) or not raw_label.strip():
+            failures.append(f"{key}=empty")
+            continue
+        label = raw_label.strip()
+        path = Path(label)
+        if path.is_absolute():
+            failures.append(f"{key}=absolute")
+            continue
+        target = (workspace_dir / path).resolve()
+        try:
+            target.relative_to(workspace_dir)
+        except ValueError:
+            failures.append(f"{key}=escapes-workspace")
+    if failures:
+        return LiveConnectCheck(
+            "connector_sidecar_run_artifact_labels",
+            "fail",
+            ", ".join(failures[:5]),
+            "Regenerate the sidecar harness plan with relative artifact labels inside the workspace.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_artifact_labels",
+        "pass",
+        f"{len(artifacts)} relative artifact labels verified",
+        "Run artifact labels stay inside the declared workspace.",
+    )
+
+
 def _check_run_validation_statuses(
     plan: dict[str, Any],
     workspace_dir: Path,
@@ -1698,8 +1737,13 @@ def _resolve_workspace_path(workspace_dir: Path, label: str) -> Path:
         return workspace_dir / "<missing>"
     path = Path(label)
     if path.is_absolute():
-        return path
-    return workspace_dir / path
+        return workspace_dir / "<invalid-absolute-artifact-label>"
+    target = (workspace_dir / path).resolve()
+    try:
+        target.relative_to(workspace_dir)
+    except ValueError:
+        return workspace_dir / "<invalid-escaping-artifact-label>"
+    return target
 
 
 def _check_plan_present(path: Path, load_error: str | None) -> LiveConnectCheck:

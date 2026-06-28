@@ -354,6 +354,7 @@ def test_connector_sidecar_run_check_accepts_completed_dry_run(
     } >= {
         "connector_sidecar_run_plan_check",
         "connector_sidecar_run_plan_loaded",
+        "connector_sidecar_run_artifact_labels",
         "connector_sidecar_run_required_artifacts",
         "connector_sidecar_run_validation_statuses",
         "connector_sidecar_run_summary_boundary",
@@ -421,6 +422,34 @@ def test_connector_sidecar_run_check_replays_sidecar_artifacts(
     assert report.status == "fail"
     failed = {check.name for check in report.checks if check.status == "fail"}
     assert "connector_sidecar_run_sidecar_replay" in failed
+
+
+def test_connector_sidecar_run_check_rejects_absolute_artifact_label(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    plan_path = plan_dir / "connector_sidecar_harness_plan.json"
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["artifacts"]["poll_dir"] = str((tmp_path / "outside_poll").resolve())
+    plan_path.write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_connector_sidecar_harness_run(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    label_check = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_artifact_labels"
+    )
+    assert label_check.status == "fail"
+    assert "poll_dir=absolute" in label_check.evidence
+    assert str(tmp_path) not in label_check.evidence
 
 
 def test_connector_sidecar_run_archive_round_trip(tmp_path: Path) -> None:
