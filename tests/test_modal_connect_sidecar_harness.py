@@ -8,6 +8,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from locality.cli import app
+from locality.live_connect import LIVE_CONNECTOR_ACTION_PLAN_SCHEMA
 from locality.live_connect_modal_harness import (
     MODAL_CONNECTOR_SIDECAR_HARNESS_CHECK_SCHEMA,
     MODAL_CONNECTOR_SIDECAR_HARNESS_MANIFEST_SCHEMA,
@@ -15,6 +16,7 @@ from locality.live_connect_modal_harness import (
     render_modal_connector_sidecar_harness_markdown,
     validate_modal_connector_sidecar_harness_evidence,
 )
+from locality.live_connect_sidecar import LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA
 from locality.live_connect_harness_plan import (
     build_connector_sidecar_harness_plan,
     create_connector_sidecar_harness_run_archive,
@@ -1128,6 +1130,8 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "provider_mutation_allowed": False,
             "command_count": 1,
             "poll_check_status": "pass",
+            "snapshot_schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
+            "action_plan_schema": LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
             "privacy": {
                 "stored_prompt_text": False,
                 "stored_completion_text": False,
@@ -1162,6 +1166,8 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "provider_mutation_allowed": False,
             "command_count": 1,
             "poll_check_status": "pass",
+            "snapshot_schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
+            "action_plan_schema": LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
             "privacy": {
                 "stored_prompt_text": False,
                 "stored_completion_text": False,

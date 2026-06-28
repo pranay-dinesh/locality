@@ -824,6 +824,13 @@ def _check_sidecar_control_boundary(
         if row.get("status") not in _SIDECAR_EVENT_STATUSES:
             failures.append(f"events[{index}].status")
             break
+        if row.get("status") in _PROCESSED_EVENT_STATUSES:
+            if row.get("snapshot_schema") != LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA:
+                failures.append(f"events[{index}].snapshot_schema")
+                break
+            if row.get("action_plan_schema") != LIVE_CONNECTOR_ACTION_PLAN_SCHEMA:
+                failures.append(f"events[{index}].action_plan_schema")
+                break
         if row.get("provider_mutation_allowed") is not False:
             failures.append(f"events[{index}].provider_mutation_allowed")
             break

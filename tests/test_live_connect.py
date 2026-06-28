@@ -2387,6 +2387,51 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             original_sidecar_events_text,
             encoding="utf-8",
         )
+        stale_event_schema_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        stale_event_schema_events[0]["action_plan_schema"] = (
+            "locality-live-connector-action-plan-v0"
+        )
+        stale_event_schema_events[0]["snapshot_schema"] = (
+            "locality-live-window-report-v1"
+        )
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in stale_event_schema_events
+            ),
+            encoding="utf-8",
+        )
+        stale_event_schema_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "stale-event-schema-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert stale_event_schema_checked.exit_code == 2, (
+            stale_event_schema_checked.output
+        )
+        stale_event_schema_check = json.loads(
+            (
+                tmp_path
+                / "stale-event-schema-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        stale_event_schema_failures = {
+            check["name"]
+            for check in stale_event_schema_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in stale_event_schema_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
         poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
         restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
         tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)

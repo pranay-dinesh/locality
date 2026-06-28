@@ -8,6 +8,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from locality.cli import app
+from locality.live_connect import LIVE_CONNECTOR_ACTION_PLAN_SCHEMA
 from locality.live_connect_harness_plan import (
     CONNECTOR_SIDECAR_HARNESS_PLAN_CHECK_SCHEMA,
     CONNECTOR_SIDECAR_HARNESS_PLAN_SCHEMA,
@@ -21,6 +22,7 @@ from locality.live_connect_harness_plan import (
     validate_connector_sidecar_harness_plan,
     validate_connector_sidecar_harness_run,
 )
+from locality.live_connect_sidecar import LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA
 
 
 def test_connector_sidecar_harness_plan_is_non_mutating() -> None:
@@ -1310,6 +1312,8 @@ def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
             "provider_mutation_allowed": False,
             "command_count": 1,
             "poll_check_status": "pass",
+            "snapshot_schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
+            "action_plan_schema": LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
             "privacy": {
                 "stored_prompt_text": False,
                 "stored_completion_text": False,
@@ -1344,6 +1348,8 @@ def write_completed_sidecar_run(*, workspace: Path, plan_dir: Path) -> None:
             "provider_mutation_allowed": False,
             "command_count": 1,
             "poll_check_status": "pass",
+            "snapshot_schema": LIVE_CONNECTOR_POLL_SNAPSHOT_SCHEMA,
+            "action_plan_schema": LIVE_CONNECTOR_ACTION_PLAN_SCHEMA,
             "privacy": {
                 "stored_prompt_text": False,
                 "stored_completion_text": False,
