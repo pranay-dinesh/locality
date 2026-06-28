@@ -697,11 +697,18 @@ def _check_sidecar_summary_consistency(
         failures.append("mode")
     latest_payload = _dict_value(payload.get("latest_event"))
     for key in (
+        "generated_at_utc",
         "mode",
         "decision_fingerprint",
         "status",
+        "reason",
         "automation_trigger",
         "action_plan_action",
+        "operator_review_required",
+        "runtime_mutation_allowed",
+        "provider_mutation_allowed",
+        "command_count",
+        "poll_check_status",
     ):
         if latest_payload.get(key) != latest.get(key):
             failures.append(f"latest_event.{key}")

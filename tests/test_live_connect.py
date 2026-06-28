@@ -1960,6 +1960,44 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             json.dumps(sidecar_summary, indent=2, sort_keys=True),
             encoding="utf-8",
         )
+        stale_latest_summary = {
+            **sidecar_summary,
+            "latest_event": {
+                **sidecar_summary["latest_event"],
+                "command_count": 999,
+            },
+        }
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(stale_latest_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        stale_latest_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "stale-latest-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert stale_latest_checked.exit_code == 2, stale_latest_checked.output
+        stale_latest_check = json.loads(
+            (tmp_path / "stale-latest-sidecar-check" / "sidecar_check.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        stale_latest_failed = {
+            check["name"]
+            for check in stale_latest_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_summary_consistency" in stale_latest_failed
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(sidecar_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
         original_sidecar_events_text = (
             sidecar_dir / "sidecar_events.jsonl"
         ).read_text(encoding="utf-8")
