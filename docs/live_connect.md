@@ -347,9 +347,10 @@ Validate a poll directory before trusting those sidecar automation hints:
 
 The check verifies required poll artifacts, schemas, dry-run control boundaries,
 action-plan boundaries, decision fingerprints, history rollups,
-automation-event dedupe state, and raw-text/secret absence. It also verifies
-that the latest poll summary matches the history row for candidate,
-selected-policy, and action-plan fields.
+automation-event dedupe state, and raw-text/secret absence. Action-plan command
+templates must stay inside the approved Locality connector/check/archive
+surface. The check also verifies that the latest poll summary matches the
+history row for candidate, selected-policy, and action-plan fields.
 
 Before running the loop against a local or provider sandbox, you can emit a
 portable dry-run harness plan:

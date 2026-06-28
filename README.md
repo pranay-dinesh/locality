@@ -731,7 +731,8 @@ Before trusting sidecar automation hints:
 
 The poll check verifies fingerprints, history rollups, dry-run boundaries, and
 action-plan boundaries, plus candidate/selected-policy consistency, before a
-wrapper acts on an automation hint.
+wrapper acts on an automation hint. Action-plan commands must stay inside the
+approved Locality connector/check/archive surface.
 
 For an existing local, Ollama, SGLang, vLLM, or provider sandbox endpoint, write
 a portable dry-run harness plan first:

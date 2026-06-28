@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -58,6 +59,16 @@ _POLL_REQUIRED_ARTIFACTS = (
     "connector_poll_summary.json",
     "connector_poll_summary.md",
 )
+_POLL_APPROVED_LOCALITY_COMMANDS = {
+    "connect-check",
+    "connect-validate",
+    "connect-archive",
+    "connect-archive-check",
+    "connect-sidecar-run-archive",
+    "connect-sidecar-run-archive-check",
+    "connect-poll",
+    "connect-poll-check",
+}
 
 
 @dataclass(frozen=True)
@@ -600,11 +611,9 @@ def _check_poll_action_plan_boundary(snapshot: Any) -> LiveConnectCheck:
         ):
             failures.append("allowed_next_action")
         for index, command in enumerate(_list_value(action_plan.get("command_templates"))):
-            if not isinstance(command, str) or not command.strip():
-                failures.append(f"command_templates[{index}]")
-                continue
-            if not command.startswith("locality "):
-                failures.append(f"command_templates[{index}].non_locality_command")
+            safety_error = _poll_action_command_error(command)
+            if safety_error is not None:
+                failures.append(f"command_templates[{index}].{safety_error}")
     if failures:
         return _check(
             "poll_action_plan_boundary",
@@ -618,6 +627,27 @@ def _check_poll_action_plan_boundary(snapshot: Any) -> LiveConnectCheck:
         "action plan is advisory, Locality-only, and trigger-aligned",
         "Poll action plan boundary is explicit.",
     )
+
+
+def _poll_action_command_error(command: Any) -> str | None:
+    if not isinstance(command, str) or not command.strip():
+        return "empty"
+    if _contains_shell_control(command):
+        return "shell_control"
+    try:
+        parts = shlex.split(command, posix=False)
+    except ValueError:
+        return "parse_error"
+    if len(parts) < 2 or parts[0] != "locality":
+        return "non_locality_command"
+    subcommand = parts[1]
+    if subcommand not in _POLL_APPROVED_LOCALITY_COMMANDS:
+        return f"unapproved_subcommand={subcommand}"
+    return None
+
+
+def _contains_shell_control(command: str) -> bool:
+    return any(token in command for token in (";", "&&", "||", "|", "`", "$("))
 
 
 def _check_poll_fingerprint_consistency(

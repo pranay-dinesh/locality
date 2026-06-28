@@ -1909,6 +1909,42 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             json.dumps(sidecar_summary, indent=2, sort_keys=True),
             encoding="utf-8",
         )
+        poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
+        restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
+        tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)
+        tampered_action_plan = tampered_poll_snapshot["automation_hint"]["action_plan"]
+        tampered_action_plan["command_templates"][0] = (
+            "locality connect-sidecar --poll-dir reports/example --execute"
+        )
+        poll_snapshot_path.write_text(
+            json.dumps(tampered_poll_snapshot, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        unsafe_action_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-poll-check",
+                "--poll-dir",
+                str(poll_dir),
+                "--out",
+                str(tmp_path / "unsafe-action-poll-check"),
+            ],
+        )
+        assert unsafe_action_checked.exit_code == 2, unsafe_action_checked.output
+        unsafe_action_poll_check = json.loads(
+            (
+                tmp_path
+                / "unsafe-action-poll-check"
+                / "connector_poll_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        unsafe_action_failures = {
+            check["name"]
+            for check in unsafe_action_poll_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "poll_action_plan_boundary" in unsafe_action_failures
+        poll_snapshot_path.write_text(restored_poll_snapshot_text, encoding="utf-8")
         selected_tampered_summary = {
             **poll_summary,
             "latest_poll": {
