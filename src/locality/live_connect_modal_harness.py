@@ -836,6 +836,12 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         failures.append("connect-sidecar.--dry-run=missing")
     if any("--execute" in command for command in commands):
         failures.append("connect-sidecar.--execute=present")
+    for name, command in command_by_name.items():
+        if _contains_shell_control(command):
+            failures.append(f"{name}.shell_control=present")
+            break
+    if any("@" in command and "://" in command for command in commands):
+        failures.append("credential-like-url=present")
     if manifest.get("sidecar_execute_mode") != "dry-run":
         failures.append(f"sidecar_execute_mode={manifest.get('sidecar_execute_mode')!r}")
     if failures:
@@ -851,6 +857,10 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         f"{len(commands)} command steps recorded with dry-run sidecar",
         "Harness command boundary is explicit.",
     )
+
+
+def _contains_shell_control(command: str) -> bool:
+    return any(token in command for token in (";", "&&", "||", "|", "`", "$("))
 
 
 def _check_harness_validation_statuses(

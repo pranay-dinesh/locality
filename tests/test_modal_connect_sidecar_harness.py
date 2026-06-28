@@ -206,6 +206,32 @@ def test_modal_connector_sidecar_harness_check_requires_connect_step(
     assert "missing step: start_locality_connect" in boundary.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_shell_control_command(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["command_steps"][0]["command"] += " && curl http://example.invalid"
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    result = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert result.status == "fail"
+    boundary = next(
+        check for check in result.checks if check.name == "modal_harness_command_boundary"
+    )
+    assert boundary.status == "fail"
+    assert "start_locality_connect.shell_control=present" in boundary.evidence
+
+
 def test_modal_connector_sidecar_harness_check_rejects_stale_manifest_artifact_label(
     tmp_path: Path,
 ) -> None:
