@@ -206,6 +206,36 @@ def test_modal_connector_sidecar_harness_check_rejects_manifest_privacy_flag(
     assert "privacy.stored_provider_secret" in manifest_check.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_wrong_manifest_context(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["mode"] = "local-connect-sidecar-harness"
+    manifest["provider_context"]["accelerator_label"] = "h100"
+    manifest["provider_context"]["deployment_label"] = "other-modal-probe"
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    manifest_check = next(
+        check for check in report.checks if check.name == "modal_harness_manifest"
+    )
+    assert manifest_check.status == "fail"
+    assert "mode='local-connect-sidecar-harness'" in manifest_check.evidence
+    assert "accelerator_label='h100'" in manifest_check.evidence
+    assert "deployment_label='other-modal-probe'" in manifest_check.evidence
+
+
 def test_modal_connector_sidecar_harness_check_requires_connect_step(
     tmp_path: Path,
 ) -> None:

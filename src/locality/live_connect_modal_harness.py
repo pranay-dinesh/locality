@@ -510,6 +510,8 @@ def _check_manifest(
         failures.append("manifest=missing")
     if manifest.get("schema") != MODAL_CONNECTOR_SIDECAR_HARNESS_MANIFEST_SCHEMA:
         failures.append(f"schema={manifest.get('schema')!r}")
+    if manifest.get("mode") != "modal-vllm-connect-sidecar-harness":
+        failures.append(f"mode={manifest.get('mode')!r}")
     if manifest.get("dry_run_only") is not True:
         failures.append(f"dry_run_only={manifest.get('dry_run_only')!r}")
     if manifest.get("runtime_mutation_allowed") is not False:
@@ -520,6 +522,8 @@ def _check_manifest(
         failures.append(
             f"provider_mutation_allowed={manifest.get('provider_mutation_allowed')!r}"
         )
+    if manifest.get("sidecar_execute_mode") != "dry-run":
+        failures.append(f"sidecar_execute_mode={manifest.get('sidecar_execute_mode')!r}")
     privacy_failure = _privacy_flags_failure(
         _dict_value(manifest.get("privacy")),
         _MODAL_HARNESS_PRIVACY_FLAGS,
@@ -529,6 +533,10 @@ def _check_manifest(
     provider = _dict_value(manifest.get("provider_context"))
     if provider.get("provider_label") != "modal":
         failures.append(f"provider_label={provider.get('provider_label')!r}")
+    if provider.get("accelerator_label") != "l4":
+        failures.append(f"accelerator_label={provider.get('accelerator_label')!r}")
+    if provider.get("deployment_label") != "modal-vllm-connect-sidecar":
+        failures.append(f"deployment_label={provider.get('deployment_label')!r}")
     if failures:
         return LiveConnectCheck(
             "modal_harness_manifest",
