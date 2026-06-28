@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import stat
 import tempfile
@@ -292,6 +293,11 @@ def validate_modal_connector_sidecar_harness_evidence(
                 members=members,
                 archive_member=sidecar_run_archive_member,
                 output_dir=output_dir,
+            ),
+            _check_nested_sidecar_run_archive_context(
+                manifest=manifest,
+                members=members,
+                archive_member=sidecar_run_archive_member,
             ),
             _check_harness_command_boundary(manifest),
             _check_harness_validation_statuses(
@@ -836,6 +842,78 @@ def _check_nested_sidecar_run_archive(
         archive_member,
         "Nested sidecar run archive validates independently.",
     )
+
+
+def _check_nested_sidecar_run_archive_context(
+    *,
+    manifest: dict[str, Any],
+    members: dict[str, bytes],
+    archive_member: str | None,
+) -> LiveConnectCheck:
+    archive_manifest, error = _nested_sidecar_run_archive_manifest(
+        members=members,
+        archive_member=archive_member,
+    )
+    if error is not None:
+        return LiveConnectCheck(
+            "modal_harness_sidecar_run_archive_context",
+            "fail",
+            error,
+            "Regenerate the nested sidecar run archive from the same Modal harness run.",
+        )
+    modal_context = _dict_value(manifest.get("provider_context"))
+    archive_context = _dict_value(archive_manifest.get("provider_context"))
+    modal_workload = _dict_value(manifest.get("workload"))
+    archive_target = _dict_value(archive_manifest.get("target"))
+    failures = []
+    for key in ("provider_label", "accelerator_label", "deployment_label"):
+        if modal_context.get(key) != archive_context.get(key):
+            failures.append(
+                f"{key}: manifest={modal_context.get(key)!r} "
+                f"archive={archive_context.get(key)!r}"
+            )
+    if modal_workload.get("model") != archive_target.get("model"):
+        failures.append(
+            "model: manifest="
+            f"{modal_workload.get('model')!r} "
+            f"archive={archive_target.get('model')!r}"
+        )
+    if failures:
+        return LiveConnectCheck(
+            "modal_harness_sidecar_run_archive_context",
+            "fail",
+            "; ".join(failures[:5]),
+            "Regenerate the nested sidecar run archive from the same Modal harness run.",
+        )
+    return LiveConnectCheck(
+        "modal_harness_sidecar_run_archive_context",
+        "pass",
+        "nested archive provider and model context match Modal manifest",
+        "Nested sidecar run archive context agrees with the Modal harness.",
+    )
+
+
+def _nested_sidecar_run_archive_manifest(
+    *,
+    members: dict[str, bytes],
+    archive_member: str | None,
+) -> tuple[dict[str, Any], str | None]:
+    if archive_member is None:
+        return {}, "sidecar run archive is missing"
+    try:
+        with zipfile.ZipFile(io.BytesIO(members[archive_member])) as archive:
+            payload = json.loads(archive.read("manifest.json").decode("utf-8-sig"))
+    except (
+        KeyError,
+        OSError,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        zipfile.BadZipFile,
+    ) as exc:
+        return {}, f"nested archive manifest unreadable: {exc}"
+    if not isinstance(payload, dict):
+        return {}, "nested archive manifest is not an object"
+    return payload, None
 
 
 def _check_embedded_sidecar_run(

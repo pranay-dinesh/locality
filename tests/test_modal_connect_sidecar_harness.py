@@ -126,6 +126,7 @@ def test_modal_connector_sidecar_harness_check_accepts_directory_and_zip(
         "modal_harness_sidecar_plan",
         "modal_harness_sidecar_run",
         "modal_harness_sidecar_run_archive",
+        "modal_harness_sidecar_run_archive_context",
         "modal_harness_command_boundary",
         "modal_harness_validation_statuses",
         "modal_harness_raw_text_and_secret_absent",
@@ -604,6 +605,42 @@ def test_modal_connector_sidecar_harness_check_revalidates_nested_archive(
     assert report.status == "fail"
     failed = {check.name for check in report.checks if check.status == "fail"}
     assert "modal_harness_sidecar_run_archive" in failed
+
+
+def test_modal_connector_sidecar_harness_check_rejects_nested_archive_context_mismatch(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    nested_archive = evidence_dir / "reports" / "modal_sidecar_unit_sidecar_run.zip"
+    with zipfile.ZipFile(nested_archive) as archive:
+        archive_manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    archive_manifest["provider_context"]["deployment_label"] = "stale-modal-run"
+    _rewrite_zip_member(
+        source=nested_archive,
+        target=tmp_path / "stale_context_sidecar_run.zip",
+        member_name="manifest.json",
+        replacement=json.dumps(archive_manifest, indent=2, sort_keys=True).encode(
+            "utf-8"
+        ),
+    )
+    nested_archive.write_bytes(
+        (tmp_path / "stale_context_sidecar_run.zip").read_bytes()
+    )
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    context = next(
+        check
+        for check in report.checks
+        if check.name == "modal_harness_sidecar_run_archive_context"
+    )
+    assert context.status == "fail"
+    assert "deployment_label" in context.evidence
 
 
 def test_modal_connector_sidecar_harness_check_rejects_duplicate_zip_member(
