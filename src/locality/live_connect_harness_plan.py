@@ -32,6 +32,26 @@ CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA = (
     "locality-connector-sidecar-harness-run-archive-check-v1"
 )
 MAX_CONNECTOR_SIDECAR_RUN_ARCHIVE_BYTES = 40 * 1024 * 1024
+_CONNECTOR_SIDECAR_RUN_ARCHIVE_ALLOWED_MEMBERS = {
+    "plan/connector_sidecar_harness_plan.json",
+    "plan/connector_sidecar_harness_plan.md",
+    "plan/connector_sidecar_harness_plan_check.json",
+    "plan/connector_sidecar_harness_plan_check.md",
+    "run_check/connector_sidecar_harness_run_check.json",
+    "run_check/connector_sidecar_harness_run_check.md",
+    "connect_check/live_connect_check.json",
+    "connect_check/live_connect_check.md",
+    "poll/connector_poll_check.json",
+    "poll/connector_poll_check.md",
+    "poll/connector_poll_summary.json",
+    "poll/connector_poll_summary.md",
+    "sidecar/sidecar_check.json",
+    "sidecar/sidecar_check.md",
+    "sidecar/sidecar_summary.json",
+    "sidecar/sidecar_summary.md",
+    "sidecar/sidecar_events.jsonl",
+    "sidecar/sidecar_events.tsv",
+}
 Status = Literal["pass", "warn", "fail"]
 
 
@@ -1068,11 +1088,18 @@ def _check_run_archive_members(
         "sidecar/sidecar_events.tsv",
     }
     missing = sorted(required - set(archive_members))
+    unexpected = sorted(
+        set(archive_members)
+        - {"manifest.json"}
+        - _CONNECTOR_SIDECAR_RUN_ARCHIVE_ALLOWED_MEMBERS
+    )
     manifest_missing = sorted(set(archive_members) - {"manifest.json"} - set(artifacts))
-    if missing or manifest_missing:
+    if missing or unexpected or manifest_missing:
         evidence = []
         if missing:
             evidence.append("missing: " + ", ".join(missing))
+        if unexpected:
+            evidence.append("unexpected: " + ", ".join(unexpected[:5]))
         if manifest_missing:
             evidence.append("not in manifest: " + ", ".join(manifest_missing[:5]))
         return LiveConnectCheck(

@@ -559,6 +559,42 @@ def test_connector_sidecar_run_archive_check_rejects_tampering(
     assert "connector_sidecar_run_archive_payloads" in failed
 
 
+def test_connector_sidecar_run_archive_check_rejects_manifest_covered_extra_member(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    extra_path = tmp_path / "sidecar_run_extra.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+
+    _add_zip_member_and_manifest_hash(
+        source=archive_path,
+        target=extra_path,
+        member_name="sidecar/provider_debug.bin",
+        payload=b"opaque-provider-debug-payload",
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=extra_path,
+        out_dir=tmp_path / "extra_check",
+    )
+
+    assert report.status == "fail"
+    members = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_archive_members"
+    )
+    assert members.status == "fail"
+    assert "unexpected: sidecar/provider_debug.bin" in members.evidence
+
+
 def test_connector_sidecar_run_archive_check_replays_embedded_artifacts(
     tmp_path: Path,
 ) -> None:
@@ -864,3 +900,37 @@ def _rewrite_zip_member_and_manifest_hash(
     ) as target_zip:
         for name, payload in sorted(payloads.items()):
             target_zip.writestr(name, payload)
+
+
+def _add_zip_member_and_manifest_hash(
+    *,
+    source: Path,
+    target: Path,
+    member_name: str,
+    payload: bytes,
+) -> None:
+    with zipfile.ZipFile(source) as source_zip:
+        payloads = {
+            name: source_zip.read(name)
+            for name in source_zip.namelist()
+            if not name.endswith("/")
+        }
+    payloads[member_name] = payload
+    manifest = json.loads(payloads["manifest.json"].decode("utf-8"))
+    manifest["artifacts"][member_name] = {
+        "sha256": hashlib.sha256(payload).hexdigest(),
+        "bytes": len(payload),
+    }
+    payloads["manifest.json"] = json.dumps(
+        manifest,
+        indent=2,
+        sort_keys=True,
+    ).encode("utf-8")
+    with zipfile.ZipFile(
+        target,
+        "w",
+        compression=zipfile.ZIP_DEFLATED,
+        compresslevel=9,
+    ) as target_zip:
+        for name, member_payload in sorted(payloads.items()):
+            target_zip.writestr(name, member_payload)
