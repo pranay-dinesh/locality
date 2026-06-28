@@ -49,6 +49,15 @@ _PROCESSED_EVENT_STATUSES = {
     "blocked_runtime_mutation",
     "blocked_unsafe_action_plan",
 }
+_SIDECAR_COMMAND_STATUSES = {
+    "dry_run_planned",
+    "blocked_unsafe",
+    "placeholder_required",
+    "watch_requires_operator",
+    "ready_to_execute",
+    "executed",
+    "execution_failed",
+}
 _REQUIRED_SIDECAR_ARTIFACTS = (
     "sidecar_events.jsonl",
     "sidecar_events.tsv",
@@ -835,6 +844,13 @@ def _check_sidecar_control_boundary(
                 failures.append(f"events[{index}].commands[{command_index}]")
                 break
             command_payload = command
+            if command_payload.get("status") not in _SIDECAR_COMMAND_STATUSES:
+                failures.append(f"events[{index}].commands[{command_index}].status")
+                break
+            reason = command_payload.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                failures.append(f"events[{index}].commands[{command_index}].reason")
+                break
             command_text = command_payload.get("command_template")
             if not isinstance(command_text, str):
                 failures.append(
