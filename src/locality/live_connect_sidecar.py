@@ -838,6 +838,16 @@ def _check_sidecar_control_boundary(
             if safety["safe"] is not True:
                 failures.append(f"events[{index}].command={safety['reason']}")
                 break
+            if command_payload.get("locality_subcommand") != safety.get("subcommand"):
+                failures.append(
+                    f"events[{index}].commands[{command_index}].locality_subcommand"
+                )
+                break
+            if command_payload.get("provider_mutation_allowed") is not False:
+                failures.append(
+                    f"events[{index}].commands[{command_index}].provider_mutation_allowed"
+                )
+                break
             for output_key in ("stdout_tail", "stderr_tail"):
                 if not _command_output_tail_is_redacted(command_payload.get(output_key)):
                     failures.append(f"events[{index}].{output_key}=unredacted")
