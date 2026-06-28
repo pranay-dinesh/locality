@@ -353,8 +353,9 @@ action-plan boundaries, decision fingerprints, history rollups,
 automation-event dedupe state, and raw-text/secret absence. Action-plan command
 templates must stay inside the approved Locality connector/check/archive
 surface, keep provider/runtime mutation disabled, and use a boolean
-operator-review flag. The check also verifies that the latest poll summary
-matches the history row for candidate, selected-policy, and action-plan fields.
+operator-review flag, with no credential-bearing URLs. The check also verifies
+that the latest poll summary matches the history row for candidate,
+selected-policy, and action-plan fields.
 
 Before running the loop against a local or provider sandbox, you can emit a
 portable dry-run harness plan:

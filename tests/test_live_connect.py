@@ -2149,6 +2149,40 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
         }
         assert "poll_action_plan_boundary" in provider_mutation_failures
         poll_snapshot_path.write_text(restored_poll_snapshot_text, encoding="utf-8")
+        credential_url_snapshot = json.loads(restored_poll_snapshot_text)
+        credential_url_plan = credential_url_snapshot["automation_hint"]["action_plan"]
+        credential_url_plan["command_templates"][0] = (
+            "locality connect-poll --connector http://user:secret@example.invalid"
+        )
+        poll_snapshot_path.write_text(
+            json.dumps(credential_url_snapshot, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        credential_url_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-poll-check",
+                "--poll-dir",
+                str(poll_dir),
+                "--out",
+                str(tmp_path / "credential-url-poll-check"),
+            ],
+        )
+        assert credential_url_checked.exit_code == 2, credential_url_checked.output
+        credential_url_poll_check = json.loads(
+            (
+                tmp_path
+                / "credential-url-poll-check"
+                / "connector_poll_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        credential_url_failures = {
+            check["name"]
+            for check in credential_url_poll_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "poll_action_plan_boundary" in credential_url_failures
+        poll_snapshot_path.write_text(restored_poll_snapshot_text, encoding="utf-8")
         selected_tampered_summary = {
             **poll_summary,
             "latest_poll": {
@@ -2276,6 +2310,17 @@ def test_connector_sidecar_blocks_malformed_operator_review_flag() -> None:
         "blocked_unsafe_action_plan",
         "operator_review_required must be a boolean",
     )
+
+
+def test_connector_sidecar_blocks_credential_like_command_url() -> None:
+    safety = live_connect_sidecar_module._locality_command_safety(
+        "locality connect-poll --connector http://user:secret@example.invalid"
+    )
+
+    assert safety == {
+        "safe": False,
+        "reason": "credential-like URLs are not allowed",
+    }
 
 
 def test_connector_poll_history_records_decision_changes(tmp_path: Path) -> None:

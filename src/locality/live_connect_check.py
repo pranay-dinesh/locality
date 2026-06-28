@@ -644,6 +644,8 @@ def _poll_action_command_error(command: Any) -> str | None:
         return "empty"
     if _contains_shell_control(command):
         return "shell_control"
+    if _contains_credential_like_url(command):
+        return "credential_like_url"
     try:
         parts = shlex.split(command, posix=False)
     except ValueError:
@@ -658,6 +660,10 @@ def _poll_action_command_error(command: Any) -> str | None:
 
 def _contains_shell_control(command: str) -> bool:
     return any(token in command for token in (";", "&&", "||", "|", "`", "$("))
+
+
+def _contains_credential_like_url(command: str) -> bool:
+    return "@" in command and "://" in command
 
 
 def _check_poll_fingerprint_consistency(

@@ -526,6 +526,8 @@ def _locality_command_safety(command: str) -> dict[str, Any]:
         return {"safe": False, "reason": "empty command template"}
     if _contains_shell_control(command):
         return {"safe": False, "reason": "shell control operators are not allowed"}
+    if _contains_credential_like_url(command):
+        return {"safe": False, "reason": "credential-like URLs are not allowed"}
     try:
         parts = _split_command(command)
     except ValueError as exc:
@@ -971,6 +973,10 @@ def _split_command(command: str) -> list[str]:
 
 def _contains_shell_control(command: str) -> bool:
     return any(token in command for token in (";", "&&", "||", "|", "`", "$("))
+
+
+def _contains_credential_like_url(command: str) -> bool:
+    return "@" in command and "://" in command
 
 
 def _has_template_placeholder(command: str) -> bool:

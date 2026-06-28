@@ -737,7 +737,8 @@ The poll check verifies fingerprints, history rollups, dry-run boundaries, and
 action-plan boundaries, plus candidate/selected-policy consistency, before a
 wrapper acts on an automation hint. Action-plan commands must stay inside the
 approved Locality connector/check/archive surface, keep provider/runtime
-mutation disabled, and use a boolean operator-review flag.
+mutation disabled, avoid credential-bearing URLs, and use a boolean
+operator-review flag.
 
 For an existing local, Ollama, SGLang, vLLM, or provider sandbox endpoint, write
 a portable dry-run harness plan first:
