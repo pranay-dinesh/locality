@@ -49,6 +49,11 @@ _PROCESSED_EVENT_STATUSES = {
     "blocked_runtime_mutation",
     "blocked_unsafe_action_plan",
 }
+_SIDECAR_EVENT_STATUSES = _PROCESSED_EVENT_STATUSES | {
+    "blocked_poll_check_failed",
+    "skipped_duplicate",
+    "skipped_no_action",
+}
 _SIDECAR_COMMAND_STATUSES = {
     "dry_run_planned",
     "blocked_unsafe",
@@ -816,6 +821,9 @@ def _check_sidecar_control_boundary(
     if summary_privacy_failure is not None:
         failures.append(f"summary.privacy.{summary_privacy_failure}")
     for index, row in enumerate(events, 1):
+        if row.get("status") not in _SIDECAR_EVENT_STATUSES:
+            failures.append(f"events[{index}].status")
+            break
         if row.get("provider_mutation_allowed") is not False:
             failures.append(f"events[{index}].provider_mutation_allowed")
             break
