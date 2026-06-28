@@ -2079,6 +2079,48 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             original_sidecar_events_text,
             encoding="utf-8",
         )
+        malformed_command_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        malformed_command_events[0]["commands"][0] = (
+            "locality connect-poll-check --poll-dir reports/example --strict"
+        )
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in malformed_command_events
+            ),
+            encoding="utf-8",
+        )
+        malformed_command_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "malformed-command-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert malformed_command_checked.exit_code == 2, (
+            malformed_command_checked.output
+        )
+        malformed_command_check = json.loads(
+            (
+                tmp_path
+                / "malformed-command-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        malformed_command_failures = {
+            check["name"]
+            for check in malformed_command_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in malformed_command_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
         poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
         restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
         tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)

@@ -816,14 +816,25 @@ def _check_sidecar_control_boundary(
         if event_privacy_failure is not None:
             failures.append(f"events[{index}].privacy.{event_privacy_failure}")
             break
-        for command in _list_value(row.get("commands")):
-            command_payload = _dict_value(command)
+        raw_commands = row.get("commands")
+        if not isinstance(raw_commands, list):
+            failures.append(f"events[{index}].commands")
+            break
+        for command_index, command in enumerate(raw_commands):
+            if not isinstance(command, dict):
+                failures.append(f"events[{index}].commands[{command_index}]")
+                break
+            command_payload = command
             command_text = command_payload.get("command_template")
-            if isinstance(command_text, str):
-                safety = _locality_command_safety(command_text)
-                if safety["safe"] is not True:
-                    failures.append(f"events[{index}].command={safety['reason']}")
-                    break
+            if not isinstance(command_text, str):
+                failures.append(
+                    f"events[{index}].commands[{command_index}].command_template"
+                )
+                break
+            safety = _locality_command_safety(command_text)
+            if safety["safe"] is not True:
+                failures.append(f"events[{index}].command={safety['reason']}")
+                break
             for output_key in ("stdout_tail", "stderr_tail"):
                 if not _command_output_tail_is_redacted(command_payload.get(output_key)):
                     failures.append(f"events[{index}].{output_key}=unredacted")
