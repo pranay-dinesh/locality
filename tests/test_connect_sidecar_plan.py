@@ -703,6 +703,45 @@ def test_connector_sidecar_run_archive_check_rejects_tampering(
     assert "connector_sidecar_run_archive_payloads" in failed
 
 
+def test_connector_sidecar_run_archive_check_rejects_manifest_byte_mismatch(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    tampered_path = tmp_path / "sidecar_run_bad_bytes.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+    with zipfile.ZipFile(archive_path) as archive:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    artifact = manifest["artifacts"]["sidecar/sidecar_summary.json"]
+    artifact["bytes"] += 1
+    _rewrite_zip_member(
+        source=archive_path,
+        target=tampered_path,
+        member_name="manifest.json",
+        replacement=json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=tampered_path,
+        out_dir=tmp_path / "bad_bytes_check",
+    )
+
+    assert report.status == "fail"
+    hashes = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_archive_hashes"
+    )
+    assert hashes.status == "fail"
+    assert "sidecar/sidecar_summary.json=bytes" in hashes.evidence
+
+
 def test_connector_sidecar_run_archive_check_rejects_manifest_covered_extra_member(
     tmp_path: Path,
 ) -> None:

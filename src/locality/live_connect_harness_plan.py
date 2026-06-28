@@ -1142,6 +1142,9 @@ def _check_run_archive_hashes(
         actual = hashlib.sha256(payload).hexdigest()
         if expected != actual:
             mismatches.append(f"{archive_name}=sha256")
+        expected_bytes = _dict_value(metadata).get("bytes")
+        if expected_bytes != len(payload):
+            mismatches.append(f"{archive_name}=bytes")
     if mismatches:
         return LiveConnectCheck(
             "connector_sidecar_run_archive_hashes",
