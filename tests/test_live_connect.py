@@ -1960,6 +1960,49 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             json.dumps(sidecar_summary, indent=2, sort_keys=True),
             encoding="utf-8",
         )
+        original_sidecar_events_text = (
+            sidecar_dir / "sidecar_events.jsonl"
+        ).read_text(encoding="utf-8")
+        unredacted_output_events = read_jsonl(sidecar_dir / "sidecar_events.jsonl")
+        unredacted_output_events[0]["commands"][0]["stdout_tail"] = "raw command output"
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            "".join(
+                json.dumps(event, sort_keys=True) + "\n"
+                for event in unredacted_output_events
+            ),
+            encoding="utf-8",
+        )
+        unredacted_output_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "unredacted-output-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert unredacted_output_checked.exit_code == 2, (
+            unredacted_output_checked.output
+        )
+        unredacted_output_check = json.loads(
+            (
+                tmp_path
+                / "unredacted-output-sidecar-check"
+                / "sidecar_check.json"
+            ).read_text(encoding="utf-8")
+        )
+        unredacted_output_failures = {
+            check["name"]
+            for check in unredacted_output_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in unredacted_output_failures
+        (sidecar_dir / "sidecar_events.jsonl").write_text(
+            original_sidecar_events_text,
+            encoding="utf-8",
+        )
         poll_snapshot_path = poll_dir / "connector_poll_snapshot.json"
         restored_poll_snapshot_text = poll_snapshot_path.read_text(encoding="utf-8")
         tampered_poll_snapshot = json.loads(restored_poll_snapshot_text)

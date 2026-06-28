@@ -783,12 +783,19 @@ def _check_sidecar_control_boundary(
             failures.append(f"events[{index}].runtime_mutation_allowed")
             break
         for command in _list_value(row.get("commands")):
-            command_text = _dict_value(command).get("command_template")
+            command_payload = _dict_value(command)
+            command_text = command_payload.get("command_template")
             if isinstance(command_text, str):
                 safety = _locality_command_safety(command_text)
                 if safety["safe"] is not True:
                     failures.append(f"events[{index}].command={safety['reason']}")
                     break
+            for output_key in ("stdout_tail", "stderr_tail"):
+                if not _command_output_tail_is_redacted(command_payload.get(output_key)):
+                    failures.append(f"events[{index}].{output_key}=unredacted")
+                    break
+            if failures:
+                break
         if failures:
             break
     if failures:
@@ -826,6 +833,10 @@ def _check_sidecar_privacy(summary: Any, events: list[dict[str, Any]]) -> LiveCo
         "checked sidecar summary and event log",
         "No raw text fields, local paths, or common secret patterns were found.",
     )
+
+
+def _command_output_tail_is_redacted(value: Any) -> bool:
+    return value in {None, "", "<redacted-command-output>"}
 
 
 def _write_sidecar_validation_report(
