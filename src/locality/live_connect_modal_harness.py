@@ -883,11 +883,25 @@ def _write_members_to_workspace(
 
 
 def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectCheck:
-    command_steps = [
-        item
-        for item in _list_value(manifest.get("command_steps"))
-        if isinstance(item, dict)
-    ]
+    raw_command_steps = manifest.get("command_steps")
+    command_steps: list[dict[str, Any]] = []
+    command_shape_failures: list[str] = []
+    if not isinstance(raw_command_steps, list):
+        command_shape_failures.append("command_steps=list required")
+    else:
+        for index, item in enumerate(raw_command_steps):
+            if not isinstance(item, dict):
+                command_shape_failures.append(f"command_steps[{index}]=object required")
+                continue
+            name = item.get("name")
+            command = item.get("command")
+            if not isinstance(name, str) or not name.strip():
+                command_shape_failures.append(f"command_steps[{index}].name=string required")
+            if not isinstance(command, str) or not command.strip():
+                command_shape_failures.append(
+                    f"command_steps[{index}].command=string required"
+                )
+            command_steps.append(item)
     required_steps = {
         "start_vllm": "vllm serve ",
         "start_locality_connect": "locality.cli connect ",
@@ -910,7 +924,7 @@ def _check_harness_command_boundary(manifest: dict[str, Any]) -> LiveConnectChec
         for item in command_steps
     }
     commands = [str(item.get("command") or "") for item in command_steps]
-    failures = []
+    failures = command_shape_failures[:]
     duplicate_names = _duplicate_command_step_names(step_names)
     if duplicate_names:
         failures.append("duplicate step: " + duplicate_names[0])
