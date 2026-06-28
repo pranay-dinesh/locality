@@ -636,6 +636,7 @@ def validate_connector_sidecar_harness_run_archive(
     checks = (
         _check_run_archive_present(archive_path, archive_error, archive_members),
         _check_run_archive_manifest(manifest),
+        _check_run_archive_context(manifest, archive_members),
         _check_run_archive_members(manifest, archive_members),
         _check_run_archive_hashes(manifest, archive_members),
         _check_run_archive_payloads(archive_members),
@@ -1157,6 +1158,67 @@ def _check_run_archive_members(
         "pass",
         f"{len(archive_members)} archive members covered",
         "Required archive members are present.",
+    )
+
+
+def _check_run_archive_context(
+    manifest: dict[str, Any] | None,
+    archive_members: dict[str, bytes],
+) -> LiveConnectCheck:
+    payload = _dict_value(manifest)
+    plan = _json_member(archive_members, "plan/connector_sidecar_harness_plan.json")
+    if not plan:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_context",
+            "fail",
+            "sidecar harness plan is missing or unreadable",
+            "Regenerate the archive with a valid sidecar harness plan.",
+        )
+    manifest_context = _dict_value(payload.get("provider_context"))
+    plan_context = _dict_value(plan.get("provider_context"))
+    manifest_target = _dict_value(payload.get("target"))
+    plan_target = _dict_value(plan.get("target"))
+    manifest_workload = _dict_value(payload.get("workload"))
+    plan_workload = _dict_value(plan.get("workload"))
+    manifest_polling = _dict_value(payload.get("polling"))
+    plan_polling = _dict_value(plan.get("polling"))
+    failures = []
+    for key in ("provider_label", "accelerator_label", "deployment_label"):
+        if manifest_context.get(key) != plan_context.get(key):
+            failures.append(
+                f"{key}: manifest={manifest_context.get(key)!r} "
+                f"plan={plan_context.get(key)!r}"
+            )
+    for key in ("base_url", "model"):
+        if manifest_target.get(key) != plan_target.get(key):
+            failures.append(
+                f"target.{key}: manifest={manifest_target.get(key)!r} "
+                f"plan={plan_target.get(key)!r}"
+            )
+    for key in ("calls", "max_tokens", "static_context_repetitions"):
+        if manifest_workload.get(key) != plan_workload.get(key):
+            failures.append(
+                f"workload.{key}: manifest={manifest_workload.get(key)!r} "
+                f"plan={plan_workload.get(key)!r}"
+            )
+    for key in ("poll_samples", "sidecar_iterations", "dedupe_key"):
+        if manifest_polling.get(key) != plan_polling.get(key):
+            failures.append(
+                f"polling.{key}: manifest={manifest_polling.get(key)!r} "
+                f"plan={plan_polling.get(key)!r}"
+            )
+    if failures:
+        return LiveConnectCheck(
+            "connector_sidecar_run_archive_context",
+            "fail",
+            "; ".join(failures[:5]),
+            "Regenerate the archive so manifest context matches the embedded plan.",
+        )
+    return LiveConnectCheck(
+        "connector_sidecar_run_archive_context",
+        "pass",
+        "manifest provider, target, workload, and polling context match embedded plan",
+        "Archive manifest context agrees with the embedded plan.",
     )
 
 

@@ -622,6 +622,7 @@ def test_connector_sidecar_run_archive_round_trip(tmp_path: Path) -> None:
     } >= {
         "connector_sidecar_run_archive_present",
         "connector_sidecar_run_archive_manifest",
+        "connector_sidecar_run_archive_context",
         "connector_sidecar_run_archive_members",
         "connector_sidecar_run_archive_hashes",
         "connector_sidecar_run_archive_payloads",
@@ -784,6 +785,49 @@ def test_connector_sidecar_run_archive_check_rejects_malformed_run_shape_manifes
     assert manifest_check.status == "fail"
     assert "workload.calls='3'" in manifest_check.evidence
     assert "polling.dedupe_key='poll_index'" in manifest_check.evidence
+
+
+def test_connector_sidecar_run_archive_check_rejects_plan_context_mismatch(
+    tmp_path: Path,
+) -> None:
+    workspace = tmp_path / "workspace"
+    plan_dir = workspace / "reports" / "plan"
+    write_completed_sidecar_run(workspace=workspace, plan_dir=plan_dir)
+    archive_path = tmp_path / "sidecar_run.zip"
+    tampered_path = tmp_path / "sidecar_run_stale_context.zip"
+    create_connector_sidecar_harness_run_archive(
+        plan_path=plan_dir,
+        workspace_dir=workspace,
+        archive_path=archive_path,
+    )
+    with zipfile.ZipFile(archive_path) as archive:
+        manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
+    manifest["workload"]["calls"] = 4
+    manifest["polling"]["sidecar_iterations"] = 3
+    _rewrite_zip_member(
+        source=archive_path,
+        target=tampered_path,
+        member_name="manifest.json",
+        replacement=json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8"),
+    )
+
+    report = validate_connector_sidecar_harness_run_archive(
+        archive_path=tampered_path,
+        out_dir=tmp_path / "context_check",
+    )
+
+    assert report.status == "fail"
+    statuses = {check.name: check.status for check in report.checks}
+    assert statuses["connector_sidecar_run_archive_manifest"] == "pass"
+    assert statuses["connector_sidecar_run_archive_hashes"] == "pass"
+    context = next(
+        check
+        for check in report.checks
+        if check.name == "connector_sidecar_run_archive_context"
+    )
+    assert context.status == "fail"
+    assert "workload.calls: manifest=4 plan=3" in context.evidence
+    assert "polling.sidecar_iterations: manifest=3 plan=2" in context.evidence
 
 
 def test_connector_sidecar_run_archive_check_rejects_tampering(
