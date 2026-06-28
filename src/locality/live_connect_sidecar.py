@@ -69,6 +69,13 @@ _SIDECAR_EVENT_TSV_FIELDS = (
     "command_count",
     "poll_check_status",
 )
+_SIDECAR_PRIVACY_FLAGS = (
+    "stored_prompt_text",
+    "stored_completion_text",
+    "stored_tool_output",
+    "stored_kv_tensors",
+    "stored_provider_secret",
+)
 
 
 @dataclass(frozen=True)
@@ -782,12 +789,23 @@ def _check_sidecar_control_boundary(
     failures = []
     if _dict_value(summary).get("control_boundary") in {None, ""}:
         failures.append("summary.control_boundary=missing")
+    summary_privacy_failure = _privacy_flags_failure(
+        _dict_value(_dict_value(summary).get("privacy")),
+    )
+    if summary_privacy_failure is not None:
+        failures.append(f"summary.privacy.{summary_privacy_failure}")
     for index, row in enumerate(events, 1):
         if row.get("provider_mutation_allowed") is not False:
             failures.append(f"events[{index}].provider_mutation_allowed")
             break
         if row.get("runtime_mutation_allowed") is not False:
             failures.append(f"events[{index}].runtime_mutation_allowed")
+            break
+        event_privacy_failure = _privacy_flags_failure(
+            _dict_value(row.get("privacy")),
+        )
+        if event_privacy_failure is not None:
+            failures.append(f"events[{index}].privacy.{event_privacy_failure}")
             break
         for command in _list_value(row.get("commands")):
             command_payload = _dict_value(command)
@@ -844,6 +862,13 @@ def _check_sidecar_privacy(summary: Any, events: list[dict[str, Any]]) -> LiveCo
 
 def _command_output_tail_is_redacted(value: Any) -> bool:
     return value in {None, "", "<redacted-command-output>"}
+
+
+def _privacy_flags_failure(privacy: dict[str, Any]) -> str | None:
+    for key in _SIDECAR_PRIVACY_FLAGS:
+        if privacy.get(key) is not False:
+            return key
+    return None
 
 
 def _write_sidecar_validation_report(

@@ -776,6 +776,13 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "provider_mutation_allowed": False,
             "command_count": 1,
             "poll_check_status": "pass",
+            "privacy": {
+                "stored_prompt_text": False,
+                "stored_completion_text": False,
+                "stored_tool_output": False,
+                "stored_kv_tensors": False,
+                "stored_provider_secret": False,
+            },
             "commands": [
                 {
                     "command_template": (
@@ -803,6 +810,13 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "provider_mutation_allowed": False,
             "command_count": 1,
             "poll_check_status": "pass",
+            "privacy": {
+                "stored_prompt_text": False,
+                "stored_completion_text": False,
+                "stored_tool_output": False,
+                "stored_kv_tensors": False,
+                "stored_provider_secret": False,
+            },
             "commands": [],
             "control_boundary": "The sidecar may plan or run Locality evidence commands only.",
         },

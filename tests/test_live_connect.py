@@ -1998,6 +1998,44 @@ def test_live_connector_exposes_read_only_status_endpoints(tmp_path: Path) -> No
             json.dumps(sidecar_summary, indent=2, sort_keys=True),
             encoding="utf-8",
         )
+        privacy_flag_summary = {
+            **sidecar_summary,
+            "privacy": {
+                **sidecar_summary["privacy"],
+                "stored_provider_secret": True,
+            },
+        }
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(privacy_flag_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        privacy_flag_checked = CliRunner().invoke(
+            app,
+            [
+                "connect-sidecar-check",
+                "--sidecar-dir",
+                str(sidecar_dir),
+                "--out",
+                str(tmp_path / "privacy-flag-sidecar-check"),
+                "--strict",
+            ],
+        )
+        assert privacy_flag_checked.exit_code == 2, privacy_flag_checked.output
+        privacy_flag_check = json.loads(
+            (tmp_path / "privacy-flag-sidecar-check" / "sidecar_check.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        privacy_flag_failed = {
+            check["name"]
+            for check in privacy_flag_check["checks"]
+            if check["status"] == "fail"
+        }
+        assert "sidecar_control_boundary" in privacy_flag_failed
+        (sidecar_dir / "sidecar_summary.json").write_text(
+            json.dumps(sidecar_summary, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
         original_sidecar_events_text = (
             sidecar_dir / "sidecar_events.jsonl"
         ).read_text(encoding="utf-8")
