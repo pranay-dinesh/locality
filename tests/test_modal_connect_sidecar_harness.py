@@ -179,6 +179,32 @@ def test_modal_connector_sidecar_harness_check_rejects_execute_mode(
     assert "modal_harness_command_boundary" in failed
 
 
+def test_modal_connector_sidecar_harness_check_rejects_manifest_privacy_flag(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["privacy"]["stored_provider_secret"] = True
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    manifest_check = next(
+        check for check in report.checks if check.name == "modal_harness_manifest"
+    )
+    assert manifest_check.status == "fail"
+    assert "privacy.stored_provider_secret" in manifest_check.evidence
+
+
 def test_modal_connector_sidecar_harness_check_requires_connect_step(
     tmp_path: Path,
 ) -> None:

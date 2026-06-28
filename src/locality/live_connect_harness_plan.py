@@ -32,6 +32,13 @@ CONNECTOR_SIDECAR_HARNESS_RUN_ARCHIVE_CHECK_SCHEMA = (
     "locality-connector-sidecar-harness-run-archive-check-v1"
 )
 MAX_CONNECTOR_SIDECAR_RUN_ARCHIVE_BYTES = 40 * 1024 * 1024
+_SIDECAR_HARNESS_PRIVACY_FLAGS = (
+    "stored_prompt_text",
+    "stored_completion_text",
+    "stored_tool_output",
+    "stored_kv_tensors",
+    "stored_provider_secret",
+)
 _CONNECTOR_SIDECAR_RUN_ARCHIVE_ALLOWED_MEMBERS = {
     "plan/connector_sidecar_harness_plan.json",
     "plan/connector_sidecar_harness_plan.md",
@@ -1042,6 +1049,9 @@ def _check_run_archive_manifest(manifest: dict[str, Any] | None) -> LiveConnectC
         failures.append(
             f"provider_mutation_allowed={manifest.get('provider_mutation_allowed')!r}"
         )
+    privacy_failure = _privacy_flags_failure(_dict_value(manifest.get("privacy")))
+    if privacy_failure is not None:
+        failures.append(f"privacy.{privacy_failure}")
     if failures:
         return LiveConnectCheck(
             "connector_sidecar_run_archive_manifest",
@@ -1891,6 +1901,13 @@ def _check_plan_privacy(plan: dict[str, Any]) -> LiveConnectCheck:
         "checked plan JSON",
         "No raw text fields, local paths, or common secret patterns were found.",
     )
+
+
+def _privacy_flags_failure(privacy: dict[str, Any]) -> str | None:
+    for key in _SIDECAR_HARNESS_PRIVACY_FLAGS:
+        if privacy.get(key) is not False:
+            return key
+    return None
 
 
 def _load_json(path: Path) -> tuple[dict[str, Any], str | None]:

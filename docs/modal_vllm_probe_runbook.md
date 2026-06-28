@@ -316,13 +316,13 @@ context, required connect/poll/sidecar artifacts, the provider-neutral sidecar
 run plan, sidecar run artifacts, the nested sidecar run archive and
 archive-check report, dry-run command boundary with the exact expected step set
 and no duplicate, unknown, shell-chained, or credential-like commands,
-validation statuses, and raw-text/secret absence in the JSON summaries. It
-revalidates the embedded sidecar plan, replays sidecar run validation, and
-checks the sidecar run archive directly, so stale manifest labels, plan-check
-reports, run-check reports, or archive-check reports cannot hide a tampered
-nested packet. It bounds the outer packet to text evidence plus the single
-nested sidecar zip, and scans text, CSV, and log packet members for local paths
-and secret-like strings.
+manifest privacy flags, validation statuses, and raw-text/secret absence in
+the JSON summaries. It revalidates the embedded sidecar plan, replays sidecar
+run validation, and checks the sidecar run archive directly, so stale manifest
+labels, plan-check reports, run-check reports, or archive-check reports cannot
+hide a tampered nested packet. It bounds the outer packet to text evidence plus
+the single nested sidecar zip, and scans text, CSV, and log packet members for
+local paths and secret-like strings.
 
 ## Tool-Wait Prefix Prewarm Experiment
 

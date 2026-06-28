@@ -29,6 +29,13 @@ MODAL_CONNECTOR_SIDECAR_HARNESS_CHECK_SCHEMA = (
 )
 Status = Literal["pass", "warn", "fail"]
 MAX_MODAL_HARNESS_EVIDENCE_BYTES = 80 * 1024 * 1024
+_MODAL_HARNESS_PRIVACY_FLAGS = (
+    "stored_prompt_text",
+    "stored_completion_text",
+    "stored_tool_output",
+    "stored_kv_tensors",
+    "stored_provider_secret",
+)
 
 
 @dataclass(frozen=True)
@@ -507,6 +514,12 @@ def _check_manifest(
         failures.append(
             f"provider_mutation_allowed={manifest.get('provider_mutation_allowed')!r}"
         )
+    privacy_failure = _privacy_flags_failure(
+        _dict_value(manifest.get("privacy")),
+        _MODAL_HARNESS_PRIVACY_FLAGS,
+    )
+    if privacy_failure is not None:
+        failures.append(f"privacy.{privacy_failure}")
     provider = _dict_value(manifest.get("provider_context"))
     if provider.get("provider_label") != "modal":
         failures.append(f"provider_label={provider.get('provider_label')!r}")
@@ -668,6 +681,16 @@ def _expected_modal_harness_artifact_labels(
 def _artifact_label_is_file(label: str) -> bool:
     suffix = PurePosixPath(label).suffix
     return bool(suffix)
+
+
+def _privacy_flags_failure(
+    privacy: dict[str, Any],
+    privacy_flags: tuple[str, ...],
+) -> str | None:
+    for key in privacy_flags:
+        if privacy.get(key) is not False:
+            return key
+    return None
 
 
 def _check_manifest_sidecar_plan_context(
