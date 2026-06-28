@@ -621,6 +621,8 @@ def _check_manifest_artifact_labels(
     required_keys = set(expected_labels)
     missing_keys = sorted(required_keys - set(artifacts))
     failures = [f"missing artifact label: {key}" for key in missing_keys]
+    unknown_keys = sorted(set(artifacts) - required_keys)
+    failures.extend(f"unknown artifact label: {key}" for key in unknown_keys)
     if run_label_error is not None:
         failures.append(run_label_error)
     for key, raw_label in sorted(artifacts.items()):

@@ -439,6 +439,34 @@ def test_modal_connector_sidecar_harness_check_requires_real_run_artifact_labels
     assert "missing artifact label: connect_log" in artifact_check.evidence
 
 
+def test_modal_connector_sidecar_harness_check_rejects_unknown_artifact_label(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    manifest["artifacts"]["operator_notes"] = "runs/modal_sidecar_unit/operator_notes.txt"
+    notes_path = evidence_dir / "runs" / "modal_sidecar_unit" / "operator_notes.txt"
+    notes_path.write_text("checked dry-run evidence packet\n", encoding="utf-8")
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    artifact_check = next(
+        check for check in report.checks if check.name == "modal_harness_manifest_artifacts"
+    )
+    assert artifact_check.status == "fail"
+    assert "unknown artifact label: operator_notes" in artifact_check.evidence
+
+
 def test_modal_connector_sidecar_harness_check_rejects_swapped_run_artifact_label(
     tmp_path: Path,
 ) -> None:
