@@ -301,6 +301,32 @@ def test_modal_connector_sidecar_harness_check_rejects_stale_manifest_artifact_l
     assert "modal_harness_manifest_artifacts" in failed
 
 
+def test_modal_connector_sidecar_harness_check_requires_real_run_artifact_labels(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    manifest = write_harness_evidence(evidence_dir)
+    del manifest["artifacts"]["connect_log"]
+    (
+        evidence_dir
+        / "runs"
+        / "modal_sidecar_unit"
+        / "modal_connector_sidecar_harness_manifest.json"
+    ).write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    artifact_check = next(
+        check for check in report.checks if check.name == "modal_harness_manifest_artifacts"
+    )
+    assert artifact_check.status == "fail"
+    assert "missing artifact label: connect_log" in artifact_check.evidence
+
+
 def test_modal_connector_sidecar_harness_check_revalidates_embedded_plan(
     tmp_path: Path,
 ) -> None:
@@ -533,6 +559,10 @@ def test_modal_connector_sidecar_harness_check_rejects_extra_zip_member(
 def write_harness_evidence(root: Path) -> dict[str, object]:
     run_label = "modal_sidecar_unit"
     run_root = root / "runs" / run_label
+    connect_dir = run_root / "connect"
+    probe_dir = run_root / "packet_probe"
+    vllm_log = run_root / "vllm_server.log"
+    connect_log = run_root / "locality_connect.log"
     connect_check_dir = root / "reports" / f"{run_label}_connect_check"
     poll_dir = root / "reports" / f"{run_label}_poll"
     sidecar_dir = root / "reports" / f"{run_label}_sidecar"
@@ -642,6 +672,8 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
         command_steps=command_steps,
         artifacts={
             "run_root": f"runs/{run_label}",
+            "connect_dir": f"runs/{run_label}/connect",
+            "packet_probe_dir": f"runs/{run_label}/packet_probe",
             "connect_check_dir": f"reports/{run_label}_connect_check",
             "poll_dir": f"reports/{run_label}_poll",
             "sidecar_dir": f"reports/{run_label}_sidecar",
@@ -651,12 +683,26 @@ def write_harness_evidence(root: Path) -> dict[str, object]:
             "sidecar_run_archive_check_dir": (
                 f"reports/{run_label}_sidecar_run_archive_check"
             ),
+            "vllm_log": f"runs/{run_label}/vllm_server.log",
+            "connect_log": f"runs/{run_label}/locality_connect.log",
         },
     )
     run_root.mkdir(parents=True, exist_ok=True)
+    connect_dir.mkdir(parents=True, exist_ok=True)
+    probe_dir.mkdir(parents=True, exist_ok=True)
     connect_check_dir.mkdir(parents=True, exist_ok=True)
     poll_dir.mkdir(parents=True, exist_ok=True)
     sidecar_dir.mkdir(parents=True, exist_ok=True)
+    (connect_dir / "live_connect_summary.json").write_text(
+        json.dumps({"schema": "locality-live-connect-summary-v1", "status": "warn"}),
+        encoding="utf-8",
+    )
+    (probe_dir / "packet_summary.json").write_text(
+        json.dumps({"schema": "locality-agent-packet-summary-v1", "status": "pass"}),
+        encoding="utf-8",
+    )
+    vllm_log.write_text("vllm server started\n", encoding="utf-8")
+    connect_log.write_text("locality connect started\n", encoding="utf-8")
     (run_root / "modal_connector_sidecar_harness_manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True),
         encoding="utf-8",

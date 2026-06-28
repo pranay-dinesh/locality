@@ -592,6 +592,8 @@ def _check_manifest_artifact_labels(
     artifacts = _dict_value(manifest.get("artifacts"))
     required_keys = {
         "run_root",
+        "connect_dir",
+        "packet_probe_dir",
         "connect_check_dir",
         "poll_dir",
         "sidecar_dir",
@@ -599,6 +601,8 @@ def _check_manifest_artifact_labels(
         "sidecar_run_check_dir",
         "sidecar_run_archive",
         "sidecar_run_archive_check_dir",
+        "vllm_log",
+        "connect_log",
     }
     missing_keys = sorted(required_keys - set(artifacts))
     failures = [f"missing artifact label: {key}" for key in missing_keys]

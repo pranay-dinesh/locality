@@ -970,6 +970,7 @@ Check the downloaded harness zip before sharing it:
 ```
 
 The harness check verifies manifest artifact labels against packet members,
+including the real connect/probe directories and vLLM/connect logs,
 revalidates the embedded sidecar plan, replays the sidecar run validation,
 checks manifest/plan provider context, rejects duplicate, unknown,
 shell-chained, or credential-like command manifests, and revalidates the nested
