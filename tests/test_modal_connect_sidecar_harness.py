@@ -489,6 +489,62 @@ def test_modal_connector_sidecar_harness_check_rejects_plan_context_mismatch(
     assert "modal_harness_sidecar_plan_context" in failed
 
 
+def test_modal_connector_sidecar_harness_check_rejects_plan_workload_mismatch(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    plan_path = (
+        evidence_dir
+        / "reports"
+        / "modal_sidecar_unit_sidecar_plan"
+        / "connector_sidecar_harness_plan.json"
+    )
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["workload"]["static_context_repetitions"] = 1
+    plan_path.write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    context = next(
+        check for check in report.checks if check.name == "modal_harness_sidecar_plan_context"
+    )
+    assert context.status == "fail"
+    assert "workload.static_context_repetitions" in context.evidence
+
+
+def test_modal_connector_sidecar_harness_check_rejects_plan_polling_mismatch(
+    tmp_path: Path,
+) -> None:
+    evidence_dir = tmp_path / "evidence"
+    write_harness_evidence(evidence_dir)
+    plan_path = (
+        evidence_dir
+        / "reports"
+        / "modal_sidecar_unit_sidecar_plan"
+        / "connector_sidecar_harness_plan.json"
+    )
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    plan["polling"]["sidecar_iterations"] = 1
+    plan_path.write_text(json.dumps(plan, indent=2, sort_keys=True), encoding="utf-8")
+
+    report = validate_modal_connector_sidecar_harness_evidence(
+        evidence_path=evidence_dir,
+        out_dir=tmp_path / "check",
+    )
+
+    assert report.status == "fail"
+    context = next(
+        check for check in report.checks if check.name == "modal_harness_sidecar_plan_context"
+    )
+    assert context.status == "fail"
+    assert "polling.sidecar_iterations" in context.evidence
+
+
 def test_modal_connector_sidecar_harness_check_revalidates_embedded_run(
     tmp_path: Path,
 ) -> None:

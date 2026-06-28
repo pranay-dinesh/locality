@@ -700,6 +700,10 @@ def _check_manifest_sidecar_plan_context(
     manifest_context = _dict_value(manifest.get("provider_context"))
     plan_context = _dict_value(sidecar_plan.get("provider_context"))
     target = _dict_value(sidecar_plan.get("target"))
+    manifest_workload = _dict_value(manifest.get("workload"))
+    plan_workload = _dict_value(sidecar_plan.get("workload"))
+    manifest_polling = _dict_value(manifest.get("polling"))
+    plan_polling = _dict_value(sidecar_plan.get("polling"))
     failures = []
     for key in ("provider_label", "accelerator_label", "deployment_label"):
         if manifest_context.get(key) != plan_context.get(key):
@@ -707,12 +711,24 @@ def _check_manifest_sidecar_plan_context(
                 f"{key}: manifest={manifest_context.get(key)!r} "
                 f"plan={plan_context.get(key)!r}"
             )
-    if target.get("model") != _dict_value(manifest.get("workload")).get("model"):
+    if target.get("model") != manifest_workload.get("model"):
         failures.append(
             "model: manifest="
-            f"{_dict_value(manifest.get('workload')).get('model')!r} "
+            f"{manifest_workload.get('model')!r} "
             f"plan={target.get('model')!r}"
         )
+    for key in ("calls", "max_tokens", "static_context_repetitions"):
+        if manifest_workload.get(key) != plan_workload.get(key):
+            failures.append(
+                f"workload.{key}: manifest={manifest_workload.get(key)!r} "
+                f"plan={plan_workload.get(key)!r}"
+            )
+    for key in ("poll_samples", "sidecar_iterations", "dedupe_key"):
+        if manifest_polling.get(key) != plan_polling.get(key):
+            failures.append(
+                f"polling.{key}: manifest={manifest_polling.get(key)!r} "
+                f"plan={plan_polling.get(key)!r}"
+            )
     if failures:
         return LiveConnectCheck(
             "modal_harness_sidecar_plan_context",
@@ -723,7 +739,7 @@ def _check_manifest_sidecar_plan_context(
     return LiveConnectCheck(
         "modal_harness_sidecar_plan_context",
         "pass",
-        "provider context and model match embedded sidecar plan",
+        "provider, workload, and polling context match embedded sidecar plan",
         "Manifest and embedded sidecar plan context agree.",
     )
 
