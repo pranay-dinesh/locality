@@ -74,6 +74,13 @@ from locality.config import (
     load_synthetic_experiment_config,
     load_yaml,
 )
+from locality.context_waste import (
+    ContextWasteReport,
+    context_waste_report_to_dict,
+    find_recent_agent_trace,
+    parse_duration_seconds,
+    run_context_waste_scan,
+)
 from locality.experiments.controlled_external_experiment import (
     ControlledExternalExperimentConfig,
     ControlledExternalServingExperimentConfig,
@@ -189,7 +196,7 @@ from locality.workloads.external_serving_plan import (
 
 app = typer.Typer(
     name="locality",
-    help="Locality agent runtime optimization lab CLI.",
+    help="Locality context profiler for self-hosted coding agents.",
     no_args_is_help=True,
 )
 workload_app = typer.Typer(help="Run archived workload research commands.", no_args_is_help=True)
@@ -221,6 +228,7 @@ DEMO_PROOF_EVIDENCE_RESOURCE = (
     "agent_locality_lease_comparison_summary.json",
 )
 DEFAULT_DEMO_OUT = Path(".locality") / "demo"
+DEFAULT_CONTEXT_WASTE_OUT = Path("reports") / "context_waste_scan"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -270,7 +278,7 @@ def main(
         help="Show the installed Locality version and exit.",
     ),
 ) -> None:
-    """Locality agent runtime optimization lab CLI."""
+    """Locality context profiler CLI."""
 
 
 def _yes_no(value: bool) -> str:
@@ -698,6 +706,113 @@ def demo_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("scan")
+def scan_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized coding-agent trace file or directory containing agent_trace.jsonl.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_CONTEXT_WASTE_OUT,
+        "--out",
+        help="Output directory for context_waste_report.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when the source trace check warns as well as fails.",
+    ),
+) -> None:
+    """Profile repeated and stale coding-agent context before it burns GPU."""
+
+    try:
+        report = run_context_waste_scan(trace_path=trace, out_dir=out)
+    except ValueError as exc:
+        console.print(f"[red]Context scan failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Context scan failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_context_waste_report(report)
+    if strict and report.trace_check_status == "warn":
+        raise typer.Exit(code=2)
+
+
+@app.command("report")
+def report_cmd(
+    source: Optional[Path] = typer.Option(
+        None,
+        "--source",
+        help=(
+            "Existing context_waste_report.json, report directory, or sanitized trace. "
+            "Defaults to the newest recent runs/**/agent_trace.jsonl."
+        ),
+    ),
+    last: str = typer.Option(
+        "1h",
+        "--last",
+        help="Recent gateway trace window to inspect when --source is omitted.",
+    ),
+    search_root: Optional[list[Path]] = typer.Option(
+        None,
+        "--search-root",
+        help="Root to search for recent agent_trace.jsonl files. Repeatable.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        help="Output directory. Defaults to reports/context_waste_<timestamp>.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when the source trace check warns as well as fails.",
+    ),
+) -> None:
+    """Show the latest context-waste report or scan a recent gateway trace."""
+
+    if source is not None:
+        report_path = _context_waste_report_path(source)
+        if report_path is not None:
+            payload = json.loads(report_path.read_text(encoding="utf-8"))
+            _print_context_waste_payload(payload, report_path=report_path)
+            return
+        trace_path = source
+    else:
+        try:
+            last_seconds = parse_duration_seconds(last)
+        except ValueError as exc:
+            console.print(f"[red]Invalid --last:[/red] {exc}")
+            raise typer.Exit(code=2) from exc
+        roots = tuple(search_root or [Path("runs")])
+        recent_trace = find_recent_agent_trace(
+            search_roots=roots,
+            last_seconds=last_seconds,
+        )
+        if recent_trace is None:
+            console.print("[red]No recent gateway agent_trace.jsonl found.[/red]")
+            console.print("Use --source <trace> or widen --last.")
+            raise typer.Exit(code=1)
+        trace_path = recent_trace
+
+    out_dir = out or Path("reports") / (
+        "context_waste_" + datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    )
+    try:
+        report = run_context_waste_scan(trace_path=trace_path, out_dir=out_dir)
+    except ValueError as exc:
+        console.print(f"[red]Context report failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Context report failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+    _print_context_waste_report(report)
+    if strict and report.trace_check_status == "warn":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -926,6 +1041,71 @@ def _print_trace_validation(validation: TraceValidationReport) -> None:
     console.print(table)
     console.print(f"Status: {validation.status}")
     console.print(f"Report: {validation.outputs['markdown']}")
+
+
+def _print_context_waste_report(report: ContextWasteReport) -> None:
+    payload = context_waste_report_to_dict(report)
+    _print_context_waste_payload(payload, report_path=report.outputs["markdown"])
+
+
+def _print_context_waste_payload(payload: dict[str, Any], *, report_path: Path) -> None:
+    metrics = {
+        str(metric.get("name")): metric
+        for metric in payload.get("metrics", [])
+        if isinstance(metric, dict)
+    }
+    table = Table(title="Locality Context Waste")
+    table.add_column("Metric")
+    table.add_column("Value", justify="right")
+    table.add_column("Basis", no_wrap=True)
+    for name in (
+        "repeated_context_traffic_percent",
+        "cacheable_prefix_tokens",
+        "duplicate_request_tokens",
+        "stale_context_tokens",
+        "missed_cache_reuse_tokens",
+        "tool_gap_prewarm_tokens",
+        "estimated_wasted_prefill_ms",
+    ):
+        metric = metrics.get(name)
+        if metric is None:
+            continue
+        value = metric.get("value")
+        unit = str(metric.get("unit", ""))
+        if isinstance(value, (int, float)):
+            rendered_value = f"{float(value):.3f}".rstrip("0").rstrip(".")
+            if unit.startswith("percent"):
+                rendered_value += "%"
+        else:
+            rendered_value = str(value)
+        table.add_row(str(metric.get("label", name)), rendered_value, str(metric.get("basis", "")))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Action", no_wrap=True)
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Evidence", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("action", "")),
+            str(item.get("priority", "")),
+            str(item.get("evidence", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Status: {payload.get('status')}")
+    console.print(f"Report: {report_path}")
+
+
+def _context_waste_report_path(source: Path) -> Path | None:
+    if source.is_file() and source.name == "context_waste_report.json":
+        return source
+    if source.is_dir():
+        candidate = source / "context_waste_report.json"
+        if candidate.exists():
+            return candidate
+    return None
 
 
 def _write_demo_policy_pack(
@@ -1333,7 +1513,7 @@ def _render_demo_report(
         "# Locality Demo Report",
         "",
         "This no-GPU demo runs the bundled sanitized trace through Locality's offline "
-        "routing lab, autotunes a phase-locality lease, and packages the checked-in "
+        "context/locality validation path, autotunes a phase-locality lease, and packages the checked-in "
         "skewed Modal/vLLM evidence into a report-only runtime policy pack.",
         "This pack is offline evidence and not an automatic production config change.",
         "",
@@ -1591,6 +1771,117 @@ def agent_gateway_cmd(
 ) -> None:
     """Run a thin local OpenAI-compatible Locality Gateway."""
 
+    _run_gateway_cli(
+        upstream_base_url=upstream_base_url,
+        upstream=upstream,
+        host=host,
+        port=port,
+        trace_dir=trace_dir,
+        engine=engine,
+        gpu_pool=gpu_pool,
+        worker_id=worker_id,
+        developer_role_mode=developer_role_mode,
+        affinity_policy=affinity_policy,
+        response_cache=response_cache,
+        api_key_env=api_key_env,
+        timeout_sec=timeout_sec,
+    )
+
+
+@app.command("gateway")
+def gateway_cmd(
+    target_url: str = typer.Option(
+        "http://127.0.0.1:8000/v1",
+        "--target-url",
+        help="OpenAI-compatible target URL, for example vLLM, SGLang, Ollama, or a rented endpoint.",
+    ),
+    upstream: Optional[list[str]] = typer.Option(
+        None,
+        "--upstream",
+        help="Repeatable upstream target as id=url for multi-worker locality experiments.",
+    ),
+    host: str = typer.Option("127.0.0.1", "--host", help="Gateway bind host."),
+    port: int = typer.Option(8088, "--port", help="Gateway bind port."),
+    trace_dir: Optional[Path] = typer.Option(
+        None,
+        "--trace-dir",
+        help="Directory for sanitized Locality packet traces.",
+    ),
+    engine: str = typer.Option("openai-compatible", "--engine", help="Trace engine label."),
+    gpu_pool: str = typer.Option(
+        "locality-local-gateway",
+        "--gpu-pool",
+        help="Trace GPU pool label.",
+    ),
+    worker_id: str = typer.Option(
+        "local-upstream-worker",
+        "--worker-id",
+        help="Trace upstream worker label.",
+    ),
+    developer_role_mode: Literal["system", "preserve"] = typer.Option(
+        "system",
+        "--developer-role-mode",
+        help="Map developer messages to system for broad vLLM/SGLang compatibility.",
+    ),
+    affinity_policy: str = typer.Option(
+        "observe-only",
+        "--affinity-policy",
+        help="Observe by default; use locality policies only for local experiments.",
+    ),
+    response_cache: bool = typer.Option(
+        True,
+        "--response-cache/--no-response-cache",
+        help="Deduplicate deterministic repeated chat-completion payloads.",
+    ),
+    api_key_env: Optional[str] = typer.Option(
+        None,
+        "--api-key-env",
+        help="Optional environment variable containing a bearer token for upstream.",
+    ),
+    timeout_sec: float = typer.Option(300.0, "--timeout-sec", help="Upstream timeout."),
+    watch: bool = typer.Option(
+        False,
+        "--watch",
+        help="Keep the gateway running and writing sanitized traces until interrupted.",
+    ),
+) -> None:
+    """Profile OpenAI-compatible coding-agent traffic through a local gateway."""
+
+    if watch:
+        console.print("Watching traffic; interrupt the process to stop the gateway.")
+    _run_gateway_cli(
+        upstream_base_url=target_url,
+        upstream=upstream,
+        host=host,
+        port=port,
+        trace_dir=trace_dir,
+        engine=engine,
+        gpu_pool=gpu_pool,
+        worker_id=worker_id,
+        developer_role_mode=developer_role_mode,
+        affinity_policy=affinity_policy,
+        response_cache=response_cache,
+        api_key_env=api_key_env,
+        timeout_sec=timeout_sec,
+    )
+
+
+def _run_gateway_cli(
+    *,
+    upstream_base_url: str,
+    upstream: list[str] | None,
+    host: str,
+    port: int,
+    trace_dir: Path | None,
+    engine: str,
+    gpu_pool: str,
+    worker_id: str,
+    developer_role_mode: Literal["system", "preserve"],
+    affinity_policy: str,
+    response_cache: bool,
+    api_key_env: str | None,
+    timeout_sec: float,
+) -> None:
     if affinity_policy not in SUPPORTED_AFFINITY_POLICIES:
         console.print(f"[red]Unsupported affinity policy:[/red] {affinity_policy}")
         raise typer.Exit(code=2)
@@ -1600,6 +1891,7 @@ def agent_gateway_cmd(
             "round-robin",
             "session-affinity",
             "agent-locality-lease",
+            "resume-aware-locality-lease",
         ],
         affinity_policy,
     )

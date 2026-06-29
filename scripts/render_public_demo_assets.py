@@ -157,7 +157,7 @@ def _render_readiness_card(rows: list[dict[str, str]], path: Path) -> None:
         if index == 2:
             ax.plot([0.09, 0.91], [y + 0.015, y + 0.015], color=LINE, lw=1.0)
 
-    _footer(ax, "Locality | agent-aware local-first inference routing lab")
+    _footer(ax, "Locality | context profiler for self-hosted coding agents")
     _save(fig, path)
 
 
@@ -235,7 +235,7 @@ def _render_workflow_card(rows: list[dict[str, str]], path: Path) -> None:
     _header(
         ax,
         "Workflow signals",
-        "Agent workflow shape joined with serving context and GPU telemetry.",
+        "Agent workflow shape joined with serving context and cache evidence.",
     )
     y = 0.72
     colors = [TEAL, BLUE, AMBER]

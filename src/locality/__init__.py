@@ -1,4 +1,4 @@
-"""Thermal Credit Scheduler package."""
+"""Locality context profiler package."""
 
 __all__ = ["__version__"]
 

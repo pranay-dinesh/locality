@@ -1,21 +1,21 @@
 # Locality Design-Partner Quickstart
 
 Status: external trial path
-Audience: GPU infra, LLM serving, and agent platform engineers
+Audience: coding-agent, LLM serving, and GPU infra engineers
 
-Locality is an agent-aware, local-first, OpenAI-compatible inference routing lab.
+Locality is a context profiler for self-hosted coding agents.
 The current wedge is narrow:
 
 ```text
 sanitized traces
--> offline replay / sweep / autotune
--> live vLLM validation packet
--> explain when to keep agent context local, when to release it, and what it costs
+-> context-waste profile
+-> recommendations to cache, compact, clear, keep sticky, or prewarm
+-> optional replay / autotune / live validation when the evidence earns it
 ```
 
 It is not a production autopilot, Kubernetes scheduler, GPU cloud, inference
-engine, or replacement for vLLM/SGLang. Treat it as a way to test a routing
-hypothesis before production traffic changes.
+engine, or replacement for vLLM/SGLang. Treat it as a way to find repeated and
+stale context before changing production traffic.
 
 ## Five-Minute No-GPU Proof
 
@@ -30,7 +30,29 @@ py -3.11 -m venv .venv
 
 The JSON form redacts the local hostname by default for safer sharing.
 
-Run the bundled offline demo:
+Run the bundled context-waste scan:
+
+```powershell
+.venv\Scripts\locality.exe scan --trace data\agent_trace_examples\policy_replay_lab
+```
+
+It writes `context_waste_report.json` and `context_waste_report.md` under
+`reports\context_waste_scan\`.
+
+To profile live traffic, put Locality in front of an OpenAI-compatible endpoint:
+
+```powershell
+.venv\Scripts\locality.exe gateway --target-url http://localhost:8000/v1 --watch
+```
+
+Point your coding agent at `http://127.0.0.1:8088/v1`, then summarize the newest
+recent trace:
+
+```powershell
+.venv\Scripts\locality.exe report --last 1h
+```
+
+Run the bundled offline policy demo when you want the deeper validation path:
 
 ```powershell
 .venv\Scripts\locality.exe demo

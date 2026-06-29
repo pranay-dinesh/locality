@@ -1,8 +1,10 @@
 # Locality Architecture
 
-Locality is a local-first, OpenAI-compatible gateway, live advisory connector,
-offline advisor, and policy replay lab for agent-aware LLM serving evidence. It
-is not an inference engine, Kubernetes stack, GPU cloud, or production autopilot.
+Locality is a context profiler for self-hosted coding agents. It can sit in
+front of an OpenAI-compatible endpoint, read sanitized traces after the fact,
+and report repeated, stale, duplicate, cache-hostile, and probably missed-reuse
+context before it burns GPU. It is not an inference engine, Kubernetes stack,
+GPU cloud, generic scheduler, or production autopilot.
 
 ```mermaid
 flowchart LR
@@ -10,6 +12,8 @@ flowchart LR
     Gateway --> BackendA["Local backend A<br/>vLLM / SGLang / Ollama / generic"]
     Gateway --> BackendB["Local backend B<br/>optional second worker"]
     Gateway --> Trace["Sanitized packet files<br/>agent_trace.jsonl<br/>request_dump.jsonl"]
+    Trace --> ContextWaste["Context Waste Profiler<br/>scan / report"]
+    ContextWaste --> WasteReport["context_waste_report<br/>cache / compact / clear<br/>keep sticky / prewarm"]
     Trace --> Connect["Live Connect<br/>rolling advisory loop"]
     Metrics["Optional aggregate metrics<br/>/metrics"] --> Connect
     Connect --> LiveReport["live_window_report<br/>current_recommendation<br/>validation_handoff<br/>AutoLocality artifacts"]
@@ -36,6 +40,22 @@ Gateway packet metadata is intentionally sanitized. It records counters, hashes,
 policy labels, routing labels, and fixed reason strings. It should not record
 raw prompts, completions, tool outputs, secrets, logs, code, customer data, or
 raw KV tensors.
+
+## Context-Waste Path
+
+`locality scan` reads a sanitized trace and writes
+`context_waste_report.json` plus `context_waste_report.md`. `locality report
+--last 1h` finds the newest recent gateway trace and runs the same profiler.
+The profiler keeps the public product surface narrow: repeated context traffic,
+stale context after edits or tool reruns when metadata exists, duplicate
+request tokens, cacheable repo/static prefix tokens, cache-hostile prompt
+layout, probable missed KV/prefix reuse, tool-gap prewarm opportunities, and
+estimated wasted prefill/TTFT when timing fields exist.
+
+Every recommendation is report-only: cache, compact, clear, keep sticky,
+prewarm, or investigate. Direct evidence and inferred evidence are labeled
+separately, and artifacts avoid raw prompts, completions, tool outputs, local
+absolute paths, repository names, secrets, and raw logs.
 
 ## Live Connect Path
 

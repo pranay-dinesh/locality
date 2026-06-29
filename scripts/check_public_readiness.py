@@ -35,8 +35,9 @@ REQUIRED_PACKET_OUTPUTS = (
 )
 
 REQUIRED_DRAFT_PHRASES = (
-    "locality leases",
-    "prefix-aware load fallback",
+    "context profiler",
+    "wasted context",
+    "cache, compact, clear, keep sticky, or prewarm",
     "not an autopilot",
     "not a new inference engine",
 )
@@ -63,11 +64,14 @@ REQUIRED_OPEN_SOURCE_FILES = (
 
 REQUIRED_PUBLIC_CLI_COMMANDS = (
     "demo",
+    "scan",
+    "report",
     "trace-check",
     "policy-pack",
     "policy-pack-check",
     "policy-pack-archive",
     "doctor",
+    "gateway",
     "agent-gateway",
     "connect",
     "connect-check",
@@ -326,7 +330,7 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
     classifier_text = " ".join(str(item) for item in classifiers)
     if (
         name != "locality"
-        or "inference routing lab" not in description.lower()
+        or "context profiler" not in description.lower()
         or "locality" not in scripts
         or "locality-packet-probe" not in scripts
         or "MIT" not in license_text
@@ -336,13 +340,13 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
             "project_metadata_pivoted",
             "fail",
             f"name={name}, description={description}, license={license_text}",
-            "Keep package metadata aligned with the Locality routing-lab pivot and license.",
+            "Keep package metadata aligned with the Locality context-profiler pivot and license.",
         )
     return _check(
         "project_metadata_pivoted",
         "pass",
         "locality / MIT",
-        "Project metadata matches the routing-lab product framing and license.",
+        "Project metadata matches the context-profiler product framing and license.",
     )
 
 
@@ -425,13 +429,13 @@ def _check_public_cli_surface(repo_root: Path) -> dict[str, str]:
             "public_cli_surface_focused",
             "fail",
             "; ".join(evidence),
-            "Keep default `locality --help` focused on demo, trace-check, policy packs, gateway, and policy lab.",
+            "Keep default `locality --help` focused on scan/report, gateway, trace checks, and policy packs.",
         )
     return _check(
         "public_cli_surface_focused",
         "pass",
         f"{len(REQUIRED_PUBLIC_CLI_COMMANDS)} public commands",
-        "Default CLI help stays focused on the trace-to-policy-pack loop.",
+        "Default CLI help stays focused on scan/report, gateway, trace checks, and policy packs.",
     )
 
 

@@ -3,31 +3,28 @@
 [![CI](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml/badge.svg)](https://github.com/pranay-dinesh/locality/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Locality is a local-first agent runtime optimization lab for self-hosted,
-OpenAI-compatible LLM inference.
+Locality is a context profiler for self-hosted coding agents.
+It finds repeated and stale context before it burns GPU.
 
-It helps answer a narrow systems question before you change production traffic:
+Locality profiles coding-agent traces on self-hosted or rented
+OpenAI-compatible endpoints and tells users what to cache, compact, clear, keep
+sticky, or prewarm.
 
-```text
-When should an agent session stay near worker-local context,
-when should it be released,
-and what does that trade off in locality, balance, latency, and cost?
-```
-
-The current loop is:
+The narrow loop is:
 
 ```text
-sanitized traces
--> workload profile
--> offline replay / sweep / autotune
--> report-only runtime policy pack
--> optional live advisory connector
--> live validation packet when needed
+OpenAI-compatible coding-agent traffic
+-> sanitized trace
+-> context-waste profile
+-> JSON + Markdown report
+-> optional policy-pack or live validation when the evidence earns it
 ```
 
 Locality is not an inference engine, GPU cloud, Kubernetes controller, model
-server, custom CUDA project, or production autopilot. It is an evidence tool for
-finding token, cache, and routing waste in agent workloads.
+server, custom CUDA project, generic GPU autopilot, or production optimizer. It
+is an evidence and hint engine for context freshness, repeated repo/tool
+context, duplicate requests, cache-hostile prompt structure, missed locality,
+and tool-gap prewarm opportunities.
 
 ## Current Status
 
@@ -37,8 +34,8 @@ partner conversations. It is not ready to route production traffic.
 
 The central claim today:
 
-> Agent sessions have phases. Static affinity is too sticky; round-robin is too
-> forgetful; bounded locality leases are the measurable middle.
+> Coding agents waste meaningful GPU prefill on repeated, stale, duplicate, and
+> cache-hostile context before users notice it in latency or spend.
 
 The latest checked-in skewed-agent Modal/vLLM proof:
 
@@ -60,8 +57,8 @@ Interpretation:
   affinity in this run.
 
 This proof starts two vLLM worker processes in one Modal L4 container. Treat it
-as worker-local prefix-cache routing evidence, not a physical multi-GPU
-placement claim.
+as worker-local prefix-cache routing evidence that supports the profiler, not a
+physical multi-GPU placement claim.
 
 ## Table Of Contents
 
@@ -103,16 +100,67 @@ python3.11 -m venv .venv
 python -m pip install -e ".[dev]"
 ```
 
-Run the no-GPU demo:
+Run the no-GPU context-waste scan:
+
+```powershell
+.venv\Scripts\locality.exe scan --trace data\agent_trace_examples\policy_replay_lab
+```
+
+It writes:
+
+```text
+reports/context_waste_scan/agent_trace_check.json
+reports/context_waste_scan/agent_trace_check.md
+reports/context_waste_scan/context_waste_report.json
+reports/context_waste_scan/context_waste_report.md
+```
+
+The report answers the first product question:
+
+```text
+How much context is repeated, stale, duplicate, cacheable, cache-hostile,
+or probably missing KV/prefix reuse?
+```
+
+For your own sanitized trace:
+
+```powershell
+.venv\Scripts\locality.exe scan --trace <sanitized_trace_dir_or_jsonl> --out reports\my_context_waste
+```
+
+To watch live local traffic, put Locality in front of a self-hosted or rented
+OpenAI-compatible endpoint:
+
+```powershell
+.venv\Scripts\locality.exe gateway --target-url http://localhost:8000/v1 --watch
+```
+
+Point your coding agent at:
+
+```text
+http://127.0.0.1:8088/v1
+```
+
+Then summarize the newest gateway trace from the last hour:
+
+```powershell
+.venv\Scripts\locality.exe report --last 1h
+```
+
+`gateway` records sanitized counters, hashes, token counts, cache flags, and
+timing metadata. It should not record prompts, completions, raw tool outputs,
+secrets, local absolute paths, or repository names. If it does, treat that as a
+security bug.
+
+When you want the older validation path, run the bundled no-GPU proof:
 
 ```powershell
 .venv\Scripts\locality.exe demo
 ```
 
 The demo uses bundled sanitized fixtures, so it also works when Locality is run
-from outside the repository root after installation.
-
-It writes a report-only policy pack:
+from outside the repository root after installation. It writes a report-only
+policy pack:
 
 ```text
 .locality/demo/profile.json
@@ -126,9 +174,9 @@ It writes a report-only policy pack:
 .locality/demo/policy_pack_check.md
 ```
 
-For your own sanitized trace, first check that it is readable, useful, and does
-not appear to contain raw prompts, completions, tool outputs, or common secret
-patterns:
+For lower-level privacy preflight, `trace-check` verifies that a trace is
+readable, useful, and does not appear to contain raw prompts, completions, tool
+outputs, or common secret patterns:
 
 ```powershell
 .venv\Scripts\locality.exe trace-check --trace data\agent_trace_examples\policy_replay_lab
@@ -141,7 +189,8 @@ opportunity tokens. Treat this as a preflight for AutoLocality policy discovery,
 not proof of exact engine KV-cache events. Use `--strict` here too when trace
 warnings should fail CI.
 
-Then generate the same kind of policy pack directly:
+Generate a report-only policy pack when you need a routing/locality validation
+artifact:
 
 ```powershell
 .venv\Scripts\locality.exe policy-pack --trace data\agent_trace_examples\policy_replay_lab --out reports\my_policy_pack
@@ -1062,11 +1111,14 @@ packs, and live validation packets.
 | Command | Purpose |
 |---|---|
 | `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, trace check, `policy.yaml`, `manifest.json`, replay CSV, report, and pack check. |
+| `locality scan` | Profile a sanitized coding-agent trace for repeated, stale, duplicate, cache-hostile, and probably missed-reuse context. |
+| `locality report` | Summarize an existing context-waste report or scan the newest recent gateway trace, for example `--last 1h`. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
 | `locality policy-pack-archive` | Validate a policy pack and zip its manifest-covered evidence files for sharing. |
 | `locality doctor` | Check local environment basics such as Python modules, SQLite writeability, NVIDIA/AMD tooling, GPU/DCGM reachability, and local endpoints. |
+| `locality gateway` | Start the context-profiler gateway in front of an OpenAI-compatible target URL and write sanitized traces. |
 | `locality agent-gateway` | Start the OpenAI-compatible gateway in front of local upstreams. |
 | `locality connect` | Start the live advisory connector and refresh rolling AutoLocality recommendation artifacts. |
 | `locality connect-poll` | Poll a running connector and write a provider-sandbox control snapshot. |
@@ -1339,6 +1391,11 @@ Locality should stay narrow.
 
 In scope:
 
+- coding-agent context-waste profiling;
+- repeated/stale repo and tool-context detection from sanitized traces;
+- duplicate request and response-cache opportunity detection;
+- cache-hostile prompt layout and missed prefix/KV reuse hints;
+- tool-gap prewarm opportunity hints;
 - local OpenAI-compatible gateway experiments;
 - sanitized trace replay;
 - bounded locality lease policies;
@@ -1356,7 +1413,8 @@ Out of scope for now:
 - GPU cloud;
 - custom CUDA kernels;
 - replacing vLLM/SGLang/Ollama;
-- generic benchmark zoo;
+- generic GPU scheduler or GPU autopilot;
+- diffusion, robotics, training, or broad benchmark zoo claims;
 - automatic power-cap actuation;
 - claiming production cost/latency wins without partner validation.
 
@@ -1405,6 +1463,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ```text
 src/locality/
   agent_gateway.py           OpenAI-compatible gateway and routing logic
+  context_waste.py           Context-waste profiler and scan/report artifacts
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
@@ -1466,12 +1525,15 @@ tests/                       Unit and integration tests
 
 Immediate:
 
-1. Put the no-GPU replay/autotune/proof path in front of external engineers.
-2. Collect sanitized traces from real agent workloads.
-3. Verify whether safe prefix/session/cache counters are enough to recommend
-   `agent-locality-lease` over known baselines.
-4. Use live vLLM packets to confirm, partially confirm, or reject offline
-   recommendations.
+1. Make `locality scan` and `locality report --last 1h` the first workflow
+   external coding-agent users try.
+2. Collect sanitized traces from real self-hosted or rented OpenAI-compatible
+   coding-agent endpoints.
+3. Verify whether repeated/stale context, duplicate requests, cache-hostile
+   prompt layout, missed locality, and tool-gap prewarm hints match real user
+   pain.
+4. Use policy packs and live vLLM packets only when the context profile shows
+   enough evidence to justify routing/locality validation.
 
 Later, only if the evidence loop earns trust:
 

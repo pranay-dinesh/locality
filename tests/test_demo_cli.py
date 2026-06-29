@@ -18,10 +18,13 @@ def test_public_cli_help_stays_on_policy_pack_loop() -> None:
     assert result.exit_code == 0, result.output
     for command in (
         "demo",
+        "scan",
+        "report",
         "trace-check",
         "policy-pack",
         "policy-pack-check",
         "policy-pack-archive",
+        "gateway",
         "agent-gateway",
         "connect",
         "connect-poll",
