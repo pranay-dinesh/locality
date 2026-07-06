@@ -99,6 +99,13 @@ mutation. It writes sanitized events and then runs the workflow. The boundary is
 important: a black-box probe can show stale/fresh canary behavior and timing, but
 it cannot prove native KV reuse unless the runtime also exports cache events.
 
+`locality stale-kv-native-merge` is the direct-evidence bridge. It reads
+runtime-native cache store/hit/miss/evict events, joins them to sanitized
+stale-KV scenarios by request id and KV block id, hashes all request, source,
+version, and block identifiers, and reruns the workflow. It upgrades inferred or
+black-box cache-hit evidence into runtime-observed cache-event evidence, but it
+does not mutate the runtime and it still depends on adapter correctness.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -134,13 +141,16 @@ scenario IDs.
    `locality stale-kv-probe --target-url <url> --model <model>`.
 2. Review the dry-run plan, then rerun with `--execute` on a disposable or local
    endpoint when ready.
-3. For native runtime traces, run `locality stale-kv-workflow --scenarios <trace>`.
-4. If the decision is `instrument_more`, add missing source, KV, answer,
+3. If the runtime exports cache events, run
+   `locality stale-kv-native-merge --scenarios <scenario_dir> --native-events <events.jsonl>`.
+4. For already-normalized native runtime traces, run
+   `locality stale-kv-workflow --scenarios <trace>`.
+5. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-5. If the decision is `fix_contract`, strengthen the freshness contract first.
-6. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+6. If the decision is `fix_contract`, strengthen the freshness contract first.
+7. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-7. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+8. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-8. Treat bundled examples as workflow fixtures only; breakthrough claims require
+9. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

@@ -20,6 +20,8 @@ data/*
 !data/agent_trace_examples/**
 !data/stale_kv_bench_examples/
 !data/stale_kv_bench_examples/**
+!data/stale_kv_native_events_examples/
+!data/stale_kv_native_events_examples/**
 runs/*
 !runs/.gitkeep
 reports/*

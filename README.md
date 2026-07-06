@@ -162,6 +162,17 @@ To prepare a black-box probe for a real OpenAI-compatible endpoint:
 Add `--execute` only when you are ready to send two controlled canary requests
 to that endpoint.
 
+If your runtime or cache layer can export native cache events, join them to the
+same sanitized stale-KV scenarios:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-native-merge --scenarios data\stale_kv_bench_examples\mutating_rag.jsonl --native-events data\stale_kv_native_events_examples\vllm_cache_events.jsonl --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_native_merge_demo
+```
+
+This upgrades inferred or black-box cache-hit evidence into direct
+runtime-observed cache-hit evidence when request ids and KV block ids line up.
+It still does not mutate the serving runtime.
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1167,6 +1178,7 @@ packs, and live validation packets.
 | `locality stale-kv-contract` | Validate the fail-closed freshness contract a runtime or adapter must satisfy before stale-KV results can support runtime claims. |
 | `locality stale-kv-workflow` | Run evidence, contract, and suite checks together and emit a single kill/prototype/collect-more decision packet. |
 | `locality stale-kv-probe` | Prepare or execute a black-box OpenAI-compatible canary probe that writes sanitized stale-KV workflow evidence. |
+| `locality stale-kv-native-merge` | Join native runtime cache store/hit/miss events to sanitized stale-KV scenarios, hash identifiers, and rerun the decision workflow with direct cache-event evidence. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |

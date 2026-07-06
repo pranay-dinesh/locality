@@ -97,6 +97,11 @@ from locality.stale_kv_contract import (
     stale_kv_freshness_contract_report_to_dict,
     validate_stale_kv_freshness_contract,
 )
+from locality.stale_kv_native import (
+    StaleKvNativeMergeReport,
+    run_stale_kv_native_merge,
+    stale_kv_native_merge_report_to_dict,
+)
 from locality.stale_kv_probe import (
     StaleKvProbeReport,
     run_stale_kv_blackbox_probe,
@@ -262,6 +267,7 @@ DEFAULT_STALE_KV_CONTRACT = Path("configs") / "stale_kv" / "freshness_contract.y
 DEFAULT_STALE_KV_CONTRACT_OUT = Path("reports") / "stale_kv_contract"
 DEFAULT_STALE_KV_WORKFLOW_OUT = Path("reports") / "stale_kv_workflow"
 DEFAULT_STALE_KV_PROBE_OUT = Path("reports") / "stale_kv_probe"
+DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1105,6 +1111,55 @@ def stale_kv_probe_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-native-merge")
+def stale_kv_native_merge_cmd(
+    scenarios: Path = typer.Option(
+        ...,
+        "--scenarios",
+        help="Sanitized stale-KV scenario file or directory to upgrade with native cache events.",
+    ),
+    native_events: Path = typer.Option(
+        ...,
+        "--native-events",
+        help="Runtime cache-event JSON/JSONL file or directory from vLLM, SGLang, LMCache, etc.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_NATIVE_MERGE_OUT,
+        "--out",
+        help="Output directory for merged scenarios, workflow, and native merge report.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when the native merge/workflow fails or warns.",
+    ),
+) -> None:
+    """Join native cache hit/store logs to stale-KV scenarios and rerun the workflow."""
+
+    try:
+        report = run_stale_kv_native_merge(
+            scenarios_path=scenarios,
+            native_events_path=native_events,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV native merge failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV native merge failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_native_merge_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1649,6 +1704,39 @@ def _print_stale_kv_probe_report(report: StaleKvProbeReport) -> None:
                 str(item.get("observed_version", "")),
             )
         console.print(call_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_native_merge_report(report: StaleKvNativeMergeReport) -> None:
+    payload = stale_kv_native_merge_report_to_dict(report)
+    table = Table(title="Locality Stale KV Native Cache Merge")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    evidence = payload.get("evidence", {})
+    if isinstance(evidence, dict):
+        table.add_row("Workflow Decision", str(evidence.get("workflow_decision", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Native Events", str(summary.get("native_event_count", 0)))
+        table.add_row("Native Hits", str(summary.get("native_hit_count", 0)))
+        table.add_row("Native Stores", str(summary.get("native_store_count", 0)))
+        table.add_row("Upgraded Answers", str(summary.get("upgraded_answer_count", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
     console.print(f"Report: {report.outputs['markdown']}")
 
 
