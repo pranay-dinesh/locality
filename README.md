@@ -208,6 +208,16 @@ This writes sanitized adapter events where `allow_reuse` becomes `reuse` and
 oracle-denied cache hits become `recompute`, `reject`, or `invalidate` according
 to the selected deny policy. It is still a harness, not a vLLM/SGLang patch.
 
+To exercise the reference runtime-hook client:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-adapter-client-check --request data\stale_kv_oracle_examples\deny_stale_reuse_request.jsonl --contract configs\stale_kv\freshness_contract.yaml --mode enforce --deny-policy recompute --out reports\stale_kv_adapter_client_check_demo --strict
+```
+
+Add `--target-url http://127.0.0.1:8092` to call a live adapter sidecar. The
+client strips raw prompt/tool fields, hashes namespace/source identity before
+HTTP calls, and fails closed locally if the adapter is unreachable or malformed.
+
 To export a shareable adapter integration contract packet:
 
 ```powershell
@@ -1295,6 +1305,7 @@ packs, and live validation packets.
 | `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
+| `locality stale-kv-adapter-client-check` | Exercise the reference runtime-hook client, including sanitized outbound payloads and fail-closed fallback actions. |
 | `locality stale-kv-adapter-contract` | Export a shareable adapter contract packet with OpenAPI schema, deterministic examples, and hash manifest. |
 | `locality stale-kv-adapter-server` | Run a local HTTP sidecar exposing `POST /v1/stale-kv/adapt` for runtime adapters to fetch concrete fail-closed actions. |
 | `locality stale-kv-adapter-conformance` | Probe a live adapter endpoint with deterministic stale/fresh/missing-evidence cases and fail unless runtime actions match the contract. |
@@ -1663,6 +1674,7 @@ src/locality/
   stale_kv_namespace.py      Executable source-version namespace key audit
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
+  stale_kv_adapter_client.py Reference runtime-hook client and fail-closed fallback
   stale_kv_adapter_contract.py Shareable adapter contract packet export
   stale_kv_adapter_conformance.py Live adapter endpoint conformance probes
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay
