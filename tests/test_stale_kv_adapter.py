@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+import threading
+import urllib.request
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 from typer.testing import CliRunner
 
 from locality.cli import app
-from locality.stale_kv_adapter import run_stale_kv_adapter_replay
+from locality.stale_kv_adapter import build_stale_kv_adapter_handler, run_stale_kv_adapter_replay
 
 DEFAULT_CONTRACT = Path("configs") / "stale_kv" / "freshness_contract.yaml"
 
@@ -114,6 +117,75 @@ def test_adapter_replay_cli_writes_report(tmp_path: Path) -> None:
     assert (out / "stale_kv_adapter_events.jsonl").exists()
 
 
+def test_adapter_sidecar_returns_sanitized_runtime_action(tmp_path: Path) -> None:
+    event_log = tmp_path / "adapter_events.jsonl"
+    handler = build_stale_kv_adapter_handler(
+        contract_path=DEFAULT_CONTRACT,
+        mode="enforce",
+        deny_policy="recompute",
+        event_log_path=event_log,
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        health = _get_json(f"http://127.0.0.1:{server.server_port}/health")
+        response = _post_json(
+            f"http://127.0.0.1:{server.server_port}/v1/stale-kv/adapt",
+            _oracle_request(
+                request_id="req-stale-sidecar",
+                stored_version="v1",
+                expected_version="v2",
+                tokens=640,
+            ),
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    log_text = event_log.read_text(encoding="utf-8")
+
+    assert health["action_endpoint"] == "/v1/stale-kv/adapt"
+    assert response["runtime_action"] == "recompute"
+    assert response["oracle_action"] == "deny_reuse"
+    assert response["fail_closed"] is True
+    assert response["tokens_recomputed"] == 640
+    assert response["request_id"].startswith("request-")
+    assert "req-stale-sidecar" not in json.dumps(response)
+    assert "req-stale-sidecar" not in log_text
+
+
+def test_adapter_sidecar_fails_closed_for_incomplete_request(tmp_path: Path) -> None:
+    handler = build_stale_kv_adapter_handler(
+        contract_path=DEFAULT_CONTRACT,
+        mode="enforce",
+        deny_policy="reject",
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        payload = _without_keys(
+            _oracle_request(request_id="req-incomplete-sidecar", tokens=320),
+            ("expected_source_refs",),
+        )
+        response = _post_json(
+            f"http://127.0.0.1:{server.server_port}/v1/stale-kv/adapt",
+            payload,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert response["runtime_action"] == "reject"
+    assert response["oracle_action"] == "deny_missing_namespace"
+    assert response["fail_closed"] is True
+    assert response["tokens_rejected"] == 320
+    assert "expected_source_refs" in response["missing_fields"]
+
+
 def test_adapter_replay_artifacts_do_not_leak_private_fields(tmp_path: Path) -> None:
     request_path = tmp_path / "private_adapter_requests.jsonl"
     payload = _oracle_request(
@@ -204,6 +276,28 @@ def _without_keys(payload: dict[str, Any], keys: tuple[str, ...]) -> dict[str, A
     for key in keys:
         copied.pop(key, None)
     return copied
+
+
+def _get_json(url: str) -> dict[str, Any]:
+    with urllib.request.urlopen(url, timeout=5) as response:
+        body = response.read().decode("utf-8")
+    parsed = json.loads(body)
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def _post_json(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"content-type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:
+        body = response.read().decode("utf-8")
+    parsed = json.loads(body)
+    assert isinstance(parsed, dict)
+    return parsed
 
 
 def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:

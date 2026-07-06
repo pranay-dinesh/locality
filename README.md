@@ -208,6 +208,15 @@ This writes sanitized adapter events where `allow_reuse` becomes `reuse` and
 oracle-denied cache hits become `recompute`, `reject`, or `invalidate` according
 to the selected deny policy. It is still a harness, not a vLLM/SGLang patch.
 
+To expose the same adapter action contract over HTTP:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-adapter-server --host 127.0.0.1 --port 8092 --mode enforce --deny-policy recompute --event-log reports\stale_kv_adapter_events.jsonl
+```
+
+Adapters can `POST /v1/stale-kv/adapt` before KV reuse and consume a concrete
+`runtime_action`: `reuse`, `recompute`, `reject`, or `invalidate`.
+
 To replay a trace counterfactually through that oracle:
 
 ```powershell
@@ -1266,6 +1275,7 @@ packs, and live validation packets.
 | `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
+| `locality stale-kv-adapter-server` | Run a local HTTP sidecar exposing `POST /v1/stale-kv/adapt` for runtime adapters to fetch concrete fail-closed actions. |
 | `locality stale-kv-oracle-replay` | Counterfactually replay trace cache hits through the oracle and count stale answers enforcement would prevent. |
 | `locality stale-kv-oracle-enforce` | Write an oracle-enforced sanitized trace and compare original versus enforced stale-KV benchmark metrics. |
 | `locality stale-kv-oracle-stress` | Generate deterministic stale/fresh source-version cache-hit cases and fail unless oracle enforcement catches stale reuse without blocking fresh reuse. |

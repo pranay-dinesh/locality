@@ -95,6 +95,7 @@ from locality.stale_kv_bench import (
 from locality.stale_kv_adapter import (
     StaleKvAdapterReplayReport,
     run_stale_kv_adapter_replay,
+    run_stale_kv_adapter_server,
     stale_kv_adapter_replay_report_to_dict,
 )
 from locality.stale_kv_contract import (
@@ -313,6 +314,7 @@ DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
+DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
 DEFAULT_STALE_KV_ORACLE_ENFORCE_OUT = Path("reports") / "stale_kv_oracle_enforce"
 DEFAULT_STALE_KV_ORACLE_FAULT_OUT = Path("reports") / "stale_kv_oracle_faults"
@@ -1549,6 +1551,47 @@ def stale_kv_oracle_faults_cmd(
     _print_stale_kv_oracle_fault_injection_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-adapter-server")
+def stale_kv_adapter_server_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Adapter sidecar bind host."),
+    port: int = typer.Option(8092, "--port", help="Adapter sidecar bind port."),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    mode: Literal["observe", "enforce"] = typer.Option(
+        "enforce",
+        "--mode",
+        help="Adapter mode: observe records would-recompute actions; enforce emits fail-closed actions.",
+    ),
+    deny_policy: Literal["recompute", "reject", "invalidate"] = typer.Option(
+        "recompute",
+        "--deny-policy",
+        help="Runtime action for oracle-denied cache hits in enforce mode.",
+    ),
+    event_log: Optional[Path] = typer.Option(
+        DEFAULT_STALE_KV_ADAPTER_EVENT_LOG,
+        "--event-log",
+        help="Optional JSONL file for sanitized adapter action events.",
+    ),
+) -> None:
+    """Run a local stale-KV adapter action sidecar."""
+
+    console.print(f"Stale KV adapter listening on http://{host}:{port}/v1/stale-kv/adapt")
+    try:
+        run_stale_kv_adapter_server(
+            host=host,
+            port=port,
+            contract_path=contract,
+            mode=mode,
+            deny_policy=deny_policy,
+            event_log_path=event_log,
+        )
+    except KeyboardInterrupt:
+        console.print("Stale KV adapter stopped.")
 
 
 @app.command("stale-kv-oracle-server")

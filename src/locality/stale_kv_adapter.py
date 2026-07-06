@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Literal
 
@@ -104,6 +106,120 @@ def run_stale_kv_adapter_replay(
     return report
 
 
+def adapt_stale_kv_reuse(
+    payload: dict[str, Any],
+    *,
+    required_fields: tuple[str, ...],
+    mode: AdapterMode = "enforce",
+    deny_policy: AdapterDenyPolicy = "recompute",
+) -> AdapterReplayEvent:
+    """Map one runtime cache-hit payload to a sanitized adapter action event."""
+
+    _validate_adapter_options(mode=mode, deny_policy=deny_policy)
+    decision = decide_stale_kv_reuse_fail_closed(payload, required_fields=required_fields)
+    return _adapter_event_from_decision(
+        decision=decision,
+        mode=mode,
+        deny_policy=deny_policy,
+    )
+
+
+def build_stale_kv_adapter_handler(
+    *,
+    contract_path: Path,
+    mode: AdapterMode = "enforce",
+    deny_policy: AdapterDenyPolicy = "recompute",
+    event_log_path: Path | None = None,
+) -> type[BaseHTTPRequestHandler]:
+    """Build a small HTTP sidecar that returns adapter actions for cache hits."""
+
+    _validate_adapter_options(mode=mode, deny_policy=deny_policy)
+    required_fields = _load_required_namespace_fields(contract_path)
+    lock = threading.Lock()
+
+    class StaleKvAdapterHandler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            if self.path.rstrip("/") != "/health":
+                self._send_json({"error": "not_found"}, status=404)
+                return
+            self._send_json(
+                {
+                    "schema": "locality-stale-kv-adapter-health-v1",
+                    "status": "ok",
+                    "action_endpoint": "/v1/stale-kv/adapt",
+                    "mode": mode,
+                    "deny_policy": deny_policy,
+                }
+            )
+
+        def do_POST(self) -> None:
+            if self.path.rstrip("/") != "/v1/stale-kv/adapt":
+                self._send_json({"error": "not_found"}, status=404)
+                return
+            try:
+                payload = self._read_json_body()
+            except (json.JSONDecodeError, ValueError) as exc:
+                self._send_json({"error": "bad_request", "message": str(exc)}, status=400)
+                return
+            event = adapt_stale_kv_reuse(
+                payload,
+                required_fields=required_fields,
+                mode=mode,
+                deny_policy=deny_policy,
+            )
+            response = _adapter_event_to_dict(event)
+            if event_log_path is not None:
+                _append_adapter_event_log(event_log_path, response, lock=lock)
+            self._send_json(response)
+
+        def _read_json_body(self) -> dict[str, Any]:
+            length = int(self.headers.get("content-length", "0"))
+            body = self.rfile.read(length)
+            payload = json.loads(body.decode("utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("adapter request body must be a JSON object")
+            return payload
+
+        def _send_json(self, payload: dict[str, Any], *, status: int = 200) -> None:
+            body = json.dumps(payload, sort_keys=True).encode("utf-8")
+            self.send_response(status)
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    return StaleKvAdapterHandler
+
+
+def run_stale_kv_adapter_server(
+    *,
+    host: str,
+    port: int,
+    contract_path: Path,
+    mode: AdapterMode,
+    deny_policy: AdapterDenyPolicy,
+    event_log_path: Path | None,
+) -> None:
+    """Run the stale-KV adapter sidecar until interrupted."""
+
+    handler = build_stale_kv_adapter_handler(
+        contract_path=contract_path,
+        mode=mode,
+        deny_policy=deny_policy,
+        event_log_path=event_log_path,
+    )
+    if event_log_path is not None:
+        event_log_path.parent.mkdir(parents=True, exist_ok=True)
+    server = ThreadingHTTPServer((host, port), handler)
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
 def profile_stale_kv_adapter_replay(
     *,
     request_path: Path,
@@ -112,10 +228,7 @@ def profile_stale_kv_adapter_replay(
     mode: AdapterMode = "enforce",
     deny_policy: AdapterDenyPolicy = "recompute",
 ) -> StaleKvAdapterReplayReport:
-    if mode not in {"observe", "enforce"}:
-        raise ValueError("adapter replay mode must be observe or enforce")
-    if deny_policy not in {"recompute", "reject", "invalidate"}:
-        raise ValueError("adapter replay deny policy must be recompute, reject, or invalidate")
+    _validate_adapter_options(mode=mode, deny_policy=deny_policy)
     rows = _read_json_events(request_path)
     if not rows:
         raise ValueError("stale KV adapter replay request path does not contain JSON/JSONL requests")
@@ -357,6 +470,30 @@ def _adapter_event_to_dict(event: AdapterReplayEvent) -> dict[str, Any]:
         "reason": event.reason,
         "evidence_basis": "adapter_replay_sanitized_oracle_decision",
     }
+
+
+def _validate_adapter_options(
+    *,
+    mode: AdapterMode,
+    deny_policy: AdapterDenyPolicy,
+) -> None:
+    if mode not in {"observe", "enforce"}:
+        raise ValueError("adapter mode must be observe or enforce")
+    if deny_policy not in {"recompute", "reject", "invalidate"}:
+        raise ValueError("adapter deny policy must be recompute, reject, or invalidate")
+
+
+def _append_adapter_event_log(
+    path: Path,
+    event: dict[str, Any],
+    *,
+    lock: threading.Lock,
+) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(event, sort_keys=True) + "\n"
+    with lock:
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(line)
 
 
 def _stats_from_events(events: tuple[AdapterReplayEvent, ...]) -> AdapterReplayStats:
