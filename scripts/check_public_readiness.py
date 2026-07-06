@@ -81,6 +81,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-capability-contract",
     "stale-kv-capability-runtime-check",
     "stale-kv-capability-proof",
+    "stale-kv-capability-adversary-suite",
     "stale-kv-oracle",
     "stale-kv-adapter-replay",
     "stale-kv-adapter-client-check",

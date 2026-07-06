@@ -111,6 +111,11 @@ from locality.stale_kv_capability_proof import (
     run_stale_kv_capability_proof_packet,
     stale_kv_capability_proof_report_to_dict,
 )
+from locality.stale_kv_capability_adversary import (
+    StaleKvCapabilityAdversaryReport,
+    run_stale_kv_capability_adversary_suite,
+    stale_kv_capability_adversary_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -393,6 +398,7 @@ DEFAULT_STALE_KV_CAPABILITY_REVOCATION_OUT = Path("reports") / "stale_kv_capabil
 DEFAULT_STALE_KV_CAPABILITY_CONTRACT_OUT = Path("reports") / "stale_kv_capability_contract"
 DEFAULT_STALE_KV_CAPABILITY_RUNTIME_OUT = Path("reports") / "stale_kv_capability_runtime"
 DEFAULT_STALE_KV_CAPABILITY_PROOF_OUT = Path("reports") / "stale_kv_capability_proof"
+DEFAULT_STALE_KV_CAPABILITY_ADVERSARY_OUT = Path("reports") / "stale_kv_capability_adversary"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1620,6 +1626,43 @@ def stale_kv_capability_proof_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_proof_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-adversary-suite")
+def stale_kv_capability_adversary_suite_cmd(
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_ADVERSARY_OUT,
+        "--out",
+        help="Output directory for generated adversarial traces and suite reports.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless every adversarial proof-packet case behaves as expected.",
+    ),
+) -> None:
+    """Run adversarial proof-carrying KV traces against the capability proof packet."""
+
+    try:
+        report = run_stale_kv_capability_adversary_suite(
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability adversary suite failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability adversary suite failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_adversary_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3339,6 +3382,43 @@ def _print_stale_kv_capability_proof_report(
     console.print(f"Report: {report.outputs['markdown']}")
     console.print(f"Claim: {report.outputs['claim_json']}")
     console.print(f"Manifest: {report.outputs['manifest_json']}")
+
+
+def _print_stale_kv_capability_adversary_report(
+    report: StaleKvCapabilityAdversaryReport,
+) -> None:
+    payload = stale_kv_capability_adversary_report_to_dict(report)
+    table = Table(title="Locality Stale KV Capability Adversary Suite")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Cases", str(summary.get("case_count", 0)))
+        table.add_row("Expected Pass", str(summary.get("expected_pass_count", 0)))
+        table.add_row("Expected Fail", str(summary.get("expected_fail_count", 0)))
+        table.add_row("Passed Cases", str(summary.get("passed_case_count", 0)))
+        table.add_row("Failed Cases", str(summary.get("failed_case_count", 0)))
+        table.add_row("False Allows", str(summary.get("false_allow_count", 0)))
+        table.add_row("False Blocks", str(summary.get("false_block_count", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Results: {report.outputs['results_jsonl']}")
+    console.print(f"Generated traces: {report.generated_trace_dir}")
 
 
 def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:
