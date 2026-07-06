@@ -35,6 +35,9 @@ HOOK_EVENT_TYPES = {
     "adapter_action",
     "runtime_hook_decision",
     "kv_reuse_guard",
+    "capability_check",
+    "kv_capability_check",
+    "stale_kv_capability_event",
 }
 HIT_EVENT_TYPES = {
     "cache_hit",
@@ -643,6 +646,8 @@ def _hook_event_to_dict(event: RuntimeTraceHookEvent) -> dict[str, Any]:
 
 def _is_hook_event(event: dict[str, Any]) -> bool:
     if event.get("schema") == STALE_KV_ADAPTER_EVENT_SCHEMA:
+        return True
+    if event.get("schema") == "locality-stale-kv-capability-event-v1":
         return True
     event_type = _safe_event_type(_event_type(event))
     if event_type in HOOK_EVENT_TYPES:
