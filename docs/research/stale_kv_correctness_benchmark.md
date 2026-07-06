@@ -82,6 +82,16 @@ metrics before we trust them. It reports coverage for:
 - falsifiable kill/prototype thresholds;
 - no raw prompt, completion, source, or tool payloads in reports.
 
+`locality stale-kv-workflow` runs evidence readiness, contract validation, and
+the benchmark suite together. Its decision field is the current gate:
+
+- `instrument_more` when the trace cannot support correctness claims;
+- `fix_contract` when the contract itself is too weak;
+- `prototype_fail_closed_runtime_contract` when stale-answer or false-hit rates
+  cross the double-digit prototype threshold;
+- `kill_or_narrow_runtime_idea` when both rates are below the 2% kill threshold;
+- `collect_more_live_traces` for inconclusive middle cases.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -114,12 +124,13 @@ scenario IDs.
 ## Live Trace Workflow
 
 1. Capture or synthesize a sanitized mutating-source trace from the target stack.
-2. Run `locality stale-kv-evidence --trace <trace>`.
-3. If evidence status is `fail`, instrument the missing fields before making
-   correctness claims.
-4. If evidence status is `warn`, run the suite but treat runtime economics as
-   incomplete.
-5. Run `locality stale-kv-contract --evidence-check <evidence-check-json>` to
-   verify the fail-closed contract boundary.
-6. If evidence status is `pass`, run `locality stale-kv-suite --scenarios <trace>`.
-7. Apply the kill criteria before building any runtime/framework layer.
+2. Run `locality stale-kv-workflow --scenarios <trace>`.
+3. If the decision is `instrument_more`, add missing source, KV, answer,
+   recompute, or timing evidence before making correctness claims.
+4. If the decision is `fix_contract`, strengthen the freshness contract first.
+5. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+   smallest fail-closed adapter/runtime guard and repeat on live traces.
+6. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+   layer unless a different workload contradicts the result.
+7. Treat bundled examples as workflow fixtures only; breakthrough claims require
+   live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

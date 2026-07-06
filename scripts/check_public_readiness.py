@@ -70,6 +70,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-suite",
     "stale-kv-evidence",
     "stale-kv-contract",
+    "stale-kv-workflow",
     "trace-check",
     "policy-pack",
     "policy-pack-check",

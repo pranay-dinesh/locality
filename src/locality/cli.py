@@ -97,6 +97,11 @@ from locality.stale_kv_contract import (
     stale_kv_freshness_contract_report_to_dict,
     validate_stale_kv_freshness_contract,
 )
+from locality.stale_kv_workflow import (
+    StaleKvWorkflowReport,
+    run_stale_kv_workflow,
+    stale_kv_workflow_report_to_dict,
+)
 from locality.experiments.controlled_external_experiment import (
     ControlledExternalExperimentConfig,
     ControlledExternalServingExperimentConfig,
@@ -250,6 +255,7 @@ DEFAULT_STALE_KV_SUITE_OUT = Path("reports") / "stale_kv_suite"
 DEFAULT_STALE_KV_EVIDENCE_OUT = Path("reports") / "stale_kv_evidence"
 DEFAULT_STALE_KV_CONTRACT = Path("configs") / "stale_kv" / "freshness_contract.yaml"
 DEFAULT_STALE_KV_CONTRACT_OUT = Path("reports") / "stale_kv_contract"
+DEFAULT_STALE_KV_WORKFLOW_OUT = Path("reports") / "stale_kv_workflow"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -982,6 +988,49 @@ def stale_kv_contract_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-workflow")
+def stale_kv_workflow_cmd(
+    scenarios: Path = typer.Option(
+        ...,
+        "--scenarios",
+        help="Sanitized stale-KV scenario file or directory of JSON/JSONL scenarios.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_WORKFLOW_OUT,
+        "--out",
+        help="Output directory for stale_kv_workflow_report.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when evidence, contract, or suite status fails or warns.",
+    ),
+) -> None:
+    """Run evidence, contract, and suite checks as one stale-KV decision workflow."""
+
+    try:
+        report = run_stale_kv_workflow(
+            scenarios_path=scenarios,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV workflow failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV workflow failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_workflow_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1462,6 +1511,39 @@ def _print_stale_kv_contract_report(report: FreshnessContractValidationReport) -
             str(item.get("rationale", "")),
         )
     console.print(recommendation_table)
+    console.print(f"Status: {payload.get('status')}")
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_workflow_report(report: StaleKvWorkflowReport) -> None:
+    payload = stale_kv_workflow_report_to_dict(report)
+    table = Table(title="Locality Stale KV Workflow")
+    table.add_column("Component")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Report", overflow="fold")
+    components = payload.get("component_reports", {})
+    if isinstance(components, dict):
+        for name in ("evidence", "contract", "suite"):
+            item = components.get(name)
+            if not isinstance(item, dict):
+                continue
+            table.add_row(
+                name,
+                str(item.get("status", "")),
+                str(item.get("markdown", "")),
+            )
+    console.print(table)
+
+    decision = payload.get("decision", {})
+    decision_table = Table(title="Decision")
+    decision_table.add_column("Action")
+    decision_table.add_column("Rationale", overflow="fold")
+    if isinstance(decision, dict):
+        decision_table.add_row(
+            str(decision.get("action", "")),
+            str(decision.get("rationale", "")),
+        )
+    console.print(decision_table)
     console.print(f"Status: {payload.get('status')}")
     console.print(f"Report: {report.outputs['markdown']}")
 

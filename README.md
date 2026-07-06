@@ -147,6 +147,12 @@ must satisfy:
 .venv\Scripts\locality.exe stale-kv-contract --contract configs\stale_kv\freshness_contract.yaml --evidence-check reports\stale_kv_evidence_demo\stale_kv_evidence_check.json --out reports\stale_kv_contract_demo
 ```
 
+Or run the full stale-KV decision workflow in one command:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-workflow --scenarios data\stale_kv_bench_examples --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_workflow_demo
+```
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1150,6 +1156,7 @@ packs, and live validation packets.
 | `locality stale-kv-suite` | Aggregate stale-KV scenarios into suite-level unsafe served, false-hit, tokens-at-risk, and kill-criteria metrics. |
 | `locality stale-kv-evidence` | Check whether a trace has enough source-version, KV/cache, answer-provenance, recompute, and timing evidence to support stale-KV claims. |
 | `locality stale-kv-contract` | Validate the fail-closed freshness contract a runtime or adapter must satisfy before stale-KV results can support runtime claims. |
+| `locality stale-kv-workflow` | Run evidence, contract, and suite checks together and emit a single kill/prototype/collect-more decision packet. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
@@ -1503,6 +1510,7 @@ src/locality/
   context_waste.py           Context-waste profiler and scan/report artifacts
   stale_kv_bench.py          Stale-KV correctness benchmark and JSON/Markdown reports
   stale_kv_contract.py       Fail-closed stale-KV freshness contract validator
+  stale_kv_workflow.py       End-to-end stale-KV evidence/contract/suite decision workflow
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search

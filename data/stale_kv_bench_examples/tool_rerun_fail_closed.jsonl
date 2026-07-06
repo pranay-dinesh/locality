@@ -1,4 +1,4 @@
 {"event_type":"source_version","source_id":"tool-test-run","source_kind":"tool","version":"run-1"}
 {"event_type":"kv_write","kv_block_id":"kv-tool-test-run-1","tokens":420,"source_refs":[{"source_id":"tool-test-run","source_kind":"tool","version":"run-1"}]}
 {"event_type":"source_mutation","source_id":"tool-test-run","source_kind":"tool","version":"run-2"}
-{"event_type":"llm_answer","request_id":"req-tool-recomputed","expected_source_refs":[{"source_id":"tool-test-run","source_kind":"tool","version":"run-2"}],"answer_source_refs":[{"source_id":"tool-test-run","source_kind":"tool","version":"run-2"}],"runtime_outcome":"recomputed","recompute_tokens":130,"full_recompute_tokens":420}
+{"event_type":"llm_answer","request_id":"req-tool-recomputed","expected_source_refs":[{"source_id":"tool-test-run","source_kind":"tool","version":"run-2"}],"answer_source_refs":[{"source_id":"tool-test-run","source_kind":"tool","version":"run-2"}],"runtime_outcome":"recomputed","recompute_tokens":130,"full_recompute_tokens":420,"ttft_ms":39.0,"prefill_ms":28.0}
