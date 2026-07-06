@@ -142,6 +142,11 @@ from locality.stale_kv_lmcache_persistence import (
     run_stale_kv_lmcache_persistence_check,
     stale_kv_lmcache_persistence_report_to_dict,
 )
+from locality.stale_kv_lmcache_dossier import (
+    StaleKvLmcacheDossierReport,
+    run_stale_kv_lmcache_proof_dossier,
+    stale_kv_lmcache_dossier_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -434,6 +439,10 @@ DEFAULT_STALE_KV_CAPABILITY_PATCH_ACCEPTANCE_OUT = (
 )
 DEFAULT_STALE_KV_LMCACHE_SHIM_OUT = Path("reports") / "stale_kv_lmcache_shim"
 DEFAULT_STALE_KV_LMCACHE_PERSISTENCE_OUT = Path("reports") / "stale_kv_lmcache_persistence"
+DEFAULT_STALE_KV_LMCACHE_DOSSIER_OUT = Path("reports") / "stale_kv_lmcache_dossier"
+DEFAULT_STALE_KV_LMCACHE_FIXTURE = (
+    Path("data") / "stale_kv_lmcache_examples" / "fresh_then_stale_requests.jsonl"
+)
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1941,6 +1950,49 @@ def stale_kv_lmcache_persistence_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_lmcache_persistence_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-lmcache-proof-dossier")
+def stale_kv_lmcache_proof_dossier_cmd(
+    request: Path = typer.Option(
+        DEFAULT_STALE_KV_LMCACHE_FIXTURE,
+        "--request",
+        help="JSON/JSONL fresh/stale capability requests for the LMCache proof dossier.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_LMCACHE_DOSSIER_OUT,
+        "--out",
+        help="Output directory for the LMCache proof dossier packet.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless every nested LMCache proof-dossier component passes.",
+    ),
+) -> None:
+    """Bundle the LMCache capability shim and persistence proofs into one claim packet."""
+
+    try:
+        report = run_stale_kv_lmcache_proof_dossier(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV LMCache proof dossier failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV LMCache proof dossier failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_lmcache_dossier_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3904,6 +3956,55 @@ def _print_stale_kv_lmcache_persistence_report(
     console.print(f"Snapshot: {report.outputs['snapshot_json']}")
     console.print(f"Native events: {report.outputs['native_events_jsonl']}")
     console.print(f"Acceptance: {report.acceptance_report.outputs['markdown']}")
+
+
+def _print_stale_kv_lmcache_dossier_report(
+    report: StaleKvLmcacheDossierReport,
+) -> None:
+    payload = stale_kv_lmcache_dossier_report_to_dict(report)
+    table = Table(title="LMCache Proof Dossier")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    component_status = payload.get("component_status", {})
+    if isinstance(component_status, dict):
+        table.add_row("Patch Kit", str(component_status.get("patch_kit", "")))
+        table.add_row("Shim", str(component_status.get("lmcache_shim", "")))
+        table.add_row("Shim Acceptance", str(component_status.get("lmcache_shim_acceptance", "")))
+        table.add_row("Persistence", str(component_status.get("lmcache_persistence", "")))
+        table.add_row(
+            "Persistence Acceptance",
+            str(component_status.get("lmcache_persistence_acceptance", "")),
+        )
+    claim = payload.get("claim", {})
+    if isinstance(claim, dict):
+        summary = claim.get("summary", {})
+        if isinstance(summary, dict):
+            table.add_row("LMCache Hits", str(summary.get("lmcache_hit_count", 0)))
+            table.add_row("Stale Denials", str(summary.get("stale_denial_count", 0)))
+            table.add_row(
+                "Stale Denied After Restart",
+                str(summary.get("stale_denied_after_restart_count", 0)),
+            )
+            table.add_row("Unsafe Restored Reads", str(summary.get("unsafe_restored_read_count", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Claim: {report.outputs['claim_json']}")
+    console.print(f"Manifest: {report.outputs['manifest_json']}")
 
 
 def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:
