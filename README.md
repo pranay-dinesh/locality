@@ -122,6 +122,20 @@ How much context is repeated, stale, duplicate, cacheable, cache-hostile,
 or probably missing KV/prefix reuse?
 ```
 
+Run the no-GPU stale-KV correctness smoke benchmark:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-bench --scenario data\stale_kv_bench_examples\mutating_rag.jsonl --out reports\stale_kv_bench_demo
+```
+
+That report answers the narrower research question behind a possible runtime
+breakthrough:
+
+```text
+When documents or tool results mutate, did cached KV make the answer reflect
+an old source version?
+```
+
 For your own sanitized trace:
 
 ```powershell
@@ -1113,6 +1127,7 @@ packs, and live validation packets.
 | `locality demo` | Run the no-GPU OSS demo and write `.locality/demo/profile.json`, trace check, `policy.yaml`, `manifest.json`, replay CSV, report, and pack check. |
 | `locality scan` | Profile a sanitized coding-agent trace for repeated, stale, duplicate, cache-hostile, and probably missed-reuse context. |
 | `locality report` | Summarize an existing context-waste report or scan the newest recent gateway trace, for example `--last 1h`. |
+| `locality stale-kv-bench` | Run a sanitized mutating-source KV correctness scenario and report stale answers, stale KV reads, tokens at risk, and fail-closed recompute evidence. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
@@ -1464,6 +1479,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 src/locality/
   agent_gateway.py           OpenAI-compatible gateway and routing logic
   context_waste.py           Context-waste profiler and scan/report artifacts
+  stale_kv_bench.py          Stale-KV correctness benchmark and JSON/Markdown reports
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
@@ -1490,6 +1506,9 @@ data/agent_trace_examples/
   agent_locality_negative_control/  No-locality holdout for control checks
   joined_context/            Advisor import demo with trace/serving/cache/telemetry
   openinference_trace.json   OpenInference-style import fixture
+
+data/stale_kv_bench_examples/
+  mutating_rag.jsonl         Mutating document/tool scenario for stale-KV smoke tests
 
 docs/
   research/                  Prior-art ledger and claim evidence packet rules

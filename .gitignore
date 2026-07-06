@@ -18,6 +18,8 @@ data/*
 !data/advisor_examples/**
 !data/agent_trace_examples/
 !data/agent_trace_examples/**
+!data/stale_kv_bench_examples/
+!data/stale_kv_bench_examples/**
 runs/*
 !runs/.gitkeep
 reports/*

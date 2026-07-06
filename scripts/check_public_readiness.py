@@ -66,6 +66,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "demo",
     "scan",
     "report",
+    "stale-kv-bench",
     "trace-check",
     "policy-pack",
     "policy-pack-check",

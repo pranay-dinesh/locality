@@ -81,6 +81,11 @@ from locality.context_waste import (
     parse_duration_seconds,
     run_context_waste_scan,
 )
+from locality.stale_kv_bench import (
+    StaleKvBenchReport,
+    run_stale_kv_bench,
+    stale_kv_bench_report_to_dict,
+)
 from locality.experiments.controlled_external_experiment import (
     ControlledExternalExperimentConfig,
     ControlledExternalServingExperimentConfig,
@@ -229,6 +234,7 @@ DEMO_PROOF_EVIDENCE_RESOURCE = (
 )
 DEFAULT_DEMO_OUT = Path(".locality") / "demo"
 DEFAULT_CONTEXT_WASTE_OUT = Path("reports") / "context_waste_scan"
+DEFAULT_STALE_KV_BENCH_OUT = Path("reports") / "stale_kv_bench"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -813,6 +819,43 @@ def report_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-bench")
+def stale_kv_bench_cmd(
+    scenario: Path = typer.Option(
+        ...,
+        "--scenario",
+        help=(
+            "Sanitized mutating-source KV scenario JSONL, or a directory containing "
+            "stale_kv_bench.jsonl/events.jsonl."
+        ),
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_BENCH_OUT,
+        "--out",
+        help="Output directory for stale_kv_bench_report.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when stale answers or stale KV reads are detected.",
+    ),
+) -> None:
+    """Measure stale-answer failures when cached KV outlives mutable sources."""
+
+    try:
+        report = run_stale_kv_bench(scenario_path=scenario, out_dir=out)
+    except ValueError as exc:
+        console.print(f"[red]Stale KV benchmark failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV benchmark failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_bench_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1096,6 +1139,61 @@ def _print_context_waste_payload(payload: dict[str, Any], *, report_path: Path) 
     console.print(recommendation_table)
     console.print(f"Status: {payload.get('status')}")
     console.print(f"Report: {report_path}")
+
+
+def _print_stale_kv_bench_report(report: StaleKvBenchReport) -> None:
+    payload = stale_kv_bench_report_to_dict(report)
+    metrics = {
+        str(metric.get("name")): metric
+        for metric in payload.get("metrics", [])
+        if isinstance(metric, dict)
+    }
+    table = Table(title="Locality Stale KV Benchmark")
+    table.add_column("Metric")
+    table.add_column("Value", justify="right")
+    table.add_column("Unit")
+    table.add_column("Basis", no_wrap=True)
+    for name in (
+        "stale_answer_rate_percent",
+        "stale_answer_count",
+        "stale_kv_read_count",
+        "tokens_at_risk",
+        "fail_closed_event_count",
+        "recompute_tokens",
+        "recompute_fraction_percent",
+    ):
+        metric = metrics.get(name)
+        if metric is None:
+            continue
+        value = metric.get("value")
+        rendered_value = (
+            f"{float(value):.3f}".rstrip("0").rstrip(".")
+            if isinstance(value, (int, float))
+            else str(value)
+        )
+        table.add_row(
+            str(metric.get("label", name)),
+            rendered_value,
+            str(metric.get("unit", "")),
+            str(metric.get("basis", "")),
+        )
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Status: {payload.get('status')}")
+    console.print(f"Report: {report.outputs['markdown']}")
 
 
 def _context_waste_report_path(source: Path) -> Path | None:
