@@ -97,7 +97,7 @@ def profile_stale_kv_oracle_fault_injection(
     out_dir: Path,
 ) -> StaleKvOracleFaultInjectionReport:
     required_fields = _load_required_namespace_fields(contract_path)
-    cases = _fault_cases(required_fields)
+    cases = generate_stale_kv_oracle_fault_cases(required_fields)
     out_dir.mkdir(parents=True, exist_ok=True)
     request_path = out_dir / "stale_kv_oracle_fault_requests.jsonl"
     _write_jsonl(request_path, [case.payload for case in cases])
@@ -281,6 +281,14 @@ def render_stale_kv_oracle_fault_injection_markdown(
         ]
     )
     return "\n".join(lines)
+
+
+def generate_stale_kv_oracle_fault_cases(
+    required_fields: tuple[str, ...],
+) -> tuple[OracleFaultCase, ...]:
+    """Return deterministic sanitized oracle-boundary fault cases."""
+
+    return _fault_cases(required_fields)
 
 
 def _fault_cases(required_fields: tuple[str, ...]) -> tuple[OracleFaultCase, ...]:

@@ -78,6 +78,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-oracle",
     "stale-kv-adapter-replay",
     "stale-kv-adapter-server",
+    "stale-kv-adapter-conformance",
     "stale-kv-oracle-replay",
     "stale-kv-oracle-enforce",
     "stale-kv-oracle-stress",

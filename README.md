@@ -217,6 +217,16 @@ To expose the same adapter action contract over HTTP:
 Adapters can `POST /v1/stale-kv/adapt` before KV reuse and consume a concrete
 `runtime_action`: `reuse`, `recompute`, `reject`, or `invalidate`.
 
+To test any live adapter endpoint against Locality's contract:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-adapter-conformance --target-url http://127.0.0.1:8092 --mode enforce --deny-policy recompute --out reports\stale_kv_adapter_conformance_demo --strict
+```
+
+This sends deterministic fresh, stale, namespace-drift, missing-namespace, and
+incomplete-evidence probes to `POST /v1/stale-kv/adapt` and fails unless the live
+endpoint returns the expected fail-closed runtime actions.
+
 To replay a trace counterfactually through that oracle:
 
 ```powershell
@@ -1276,6 +1286,7 @@ packs, and live validation packets.
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-adapter-server` | Run a local HTTP sidecar exposing `POST /v1/stale-kv/adapt` for runtime adapters to fetch concrete fail-closed actions. |
+| `locality stale-kv-adapter-conformance` | Probe a live adapter endpoint with deterministic stale/fresh/missing-evidence cases and fail unless runtime actions match the contract. |
 | `locality stale-kv-oracle-replay` | Counterfactually replay trace cache hits through the oracle and count stale answers enforcement would prevent. |
 | `locality stale-kv-oracle-enforce` | Write an oracle-enforced sanitized trace and compare original versus enforced stale-KV benchmark metrics. |
 | `locality stale-kv-oracle-stress` | Generate deterministic stale/fresh source-version cache-hit cases and fail unless oracle enforcement catches stale reuse without blocking fresh reuse. |
@@ -1641,6 +1652,7 @@ src/locality/
   stale_kv_namespace.py      Executable source-version namespace key audit
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
+  stale_kv_adapter_conformance.py Live adapter endpoint conformance probes
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay
   stale_kv_oracle_enforce.py Before/after enforced trace transform
   stale_kv_oracle_stress.py  Deterministic stale/fresh oracle stress suite

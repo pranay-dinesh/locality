@@ -98,6 +98,11 @@ from locality.stale_kv_adapter import (
     run_stale_kv_adapter_server,
     stale_kv_adapter_replay_report_to_dict,
 )
+from locality.stale_kv_adapter_conformance import (
+    StaleKvAdapterConformanceReport,
+    run_stale_kv_adapter_conformance,
+    stale_kv_adapter_conformance_report_to_dict,
+)
 from locality.stale_kv_contract import (
     FreshnessContractValidationReport,
     stale_kv_freshness_contract_report_to_dict,
@@ -315,6 +320,7 @@ DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_aud
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
+DEFAULT_STALE_KV_ADAPTER_CONFORMANCE_OUT = Path("reports") / "stale_kv_adapter_conformance"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
 DEFAULT_STALE_KV_ORACLE_ENFORCE_OUT = Path("reports") / "stale_kv_oracle_enforce"
 DEFAULT_STALE_KV_ORACLE_FAULT_OUT = Path("reports") / "stale_kv_oracle_faults"
@@ -1594,6 +1600,68 @@ def stale_kv_adapter_server_cmd(
         console.print("Stale KV adapter stopped.")
 
 
+@app.command("stale-kv-adapter-conformance")
+def stale_kv_adapter_conformance_cmd(
+    target_url: str = typer.Option(
+        ...,
+        "--target-url",
+        help="Adapter base URL or full /v1/stale-kv/adapt endpoint to test.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_ADAPTER_CONFORMANCE_OUT,
+        "--out",
+        help="Output directory for adapter conformance report and generated requests.",
+    ),
+    mode: Literal["observe", "enforce"] = typer.Option(
+        "enforce",
+        "--mode",
+        help="Expected adapter mode.",
+    ),
+    deny_policy: Literal["recompute", "reject", "invalidate"] = typer.Option(
+        "recompute",
+        "--deny-policy",
+        help="Expected runtime action for oracle-denied cache hits in enforce mode.",
+    ),
+    timeout_seconds: float = typer.Option(
+        5.0,
+        "--timeout-seconds",
+        min=0.1,
+        help="Per-request adapter conformance timeout.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless every live adapter conformance probe passes.",
+    ),
+) -> None:
+    """Run deterministic stale-KV adapter conformance probes against a live endpoint."""
+
+    try:
+        report = run_stale_kv_adapter_conformance(
+            target_url=target_url,
+            contract_path=contract,
+            out_dir=out,
+            mode=mode,
+            deny_policy=deny_policy,
+            timeout_seconds=timeout_seconds,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV adapter conformance failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV adapter conformance failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_adapter_conformance_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-server")
 def stale_kv_oracle_server_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Oracle bind host."),
@@ -2328,6 +2396,45 @@ def _print_stale_kv_adapter_replay_report(report: StaleKvAdapterReplayReport) ->
         table.add_row("Fail-Closed Actions", str(summary.get("fail_closed_action_count", 0)))
         table.add_row("Contract Violations", str(summary.get("adapter_violation_count", 0)))
         table.add_row("Tokens Recomputed", str(summary.get("tokens_recomputed", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_adapter_conformance_report(
+    report: StaleKvAdapterConformanceReport,
+) -> None:
+    payload = stale_kv_adapter_conformance_report_to_dict(report)
+    table = Table(title="Locality Stale KV Adapter Conformance")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    table.add_row("Mode", str(payload.get("mode", "")))
+    table.add_row("Deny Policy", str(payload.get("deny_policy", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Cases", str(summary.get("case_count", 0)))
+        table.add_row("Passed Cases", str(summary.get("passed_case_count", 0)))
+        table.add_row("Failed Cases", str(summary.get("failed_case_count", 0)))
+        table.add_row("Transport Errors", str(summary.get("transport_error_count", 0)))
+        table.add_row("Expected Enforcement", str(summary.get("enforce_expected_case_count", 0)))
+        table.add_row("Observed Reuse", str(summary.get("observed_reuse_count", 0)))
+        table.add_row("Observed Recompute", str(summary.get("observed_recompute_count", 0)))
+        table.add_row("Observed Reject", str(summary.get("observed_reject_count", 0)))
+        table.add_row("Observed Invalidate", str(summary.get("observed_invalidate_count", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
