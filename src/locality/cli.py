@@ -86,6 +86,11 @@ from locality.stale_kv_capability import (
     run_stale_kv_capability_check,
     stale_kv_capability_report_to_dict,
 )
+from locality.stale_kv_capability_cache import (
+    StaleKvCapabilityCacheReport,
+    run_stale_kv_capability_cache_check,
+    stale_kv_capability_cache_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -363,6 +368,7 @@ DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
 DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
 DEFAULT_STALE_KV_CAPABILITY_OUT = Path("reports") / "stale_kv_capability"
+DEFAULT_STALE_KV_CAPABILITY_CACHE_OUT = Path("reports") / "stale_kv_capability_cache"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1387,6 +1393,55 @@ def stale_kv_capability_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-cache-check")
+def stale_kv_capability_cache_check_cmd(
+    request: Path = typer.Option(
+        ...,
+        "--request",
+        help="JSON/JSONL runtime cache-hit request file with stored and expected namespace/source refs.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_CACHE_OUT,
+        "--out",
+        help="Output directory for capability-bound cache report, operations, and nested proof.",
+    ),
+    deny_policy: Literal["recompute", "reject", "invalidate"] = typer.Option(
+        "recompute",
+        "--deny-policy",
+        help="Runtime action when a capability does not authorize cache reuse.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the cache allows fresh reads and denies stale reads safely.",
+    ),
+) -> None:
+    """Apply proof-carrying KV capabilities as a cache-read guard."""
+
+    try:
+        report = run_stale_kv_capability_cache_check(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+            deny_policy=deny_policy,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability cache check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability cache check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_cache_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -2895,6 +2950,53 @@ def _print_stale_kv_capability_report(report: StaleKvCapabilityReport) -> None:
         )
     console.print(recommendation_table)
     console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_capability_cache_report(report: StaleKvCapabilityCacheReport) -> None:
+    payload = stale_kv_capability_cache_report_to_dict(report)
+    table = Table(title="Locality Stale KV Capability Cache")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    table.add_row("Deny Policy", str(payload.get("deny_policy", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Requests", str(summary.get("request_count", 0)))
+        table.add_row("Cache Reads", str(summary.get("cache_read_count", 0)))
+        table.add_row("Cache Reads Denied", str(summary.get("cache_read_denied_count", 0)))
+        table.add_row("Cache Writes", str(summary.get("cache_write_count", 0)))
+        table.add_row("Cache Evictions", str(summary.get("cache_evict_count", 0)))
+        table.add_row("Request Rejects", str(summary.get("request_reject_count", 0)))
+        table.add_row("Capability Matches", str(summary.get("capability_match_count", 0)))
+        table.add_row("Capability Mismatches", str(summary.get("capability_mismatch_count", 0)))
+        table.add_row("Missing-Evidence Denies", str(summary.get("missing_evidence_deny_count", 0)))
+        table.add_row("Tampered-Capability Denies", str(summary.get("tampered_capability_deny_count", 0)))
+        table.add_row("Stale-Capability Denies", str(summary.get("stale_capability_deny_count", 0)))
+        table.add_row("Unsafe Reads", str(summary.get("unsafe_read_count", 0)))
+        table.add_row("Nested Proof", str(summary.get("proof_status", "")))
+        table.add_row("Tokens Reused", str(summary.get("tokens_reused", 0)))
+        table.add_row("Tokens Recomputed", str(summary.get("tokens_recomputed", 0)))
+        table.add_row("Tokens Rejected", str(summary.get("tokens_rejected", 0)))
+        table.add_row("Tokens Invalidated", str(summary.get("tokens_invalidated", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Runtime trace: {report.outputs['runtime_trace_jsonl']}")
+    console.print(f"Operations: {report.outputs['operations_jsonl']}")
+    console.print(f"Proof: {report.proof_report.outputs['markdown']}")
 
 
 def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:

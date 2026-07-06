@@ -97,6 +97,16 @@ def run_stale_kv_capability_check(
     return report
 
 
+def evaluate_stale_kv_capability(
+    payload: dict[str, Any],
+    *,
+    required_fields: tuple[str, ...],
+) -> KvCapabilityDecision:
+    """Return the proof-carrying KV capability decision for one cache-hit request."""
+
+    return _capability_decision(payload, required_fields=required_fields)
+
+
 def profile_stale_kv_capability_check(
     *,
     request_path: Path,

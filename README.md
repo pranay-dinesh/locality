@@ -203,6 +203,17 @@ KV blocks. Reuse is allowed only when the stored capability equals the current
 expected capability; missing evidence, stale context, or tampered capability
 metadata fails closed.
 
+To apply those capabilities as the cache-read guard:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-capability-cache-check --request data\stale_kv_oracle_examples\runtime_bridge_requests.jsonl --contract configs\stale_kv\freshness_contract.yaml --deny-policy recompute --out reports\stale_kv_capability_cache_demo --strict
+```
+
+This reference cache stores a `kvc-v1-*` capability beside each KV block and
+checks the expected current capability before any read. Fresh capability matches
+read cache; stale, missing, or tampered capabilities deny the read and apply the
+chosen `recompute`, `reject`, or `invalidate` action.
+
 To call the same decision logic as a runtime-facing oracle:
 
 ```powershell
@@ -1378,6 +1389,7 @@ packs, and live validation packets.
 | `locality stale-kv-guard-sim` | Simulate read-only fail-closed `reuse`, `invalidate`, `recompute`, or `investigate` decisions for cache hits before building a runtime adapter. |
 | `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
 | `locality stale-kv-capability-check` | Compute proof-carrying KV freshness capabilities and fail closed on stale, missing, or tampered capability evidence. |
+| `locality stale-kv-capability-cache-check` | Apply proof-carrying KV capabilities as the cache-read guard and prove stale/tampered capabilities deny reads. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-adapter-client-check` | Exercise the reference runtime-hook client, including sanitized outbound payloads and fail-closed fallback actions. |
@@ -1754,6 +1766,7 @@ src/locality/
   stale_kv_guard.py          Read-only fail-closed reuse/invalidate/recompute simulator
   stale_kv_namespace.py      Executable source-version namespace key audit
   stale_kv_capability.py     Proof-carrying KV freshness capability check
+  stale_kv_capability_cache.py Capability-bound KV cache read guard
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
   stale_kv_adapter_client.py Reference runtime-hook client and fail-closed fallback
