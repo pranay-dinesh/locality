@@ -126,6 +126,11 @@ expected-current namespace/source refs to `POST /v1/stale-kv/decide` and receive
 read-only by default; enforcement only happens if a runtime adapter obeys the
 decision at cache-hit time.
 
+`locality stale-kv-oracle-replay` is the counterfactual enforcement check. It
+walks observed cache hits, builds oracle requests in memory, writes only
+sanitized oracle decisions, and reports how many stale answers would have been
+denied or recomputed before KV reuse.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -169,14 +174,16 @@ scenario IDs.
    `locality stale-kv-namespace-audit --trace <scenario_dir>`.
 6. Exercise the adapter-facing decision API with
    `locality stale-kv-oracle --request <oracle_requests.jsonl>`.
-7. For already-normalized native runtime traces, run
+7. Replay trace cache hits through the same oracle with
+   `locality stale-kv-oracle-replay --trace <scenario_dir>`.
+8. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-8. If the decision is `instrument_more`, add missing source, KV, answer,
+9. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-9. If the decision is `fix_contract`, strengthen the freshness contract first.
-10. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+10. If the decision is `fix_contract`, strengthen the freshness contract first.
+11. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-11. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+12. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-12. Treat bundled examples as workflow fixtures only; breakthrough claims require
+13. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

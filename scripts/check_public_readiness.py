@@ -76,6 +76,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-guard-sim",
     "stale-kv-namespace-audit",
     "stale-kv-oracle",
+    "stale-kv-oracle-replay",
     "stale-kv-oracle-server",
     "trace-check",
     "policy-pack",

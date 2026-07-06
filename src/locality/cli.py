@@ -113,6 +113,11 @@ from locality.stale_kv_oracle import (
     run_stale_kv_oracle_server,
     stale_kv_oracle_batch_report_to_dict,
 )
+from locality.stale_kv_oracle_replay import (
+    StaleKvOracleReplayReport,
+    run_stale_kv_oracle_replay,
+    stale_kv_oracle_replay_report_to_dict,
+)
 from locality.stale_kv_native import (
     StaleKvNativeMergeReport,
     run_stale_kv_native_merge,
@@ -287,6 +292,7 @@ DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
 DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
+DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1299,6 +1305,49 @@ def stale_kv_oracle_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-oracle-replay")
+def stale_kv_oracle_replay_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized stale-KV scenario file or directory to replay through the oracle.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_ORACLE_REPLAY_OUT,
+        "--out",
+        help="Output directory for oracle replay report and sanitized decisions JSONL.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when replay finds stale answers the oracle would prevent.",
+    ),
+) -> None:
+    """Counterfactually replay cache hits through the stale-KV oracle."""
+
+    try:
+        report = run_stale_kv_oracle_replay(
+            trace_path=trace,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV oracle replay failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV oracle replay failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_oracle_replay_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-server")
 def stale_kv_oracle_server_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Oracle bind host."),
@@ -1994,6 +2043,45 @@ def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:
             str(summary.get("deny_missing_namespace_count", 0)),
         )
         table.add_row("Enforced", str(summary.get("enforced_count", 0)))
+        table.add_row("Tokens Denied", str(summary.get("tokens_denied", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_oracle_replay_report(report: StaleKvOracleReplayReport) -> None:
+    payload = stale_kv_oracle_replay_report_to_dict(report)
+    table = Table(title="Locality Stale KV Oracle Replay")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Oracle Decisions", str(summary.get("oracle_decision_count", 0)))
+        table.add_row("Allow Reuse", str(summary.get("allow_reuse_count", 0)))
+        table.add_row("Deny Reuse", str(summary.get("deny_reuse_count", 0)))
+        table.add_row(
+            "Deny Missing Namespace",
+            str(summary.get("deny_missing_namespace_count", 0)),
+        )
+        table.add_row("Stale Answers", str(summary.get("stale_answer_event_count", 0)))
+        table.add_row(
+            "Stale Answers Prevented",
+            str(summary.get("stale_answer_prevented_count", 0)),
+        )
         table.add_row("Tokens Denied", str(summary.get("tokens_denied", 0)))
     console.print(table)
 
