@@ -137,6 +137,13 @@ the oracle denies a cache hit, the transformed answer becomes a sanitized
 `used_kv_blocks`. Locality then runs the stale-KV benchmark before and after so
 the result is a metric delta, not only a decision count.
 
+`locality stale-kv-oracle-stress` is the deterministic regression gate. It
+generates sanitized stale/fresh source-version cache-hit cases, runs the same
+oracle enforcement replay, and passes only when stale reuses are denied, fresh
+reuses are preserved, oracle errors are zero, and the enforced stale-answer rate
+ends at `0%`. This is still synthetic; it is meant to harden the contract before
+building a live adapter.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -184,14 +191,16 @@ scenario IDs.
    `locality stale-kv-oracle-replay --trace <scenario_dir>`.
 8. Write an enforced trace and compare before/after metrics with
    `locality stale-kv-oracle-enforce --trace <scenario_dir>`.
-9. For already-normalized native runtime traces, run
+9. Stress the oracle invariant before adapter work with
+   `locality stale-kv-oracle-stress --cases 24 --strict`.
+10. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-10. If the decision is `instrument_more`, add missing source, KV, answer,
+11. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-11. If the decision is `fix_contract`, strengthen the freshness contract first.
-12. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+12. If the decision is `fix_contract`, strengthen the freshness contract first.
+13. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-13. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+14. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-14. Treat bundled examples as workflow fixtures only; breakthrough claims require
+15. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

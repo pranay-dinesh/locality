@@ -217,6 +217,16 @@ before and after:
 This produces an enforced sanitized trace plus original/enforced benchmark
 reports.
 
+To stress that oracle across generated stale/fresh source-version cases:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-oracle-stress --cases 24 --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_oracle_stress_demo --strict
+```
+
+This passes only when every generated stale KV reuse is denied, every generated
+fresh reuse is preserved, oracle errors are zero, and the enforced stale-answer
+rate is `0%`.
+
 For adapter experiments, run the read-only HTTP sidecar:
 
 ```powershell
@@ -1237,6 +1247,7 @@ packs, and live validation packets.
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-oracle-replay` | Counterfactually replay trace cache hits through the oracle and count stale answers enforcement would prevent. |
 | `locality stale-kv-oracle-enforce` | Write an oracle-enforced sanitized trace and compare original versus enforced stale-KV benchmark metrics. |
+| `locality stale-kv-oracle-stress` | Generate deterministic stale/fresh source-version cache-hit cases and fail unless oracle enforcement catches stale reuse without blocking fresh reuse. |
 | `locality stale-kv-oracle-server` | Run a local read-only HTTP oracle sidecar exposing `POST /v1/stale-kv/decide` for adapter experiments. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
@@ -1599,6 +1610,7 @@ src/locality/
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay
   stale_kv_oracle_enforce.py Before/after enforced trace transform
+  stale_kv_oracle_stress.py  Deterministic stale/fresh oracle stress suite
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search

@@ -118,6 +118,11 @@ from locality.stale_kv_oracle_enforce import (
     run_stale_kv_oracle_enforce_replay,
     stale_kv_oracle_enforce_report_to_dict,
 )
+from locality.stale_kv_oracle_stress import (
+    StaleKvOracleStressReport,
+    run_stale_kv_oracle_stress,
+    stale_kv_oracle_stress_report_to_dict,
+)
 from locality.stale_kv_oracle_replay import (
     StaleKvOracleReplayReport,
     run_stale_kv_oracle_replay,
@@ -299,6 +304,7 @@ DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_aud
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
 DEFAULT_STALE_KV_ORACLE_ENFORCE_OUT = Path("reports") / "stale_kv_oracle_enforce"
+DEFAULT_STALE_KV_ORACLE_STRESS_OUT = Path("reports") / "stale_kv_oracle_stress"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1397,6 +1403,50 @@ def stale_kv_oracle_enforce_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-oracle-stress")
+def stale_kv_oracle_stress_cmd(
+    cases: int = typer.Option(
+        24,
+        "--cases",
+        min=2,
+        help="Number of deterministic stale/fresh oracle stress cases to generate.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_ORACLE_STRESS_OUT,
+        "--out",
+        help="Output directory for generated stress cases and reports.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless every generated stale/fresh invariant passes.",
+    ),
+) -> None:
+    """Stress the stale-KV oracle with deterministic generated stale/fresh cases."""
+
+    try:
+        report = run_stale_kv_oracle_stress(
+            contract_path=contract,
+            out_dir=out,
+            cases=cases,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV oracle stress failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV oracle stress failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_oracle_stress_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-server")
 def stale_kv_oracle_server_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Oracle bind host."),
@@ -2172,6 +2222,43 @@ def _print_stale_kv_oracle_enforce_report(report: StaleKvOracleEnforceReport) ->
         )
         table.add_row("Oracle Denied Answers", str(summary.get("oracle_denied_answer_count", 0)))
         table.add_row("Recompute Tokens Added", str(summary.get("recompute_tokens_added", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_oracle_stress_report(report: StaleKvOracleStressReport) -> None:
+    payload = stale_kv_oracle_stress_report_to_dict(report)
+    table = Table(title="Locality Stale KV Oracle Stress")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Generated Cases", str(summary.get("scenario_count", 0)))
+        table.add_row("Stale Cases", str(summary.get("stale_case_count", 0)))
+        table.add_row("Fresh Cases", str(summary.get("fresh_case_count", 0)))
+        table.add_row("Expected Denials", str(summary.get("expected_denied_answer_count", 0)))
+        table.add_row("Oracle Denials", str(summary.get("oracle_denied_answer_count", 0)))
+        table.add_row("Missed Stale Denials", str(summary.get("missed_stale_denial_count", 0)))
+        table.add_row("False Positive Denials", str(summary.get("false_positive_denial_count", 0)))
+        table.add_row(
+            "Enforced Stale Rate",
+            f"{float(summary.get('enforced_stale_answer_rate_percent', 0.0)):.3f}%",
+        )
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
