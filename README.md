@@ -198,6 +198,16 @@ To call the same decision logic as a runtime-facing oracle:
 .venv\Scripts\locality.exe stale-kv-oracle --request data\stale_kv_oracle_examples\deny_stale_reuse_request.jsonl --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_oracle_demo
 ```
 
+To map oracle decisions into concrete adapter actions:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-adapter-replay --request data\stale_kv_oracle_examples\deny_stale_reuse_request.jsonl --contract configs\stale_kv\freshness_contract.yaml --mode enforce --deny-policy recompute --out reports\stale_kv_adapter_replay_demo --strict
+```
+
+This writes sanitized adapter events where `allow_reuse` becomes `reuse` and
+oracle-denied cache hits become `recompute`, `reject`, or `invalidate` according
+to the selected deny policy. It is still a harness, not a vLLM/SGLang patch.
+
 To replay a trace counterfactually through that oracle:
 
 ```powershell
@@ -1255,6 +1265,7 @@ packs, and live validation packets.
 | `locality stale-kv-guard-sim` | Simulate read-only fail-closed `reuse`, `invalidate`, `recompute`, or `investigate` decisions for cache hits before building a runtime adapter. |
 | `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
+| `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-oracle-replay` | Counterfactually replay trace cache hits through the oracle and count stale answers enforcement would prevent. |
 | `locality stale-kv-oracle-enforce` | Write an oracle-enforced sanitized trace and compare original versus enforced stale-KV benchmark metrics. |
 | `locality stale-kv-oracle-stress` | Generate deterministic stale/fresh source-version cache-hit cases and fail unless oracle enforcement catches stale reuse without blocking fresh reuse. |
@@ -1619,6 +1630,7 @@ src/locality/
   stale_kv_guard.py          Read-only fail-closed reuse/invalidate/recompute simulator
   stale_kv_namespace.py      Executable source-version namespace key audit
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
+  stale_kv_adapter.py        Oracle-to-runtime adapter action replay
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay
   stale_kv_oracle_enforce.py Before/after enforced trace transform
   stale_kv_oracle_stress.py  Deterministic stale/fresh oracle stress suite

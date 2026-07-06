@@ -92,6 +92,11 @@ from locality.stale_kv_bench import (
     stale_kv_bench_suite_report_to_dict,
     stale_kv_evidence_report_to_dict,
 )
+from locality.stale_kv_adapter import (
+    StaleKvAdapterReplayReport,
+    run_stale_kv_adapter_replay,
+    stale_kv_adapter_replay_report_to_dict,
+)
 from locality.stale_kv_contract import (
     FreshnessContractValidationReport,
     stale_kv_freshness_contract_report_to_dict,
@@ -307,6 +312,7 @@ DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
 DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
+DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
 DEFAULT_STALE_KV_ORACLE_ENFORCE_OUT = Path("reports") / "stale_kv_oracle_enforce"
 DEFAULT_STALE_KV_ORACLE_FAULT_OUT = Path("reports") / "stale_kv_oracle_faults"
@@ -1323,6 +1329,61 @@ def stale_kv_oracle_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-adapter-replay")
+def stale_kv_adapter_replay_cmd(
+    request: Path = typer.Option(
+        ...,
+        "--request",
+        help="JSON/JSONL oracle cache-hit request file to map to adapter runtime actions.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT,
+        "--out",
+        help="Output directory for adapter replay report and sanitized action events.",
+    ),
+    mode: Literal["observe", "enforce"] = typer.Option(
+        "enforce",
+        "--mode",
+        help="Adapter mode: observe records would-recompute actions; enforce emits fail-closed actions.",
+    ),
+    deny_policy: Literal["recompute", "reject", "invalidate"] = typer.Option(
+        "recompute",
+        "--deny-policy",
+        help="Runtime action for oracle-denied cache hits in enforce mode.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the adapter replay contract passes.",
+    ),
+) -> None:
+    """Map stale-KV oracle decisions to concrete adapter runtime actions."""
+
+    try:
+        report = run_stale_kv_adapter_replay(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+            mode=mode,
+            deny_policy=deny_policy,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV adapter replay failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV adapter replay failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_adapter_replay_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-replay")
 def stale_kv_oracle_replay_cmd(
     trace: Path = typer.Option(
@@ -2186,6 +2247,44 @@ def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:
         )
         table.add_row("Enforced", str(summary.get("enforced_count", 0)))
         table.add_row("Tokens Denied", str(summary.get("tokens_denied", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_adapter_replay_report(report: StaleKvAdapterReplayReport) -> None:
+    payload = stale_kv_adapter_replay_report_to_dict(report)
+    table = Table(title="Locality Stale KV Adapter Replay")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    table.add_row("Mode", str(payload.get("mode", "")))
+    table.add_row("Deny Policy", str(payload.get("deny_policy", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Requests", str(summary.get("request_count", 0)))
+        table.add_row("Oracle Enforced", str(summary.get("oracle_enforced_count", 0)))
+        table.add_row("Reuse Actions", str(summary.get("adapter_reuse_count", 0)))
+        table.add_row("Observe Reuse Actions", str(summary.get("adapter_observe_reuse_count", 0)))
+        table.add_row("Recompute Actions", str(summary.get("adapter_recompute_count", 0)))
+        table.add_row("Reject Actions", str(summary.get("adapter_reject_count", 0)))
+        table.add_row("Invalidate Actions", str(summary.get("adapter_invalidate_count", 0)))
+        table.add_row("Fail-Closed Actions", str(summary.get("fail_closed_action_count", 0)))
+        table.add_row("Contract Violations", str(summary.get("adapter_violation_count", 0)))
+        table.add_row("Tokens Recomputed", str(summary.get("tokens_recomputed", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
