@@ -131,6 +131,12 @@ walks observed cache hits, builds oracle requests in memory, writes only
 sanitized oracle decisions, and reports how many stale answers would have been
 denied or recomputed before KV reuse.
 
+`locality stale-kv-oracle-enforce` writes the counterfactual trace itself. When
+the oracle denies a cache hit, the transformed answer becomes a sanitized
+`runtime_outcome=recomputed` event with fresh answer refs and no stale
+`used_kv_blocks`. Locality then runs the stale-KV benchmark before and after so
+the result is a metric delta, not only a decision count.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -176,14 +182,16 @@ scenario IDs.
    `locality stale-kv-oracle --request <oracle_requests.jsonl>`.
 7. Replay trace cache hits through the same oracle with
    `locality stale-kv-oracle-replay --trace <scenario_dir>`.
-8. For already-normalized native runtime traces, run
+8. Write an enforced trace and compare before/after metrics with
+   `locality stale-kv-oracle-enforce --trace <scenario_dir>`.
+9. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-9. If the decision is `instrument_more`, add missing source, KV, answer,
+10. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-10. If the decision is `fix_contract`, strengthen the freshness contract first.
-11. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+11. If the decision is `fix_contract`, strengthen the freshness contract first.
+12. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-12. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+13. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-13. Treat bundled examples as workflow fixtures only; breakthrough claims require
+14. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

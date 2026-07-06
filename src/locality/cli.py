@@ -113,6 +113,11 @@ from locality.stale_kv_oracle import (
     run_stale_kv_oracle_server,
     stale_kv_oracle_batch_report_to_dict,
 )
+from locality.stale_kv_oracle_enforce import (
+    StaleKvOracleEnforceReport,
+    run_stale_kv_oracle_enforce_replay,
+    stale_kv_oracle_enforce_report_to_dict,
+)
 from locality.stale_kv_oracle_replay import (
     StaleKvOracleReplayReport,
     run_stale_kv_oracle_replay,
@@ -293,6 +298,7 @@ DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
+DEFAULT_STALE_KV_ORACLE_ENFORCE_OUT = Path("reports") / "stale_kv_oracle_enforce"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1348,6 +1354,49 @@ def stale_kv_oracle_replay_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-oracle-enforce")
+def stale_kv_oracle_enforce_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized stale-KV scenario file or directory to transform through oracle enforcement.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_ORACLE_ENFORCE_OUT,
+        "--out",
+        help="Output directory for enforced trace and before/after reports.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when enforcement changes stale-answer metrics or warns.",
+    ),
+) -> None:
+    """Write an oracle-enforced trace and compare before/after stale-KV metrics."""
+
+    try:
+        report = run_stale_kv_oracle_enforce_replay(
+            trace_path=trace,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV oracle enforcement replay failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV oracle enforcement replay failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_oracle_enforce_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-server")
 def stale_kv_oracle_server_cmd(
     host: str = typer.Option("127.0.0.1", "--host", help="Oracle bind host."),
@@ -2083,6 +2132,46 @@ def _print_stale_kv_oracle_replay_report(report: StaleKvOracleReplayReport) -> N
             str(summary.get("stale_answer_prevented_count", 0)),
         )
         table.add_row("Tokens Denied", str(summary.get("tokens_denied", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_oracle_enforce_report(report: StaleKvOracleEnforceReport) -> None:
+    payload = stale_kv_oracle_enforce_report_to_dict(report)
+    table = Table(title="Locality Stale KV Oracle Enforcement Replay")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row(
+            "Original Stale Rate",
+            f"{float(summary.get('original_stale_answer_rate_percent', 0.0)):.3f}%",
+        )
+        table.add_row(
+            "Enforced Stale Rate",
+            f"{float(summary.get('enforced_stale_answer_rate_percent', 0.0)):.3f}%",
+        )
+        table.add_row(
+            "Stale Rate Delta",
+            f"{float(summary.get('stale_answer_rate_delta_percent', 0.0)):.3f} pp",
+        )
+        table.add_row("Oracle Denied Answers", str(summary.get("oracle_denied_answer_count", 0)))
+        table.add_row("Recompute Tokens Added", str(summary.get("recompute_tokens_added", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
