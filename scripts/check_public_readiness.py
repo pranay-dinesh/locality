@@ -68,6 +68,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "report",
     "stale-kv-bench",
     "stale-kv-suite",
+    "stale-kv-evidence",
     "trace-check",
     "policy-pack",
     "policy-pack-check",

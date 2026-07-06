@@ -58,6 +58,17 @@ evidence. Runtime claims only come after real serving traces show the problem.
 - `suite_tokens_at_risk`
 - `suite_fail_closed_event_count`
 
+`locality stale-kv-evidence` checks whether a live trace can support those
+metrics before we trust them. It reports coverage for:
+
+- answer provenance;
+- cache-hit evidence;
+- cache-outcome evidence;
+- KV provenance;
+- KV token counts;
+- recompute evidence;
+- timing evidence.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -86,3 +97,14 @@ A useful scenario should include sanitized events with:
 Reports must not contain raw prompt text, raw tool output, local absolute paths,
 repository names, or secrets. Use hashed source/request labels and sanitized
 scenario IDs.
+
+## Live Trace Workflow
+
+1. Capture or synthesize a sanitized mutating-source trace from the target stack.
+2. Run `locality stale-kv-evidence --trace <trace>`.
+3. If evidence status is `fail`, instrument the missing fields before making
+   correctness claims.
+4. If evidence status is `warn`, run the suite but treat runtime economics as
+   incomplete.
+5. If evidence status is `pass`, run `locality stale-kv-suite --scenarios <trace>`.
+6. Apply the kill criteria before building any runtime/framework layer.

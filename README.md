@@ -134,6 +134,12 @@ Or run the bundled stale-KV suite:
 .venv\Scripts\locality.exe stale-kv-suite --scenarios data\stale_kv_bench_examples --out reports\stale_kv_suite_demo
 ```
 
+Before trusting a live trace, check whether it has enough stale-KV evidence:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-evidence --trace data\stale_kv_bench_examples --out reports\stale_kv_evidence_demo
+```
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1135,6 +1141,7 @@ packs, and live validation packets.
 | `locality report` | Summarize an existing context-waste report or scan the newest recent gateway trace, for example `--last 1h`. |
 | `locality stale-kv-bench` | Run a sanitized mutating-source KV correctness scenario and report stale answers, stale KV reads, tokens at risk, and fail-closed recompute evidence. |
 | `locality stale-kv-suite` | Aggregate stale-KV scenarios into suite-level unsafe served, false-hit, tokens-at-risk, and kill-criteria metrics. |
+| `locality stale-kv-evidence` | Check whether a trace has enough source-version, KV/cache, answer-provenance, recompute, and timing evidence to support stale-KV claims. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |

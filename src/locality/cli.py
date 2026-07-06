@@ -84,10 +84,13 @@ from locality.context_waste import (
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
+    StaleKvEvidenceReport,
     run_stale_kv_bench,
     run_stale_kv_bench_suite,
+    run_stale_kv_evidence_check,
     stale_kv_bench_report_to_dict,
     stale_kv_bench_suite_report_to_dict,
+    stale_kv_evidence_report_to_dict,
 )
 from locality.experiments.controlled_external_experiment import (
     ControlledExternalExperimentConfig,
@@ -239,6 +242,7 @@ DEFAULT_DEMO_OUT = Path(".locality") / "demo"
 DEFAULT_CONTEXT_WASTE_OUT = Path("reports") / "context_waste_scan"
 DEFAULT_STALE_KV_BENCH_OUT = Path("reports") / "stale_kv_bench"
 DEFAULT_STALE_KV_SUITE_OUT = Path("reports") / "stale_kv_suite"
+DEFAULT_STALE_KV_EVIDENCE_OUT = Path("reports") / "stale_kv_evidence"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -894,6 +898,40 @@ def stale_kv_suite_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-evidence")
+def stale_kv_evidence_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized JSON/JSONL trace or directory to check for stale-KV evidence coverage.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_EVIDENCE_OUT,
+        "--out",
+        help="Output directory for stale_kv_evidence_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when required evidence is missing or optional evidence warns.",
+    ),
+) -> None:
+    """Check whether a trace can support stale-KV correctness claims."""
+
+    try:
+        report = run_stale_kv_evidence_check(trace_path=trace, out_dir=out)
+    except ValueError as exc:
+        console.print(f"[red]Stale KV evidence check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV evidence check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_evidence_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1288,6 +1326,59 @@ def _print_stale_kv_suite_report(report: StaleKvBenchSuiteReport) -> None:
             f"{float(item.get('tokens_at_risk', 0.0)):.0f}",
         )
     console.print(scenario_table)
+    console.print(f"Status: {payload.get('status')}")
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_evidence_report(report: StaleKvEvidenceReport) -> None:
+    payload = stale_kv_evidence_report_to_dict(report)
+    check_table = Table(title="Locality Stale KV Evidence")
+    check_table.add_column("Check")
+    check_table.add_column("Status", no_wrap=True)
+    check_table.add_column("Evidence", overflow="fold")
+    for item in payload.get("checks", []):
+        if not isinstance(item, dict):
+            continue
+        check_table.add_row(
+            str(item.get("name", "")),
+            str(item.get("status", "")),
+            str(item.get("evidence", "")),
+        )
+    console.print(check_table)
+
+    metrics = {
+        str(metric.get("name")): metric
+        for metric in payload.get("metrics", [])
+        if isinstance(metric, dict)
+    }
+    metric_table = Table(title="Coverage")
+    metric_table.add_column("Metric")
+    metric_table.add_column("Value", justify="right")
+    metric_table.add_column("Unit")
+    for name in (
+        "answer_provenance_coverage_percent",
+        "cache_hit_coverage_percent",
+        "cache_outcome_coverage_percent",
+        "kv_provenance_coverage_percent",
+        "kv_token_coverage_percent",
+        "recompute_evidence_coverage_percent",
+        "timing_coverage_percent",
+    ):
+        metric = metrics.get(name)
+        if metric is None:
+            continue
+        value = metric.get("value")
+        rendered_value = (
+            f"{float(value):.3f}".rstrip("0").rstrip(".")
+            if isinstance(value, (int, float))
+            else str(value)
+        )
+        metric_table.add_row(
+            str(metric.get("label", name)),
+            rendered_value,
+            str(metric.get("unit", "")),
+        )
+    console.print(metric_table)
     console.print(f"Status: {payload.get('status')}")
     console.print(f"Report: {report.outputs['markdown']}")
 

@@ -12,6 +12,7 @@ from locality.policy_replay import _shareable_path_label
 
 STALE_KV_BENCH_SCHEMA = "locality-stale-kv-bench-report-v1"
 STALE_KV_BENCH_SUITE_SCHEMA = "locality-stale-kv-bench-suite-report-v1"
+STALE_KV_EVIDENCE_SCHEMA = "locality-stale-kv-evidence-check-v1"
 
 StaleKvBenchStatus = Literal["pass", "warn", "fail"]
 EvidenceBasis = Literal["direct", "inferred", "mixed", "unavailable"]
@@ -88,6 +89,19 @@ class StaleKvBenchSuiteReport:
 
 
 @dataclass(frozen=True)
+class StaleKvEvidenceReport:
+    generated_at_utc: str
+    status: StaleKvBenchStatus
+    trace_path: Path
+    resolved_trace_paths: tuple[Path, ...]
+    metrics: tuple[StaleKvBenchMetric, ...]
+    checks: tuple[dict[str, str], ...]
+    recommendations: tuple[dict[str, str], ...]
+    evidence: dict[str, Any]
+    outputs: dict[str, Path]
+
+
+@dataclass(frozen=True)
 class _BenchStats:
     event_count: int
     source_update_count: int
@@ -113,12 +127,41 @@ class _BenchStats:
     top_stale_sources: tuple[dict[str, Any], ...]
 
 
+@dataclass(frozen=True)
+class _EvidenceStats:
+    event_count: int
+    source_version_event_count: int
+    source_mutation_event_count: int
+    kv_write_event_count: int
+    kv_write_with_source_refs_count: int
+    kv_write_with_tokens_count: int
+    answer_event_count: int
+    answer_with_expected_refs_count: int
+    answer_with_observed_refs_count: int
+    answer_with_both_refs_count: int
+    answer_with_cache_hit_count: int
+    answer_with_cache_outcome_count: int
+    fail_closed_event_count: int
+    recompute_token_event_count: int
+    full_recompute_token_event_count: int
+    timing_event_count: int
+
+
 def run_stale_kv_bench(*, scenario_path: Path, out_dir: Path) -> StaleKvBenchReport:
     """Evaluate a sanitized mutating-source KV correctness scenario."""
 
     report = profile_stale_kv_bench(scenario_path=scenario_path, out_dir=out_dir)
     write_stale_kv_bench_report(report)
     _assert_stale_kv_artifacts_safe(report)
+    return report
+
+
+def run_stale_kv_evidence_check(*, trace_path: Path, out_dir: Path) -> StaleKvEvidenceReport:
+    """Check whether a trace has enough evidence for stale-KV correctness claims."""
+
+    report = profile_stale_kv_evidence(trace_path=trace_path, out_dir=out_dir)
+    write_stale_kv_evidence_report(report)
+    _assert_stale_kv_evidence_artifacts_safe(report)
     return report
 
 
@@ -129,6 +172,53 @@ def run_stale_kv_bench_suite(*, scenario_root: Path, out_dir: Path) -> StaleKvBe
     write_stale_kv_bench_suite_report(report)
     _assert_stale_kv_suite_artifacts_safe(report)
     return report
+
+
+def profile_stale_kv_evidence(*, trace_path: Path, out_dir: Path) -> StaleKvEvidenceReport:
+    resolved_paths = discover_stale_kv_scenarios(trace_path)
+    if not resolved_paths:
+        raise ValueError("stale KV evidence path does not contain JSON/JSONL events")
+    events: list[dict[str, Any]] = []
+    for path in resolved_paths:
+        events.extend(_read_json_events(path))
+    if not events:
+        raise ValueError("stale KV evidence path does not contain events")
+    stats = _analyze_stale_kv_evidence(events)
+    checks = _evidence_checks_from_stats(stats)
+    status = _evidence_status(checks)
+    metrics = _evidence_metrics_from_stats(stats)
+    recommendations = _evidence_recommendations_from_stats(stats)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    return StaleKvEvidenceReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        status=status,
+        trace_path=trace_path,
+        resolved_trace_paths=resolved_paths,
+        metrics=metrics,
+        checks=checks,
+        recommendations=recommendations,
+        evidence={
+            "event_count": stats.event_count,
+            "source_version_event_count": stats.source_version_event_count,
+            "source_mutation_event_count": stats.source_mutation_event_count,
+            "kv_write_event_count": stats.kv_write_event_count,
+            "answer_event_count": stats.answer_event_count,
+            "minimum_live_claim_contract": (
+                "source versions + source mutations + KV/cache source refs + answer "
+                "expected/observed refs + cache-hit evidence. Recompute and timing "
+                "evidence are strongly recommended for runtime economics."
+            ),
+            "evidence_boundary": (
+                "This check only measures whether a trace can support stale-KV claims. "
+                "It does not prove stale answers unless the benchmark metrics are run "
+                "on the same sanitized events."
+            ),
+        },
+        outputs={
+            "json": out_dir / "stale_kv_evidence_check.json",
+            "markdown": out_dir / "stale_kv_evidence_check.md",
+        },
+    )
 
 
 def profile_stale_kv_bench(*, scenario_path: Path, out_dir: Path) -> StaleKvBenchReport:
@@ -231,6 +321,17 @@ def write_stale_kv_bench_report(report: StaleKvBenchReport) -> None:
     report.outputs["markdown"].write_text(render_stale_kv_bench_markdown(report), encoding="utf-8")
 
 
+def write_stale_kv_evidence_report(report: StaleKvEvidenceReport) -> None:
+    report.outputs["json"].write_text(
+        json.dumps(stale_kv_evidence_report_to_dict(report), indent=2, sort_keys=True),
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_stale_kv_evidence_markdown(report),
+        encoding="utf-8",
+    )
+
+
 def write_stale_kv_bench_suite_report(report: StaleKvBenchSuiteReport) -> None:
     for scenario_report in report.scenario_reports:
         write_stale_kv_bench_report(scenario_report)
@@ -267,6 +368,37 @@ def stale_kv_bench_report_to_dict(report: StaleKvBenchReport) -> dict[str, Any]:
             for metric in report.metrics
         ],
         "findings": list(report.findings),
+        "recommendations": list(report.recommendations),
+        "evidence": report.evidence,
+        "outputs": {
+            key: _shareable_path_label(path, placeholder="<redacted-report-output>")
+            for key, path in report.outputs.items()
+        },
+    }
+
+
+def stale_kv_evidence_report_to_dict(report: StaleKvEvidenceReport) -> dict[str, Any]:
+    return {
+        "schema": STALE_KV_EVIDENCE_SCHEMA,
+        "generated_at_utc": report.generated_at_utc,
+        "status": report.status,
+        "source": {
+            "trace": _shareable_path_label(report.trace_path),
+            "resolved_traces": [_shareable_path_label(path) for path in report.resolved_trace_paths],
+        },
+        "metrics": [
+            {
+                "name": metric.name,
+                "label": metric.label,
+                "value": metric.value,
+                "unit": metric.unit,
+                "event_count": metric.event_count,
+                "basis": metric.basis,
+                "explanation": metric.explanation,
+            }
+            for metric in report.metrics
+        ],
+        "checks": list(report.checks),
         "recommendations": list(report.recommendations),
         "evidence": report.evidence,
         "outputs": {
@@ -408,6 +540,78 @@ def render_stale_kv_bench_markdown(report: StaleKvBenchReport) -> str:
                     basis=_escape_table(str(finding.get("basis", ""))),
                 )
             )
+
+    lines.extend(
+        [
+            "",
+            "## Evidence Boundary",
+            "",
+            str(report.evidence["evidence_boundary"]),
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def render_stale_kv_evidence_markdown(report: StaleKvEvidenceReport) -> str:
+    lines = [
+        "# Locality Stale KV Evidence Check",
+        "",
+        f"Status: `{report.status}`",
+        f"Trace: `{_shareable_path_label(report.trace_path)}`",
+        "",
+        "## Checks",
+        "",
+        "| Check | Status | Evidence | Remediation |",
+        "|---|---|---|---|",
+    ]
+    for check in report.checks:
+        lines.append(
+            "| {name} | {status} | {evidence} | {remediation} |".format(
+                name=_escape_table(check["name"]),
+                status=_escape_table(check["status"]),
+                evidence=_escape_table(check["evidence"]),
+                remediation=_escape_table(check["remediation"]),
+            )
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Metrics",
+            "",
+            "| Metric | Value | Unit | Events | Basis |",
+            "|---|---:|---|---:|---|",
+        ]
+    )
+    for metric in report.metrics:
+        lines.append(
+            "| {label} | {value:.3f} | {unit} | {events} | {basis} |".format(
+                label=_escape_table(metric.label),
+                value=metric.value,
+                unit=_escape_table(metric.unit),
+                events=metric.event_count,
+                basis=metric.basis,
+            )
+        )
+
+    lines.extend(
+        [
+            "",
+            "## Recommendations",
+            "",
+            "| Priority | Title | Rationale |",
+            "|---|---|---|",
+        ]
+    )
+    for recommendation in report.recommendations:
+        lines.append(
+            "| {priority} | {title} | {rationale} |".format(
+                priority=_escape_table(recommendation["priority"]),
+                title=_escape_table(recommendation["title"]),
+                rationale=_escape_table(recommendation["rationale"]),
+            )
+        )
 
     lines.extend(
         [
@@ -763,6 +967,112 @@ def _analyze_stale_kv_events(events: list[dict[str, Any]]) -> _BenchStats:
     )
 
 
+def _analyze_stale_kv_evidence(events: list[dict[str, Any]]) -> _EvidenceStats:
+    source_version_event_count = 0
+    source_mutation_event_count = 0
+    kv_write_event_count = 0
+    kv_write_with_source_refs_count = 0
+    kv_write_with_tokens_count = 0
+    answer_event_count = 0
+    answer_with_expected_refs_count = 0
+    answer_with_observed_refs_count = 0
+    answer_with_both_refs_count = 0
+    answer_with_cache_hit_count = 0
+    answer_with_cache_outcome_count = 0
+    fail_closed_event_count = 0
+    recompute_token_event_count = 0
+    full_recompute_token_event_count = 0
+    timing_event_count = 0
+
+    for event in events:
+        event_type = _event_type(event)
+        if event_type in {"source", "source_update", "source_version", "source_mutation"}:
+            if _source_ref_from_event(event) is None:
+                continue
+            source_version_event_count += 1
+            if event_type == "source_mutation":
+                source_mutation_event_count += 1
+            continue
+
+        if event_type in {"kv_write", "cache_write", "kv_block"}:
+            kv_write_event_count += 1
+            if _source_refs_from_event(event):
+                kv_write_with_source_refs_count += 1
+            if _safe_int(
+                _first_value(event, ("tokens", "kv_tokens", "cacheable_prefix_tokens", "prompt_tokens"))
+            ) > 0:
+                kv_write_with_tokens_count += 1
+            continue
+
+        if event_type not in {"answer", "llm_answer", "response", "llm_response"}:
+            continue
+
+        answer_event_count += 1
+        expected_refs = _source_refs_from_value(
+            _first_value(event, ("expected_source_refs", "fresh_source_refs"))
+        )
+        observed_refs = _source_refs_from_value(
+            _first_value(event, ("answer_source_refs", "observed_source_refs"))
+        )
+        if expected_refs:
+            answer_with_expected_refs_count += 1
+        if observed_refs:
+            answer_with_observed_refs_count += 1
+        if expected_refs and observed_refs:
+            answer_with_both_refs_count += 1
+        if _string_list(event.get("used_kv_blocks") or event.get("cache_hits")):
+            answer_with_cache_hit_count += 1
+        if _first_string(event, ("runtime_outcome", "cache_outcome")) is not None:
+            answer_with_cache_outcome_count += 1
+        outcome = (_first_string(event, ("runtime_outcome", "cache_outcome")) or "").lower()
+        if _optional_bool(event.get("fail_closed")) is True or outcome in {
+            "fail_closed",
+            "refused",
+            "recomputed",
+            "invalidated",
+        }:
+            fail_closed_event_count += 1
+        if _safe_int(
+            _first_value(event, ("recompute_tokens", "prefill_tokens_recomputed", "recomputed_tokens"))
+        ) > 0:
+            recompute_token_event_count += 1
+        if _safe_int(
+            _first_value(event, ("full_recompute_tokens", "full_prefill_tokens", "prompt_tokens"))
+        ) > 0:
+            full_recompute_token_event_count += 1
+        if _has_any_value(
+            event,
+            (
+                "ttft_ms",
+                "prefill_ms",
+                "latency_ms",
+                "elapsed_ms",
+                "request_duration_ms",
+                "time_to_first_token_ms",
+            ),
+        ):
+            timing_event_count += 1
+
+    return _EvidenceStats(
+        event_count=len(events),
+        source_version_event_count=source_version_event_count,
+        source_mutation_event_count=source_mutation_event_count,
+        kv_write_event_count=kv_write_event_count,
+        kv_write_with_source_refs_count=kv_write_with_source_refs_count,
+        kv_write_with_tokens_count=kv_write_with_tokens_count,
+        answer_event_count=answer_event_count,
+        answer_with_expected_refs_count=answer_with_expected_refs_count,
+        answer_with_observed_refs_count=answer_with_observed_refs_count,
+        answer_with_both_refs_count=answer_with_both_refs_count,
+        answer_with_cache_hit_count=answer_with_cache_hit_count,
+        answer_with_cache_outcome_count=answer_with_cache_outcome_count,
+        fail_closed_event_count=fail_closed_event_count,
+        recompute_token_event_count=recompute_token_event_count,
+        full_recompute_token_event_count=full_recompute_token_event_count,
+        timing_event_count=timing_event_count,
+    )
+
+
 def _metrics_from_stats(stats: _BenchStats) -> tuple[StaleKvBenchMetric, ...]:
     stale_rate = _ratio_percent(stats.stale_answer_count, stats.answer_count)
     false_hit_rate = _ratio_percent(stats.stale_cached_answer_count, stats.cached_answer_count)
@@ -870,6 +1180,74 @@ def _metrics_from_stats(stats: _BenchStats) -> tuple[StaleKvBenchMetric, ...]:
     )
 
 
+def _evidence_metrics_from_stats(stats: _EvidenceStats) -> tuple[StaleKvBenchMetric, ...]:
+    return (
+        StaleKvBenchMetric(
+            name="answer_provenance_coverage_percent",
+            label="Answer Provenance Coverage",
+            value=_ratio_percent(stats.answer_with_both_refs_count, stats.answer_event_count),
+            unit="percent_of_answer_events",
+            event_count=stats.answer_event_count,
+            basis="direct" if stats.answer_event_count > 0 else "unavailable",
+            explanation="Answer events with both expected and observed source refs.",
+        ),
+        StaleKvBenchMetric(
+            name="cache_hit_coverage_percent",
+            label="Cache-Hit Coverage",
+            value=_ratio_percent(stats.answer_with_cache_hit_count, stats.answer_event_count),
+            unit="percent_of_answer_events",
+            event_count=stats.answer_event_count,
+            basis="direct" if stats.answer_event_count > 0 else "unavailable",
+            explanation="Answer events with used_kv_blocks/cache_hits evidence.",
+        ),
+        StaleKvBenchMetric(
+            name="cache_outcome_coverage_percent",
+            label="Cache Outcome Coverage",
+            value=_ratio_percent(stats.answer_with_cache_outcome_count, stats.answer_event_count),
+            unit="percent_of_answer_events",
+            event_count=stats.answer_event_count,
+            basis="direct" if stats.answer_event_count > 0 else "unavailable",
+            explanation="Answer events with runtime_outcome/cache_outcome evidence.",
+        ),
+        StaleKvBenchMetric(
+            name="kv_provenance_coverage_percent",
+            label="KV Provenance Coverage",
+            value=_ratio_percent(stats.kv_write_with_source_refs_count, stats.kv_write_event_count),
+            unit="percent_of_kv_write_events",
+            event_count=stats.kv_write_event_count,
+            basis="direct" if stats.kv_write_event_count > 0 else "unavailable",
+            explanation="KV write events with source_refs/provenance evidence.",
+        ),
+        StaleKvBenchMetric(
+            name="kv_token_coverage_percent",
+            label="KV Token Coverage",
+            value=_ratio_percent(stats.kv_write_with_tokens_count, stats.kv_write_event_count),
+            unit="percent_of_kv_write_events",
+            event_count=stats.kv_write_event_count,
+            basis="direct" if stats.kv_write_event_count > 0 else "unavailable",
+            explanation="KV write events with reusable token counts.",
+        ),
+        StaleKvBenchMetric(
+            name="recompute_evidence_coverage_percent",
+            label="Recompute Evidence Coverage",
+            value=_ratio_percent(stats.recompute_token_event_count, stats.answer_event_count),
+            unit="percent_of_answer_events",
+            event_count=stats.answer_event_count,
+            basis="direct" if stats.answer_event_count > 0 else "unavailable",
+            explanation="Answer events with recompute token evidence.",
+        ),
+        StaleKvBenchMetric(
+            name="timing_coverage_percent",
+            label="Timing Coverage",
+            value=_ratio_percent(stats.timing_event_count, stats.answer_event_count),
+            unit="percent_of_answer_events",
+            event_count=stats.answer_event_count,
+            basis="direct" if stats.answer_event_count > 0 else "unavailable",
+            explanation="Answer events with TTFT/prefill/latency timing evidence.",
+        ),
+    )
+
+
 def _recommendations_from_stats(stats: _BenchStats) -> tuple[dict[str, str], ...]:
     recommendations: list[dict[str, str]] = []
     if stats.stale_answer_count > 0:
@@ -928,6 +1306,189 @@ def _recommendations_from_stats(stats: _BenchStats) -> tuple[dict[str, str], ...
             }
         )
     return tuple(recommendations)
+
+
+def _evidence_checks_from_stats(stats: _EvidenceStats) -> tuple[dict[str, str], ...]:
+    return (
+        _evidence_check(
+            name="source_versions_present",
+            passed=stats.source_version_event_count > 0,
+            warning=False,
+            evidence=f"{stats.source_version_event_count} source version events",
+            remediation="Emit source_version/source_update events with source_id, kind, and version.",
+        ),
+        _evidence_check(
+            name="source_mutations_present",
+            passed=stats.source_mutation_event_count > 0,
+            warning=False,
+            evidence=f"{stats.source_mutation_event_count} source mutation events",
+            remediation="Emit source_mutation events after repo-file edits, document drift, or tool reruns.",
+        ),
+        _evidence_check(
+            name="kv_writes_present",
+            passed=stats.kv_write_event_count > 0,
+            warning=False,
+            evidence=f"{stats.kv_write_event_count} KV/cache write events",
+            remediation="Emit kv_write/cache_write events when reusable KV or prefix blocks are stored.",
+        ),
+        _evidence_check(
+            name="kv_source_refs_present",
+            passed=_ratio_percent(
+                stats.kv_write_with_source_refs_count,
+                stats.kv_write_event_count,
+            )
+            >= 80.0,
+            warning=False,
+            evidence=(
+                f"{stats.kv_write_with_source_refs_count}/{stats.kv_write_event_count} "
+                "KV writes have source refs"
+            ),
+            remediation="Attach source_refs/provenance to KV/cache write events.",
+        ),
+        _evidence_check(
+            name="answer_events_present",
+            passed=stats.answer_event_count > 0,
+            warning=False,
+            evidence=f"{stats.answer_event_count} answer events",
+            remediation="Emit answer/response events for every generated agent answer.",
+        ),
+        _evidence_check(
+            name="answer_source_refs_present",
+            passed=_ratio_percent(
+                stats.answer_with_both_refs_count,
+                stats.answer_event_count,
+            )
+            >= 80.0,
+            warning=False,
+            evidence=(
+                f"{stats.answer_with_both_refs_count}/{stats.answer_event_count} "
+                "answers have expected and observed refs"
+            ),
+            remediation="Attach expected_source_refs and answer_source_refs to answer events.",
+        ),
+        _evidence_check(
+            name="cache_hit_evidence_present",
+            passed=stats.answer_with_cache_hit_count > 0 or stats.answer_with_cache_outcome_count > 0,
+            warning=False,
+            evidence=(
+                f"{stats.answer_with_cache_hit_count} answers have KV hits; "
+                f"{stats.answer_with_cache_outcome_count} have cache outcomes"
+            ),
+            remediation="Emit used_kv_blocks/cache_hits or runtime_outcome/cache_outcome on answers.",
+        ),
+        _evidence_check(
+            name="recompute_cost_evidence_present",
+            passed=stats.recompute_token_event_count > 0
+            and stats.full_recompute_token_event_count > 0,
+            warning=True,
+            evidence=(
+                f"{stats.recompute_token_event_count} recompute-token events; "
+                f"{stats.full_recompute_token_event_count} full-prefill baselines"
+            ),
+            remediation="Emit recompute_tokens and full_recompute_tokens to price fail-closed repair.",
+        ),
+        _evidence_check(
+            name="timing_evidence_present",
+            passed=stats.timing_event_count > 0,
+            warning=True,
+            evidence=f"{stats.timing_event_count} answer events have timing",
+            remediation="Emit TTFT, prefill, or request latency fields for runtime economics.",
+        ),
+    )
+
+
+def _evidence_status(checks: tuple[dict[str, str], ...]) -> StaleKvBenchStatus:
+    if any(check["status"] == "fail" for check in checks):
+        return "fail"
+    if any(check["status"] == "warn" for check in checks):
+        return "warn"
+    return "pass"
+
+
+def _evidence_recommendations_from_stats(stats: _EvidenceStats) -> tuple[dict[str, str], ...]:
+    recommendations: list[dict[str, str]] = []
+    if stats.source_mutation_event_count == 0:
+        recommendations.append(
+            {
+                "priority": "high",
+                "title": "Add mutable-source version events",
+                "rationale": "Without source mutations, stale-KV correctness cannot be tested.",
+            }
+        )
+    if stats.kv_write_event_count == 0 or stats.kv_write_with_source_refs_count == 0:
+        recommendations.append(
+            {
+                "priority": "high",
+                "title": "Attach source provenance to KV/cache writes",
+                "rationale": (
+                    "The benchmark needs to know which document, repo file, tool result, "
+                    "or memory version each reusable KV block depends on."
+                ),
+            }
+        )
+    if _ratio_percent(stats.answer_with_both_refs_count, stats.answer_event_count) < 80.0:
+        recommendations.append(
+            {
+                "priority": "high",
+                "title": "Export expected and observed answer source refs",
+                "rationale": (
+                    "Stale-answer rate needs both the fresh source version and the source "
+                    "version reflected by the answer."
+                ),
+            }
+        )
+    if stats.answer_with_cache_hit_count == 0 and stats.answer_with_cache_outcome_count == 0:
+        recommendations.append(
+            {
+                "priority": "high",
+                "title": "Export cache-hit or cache-outcome evidence",
+                "rationale": "False-hit rate cannot be computed without cache-hit evidence.",
+            }
+        )
+    if stats.recompute_token_event_count == 0 or stats.timing_event_count == 0:
+        recommendations.append(
+            {
+                "priority": "medium",
+                "title": "Add recompute and timing fields for runtime economics",
+                "rationale": (
+                    "Correctness failures justify attention, but recompute/timing evidence "
+                    "decides whether a new runtime contract is worth building."
+                ),
+            }
+        )
+    if not recommendations:
+        recommendations.append(
+            {
+                "priority": "low",
+                "title": "Run stale-kv-suite on this trace",
+                "rationale": (
+                    "The trace has enough evidence to support stale-answer and false-hit metrics."
+                ),
+            }
+        )
+    return tuple(recommendations)
+
+
+def _evidence_check(
+    *,
+    name: str,
+    passed: bool,
+    warning: bool,
+    evidence: str,
+    remediation: str,
+) -> dict[str, str]:
+    if passed:
+        status = "pass"
+    elif warning:
+        status = "warn"
+    else:
+        status = "fail"
+    return {
+        "name": name,
+        "status": status,
+        "evidence": evidence,
+        "remediation": remediation,
+    }
 
 
 def _suite_metrics_from_reports(
@@ -1199,6 +1760,10 @@ def _first_value(event: dict[str, Any], keys: Iterable[str]) -> Any:
     return None
 
 
+def _has_any_value(event: dict[str, Any], keys: Iterable[str]) -> bool:
+    return any(_first_value(event, (key,)) is not None for key in keys)
+
+
 def _first_string(event: dict[str, Any], keys: Iterable[str]) -> str | None:
     value = _first_value(event, keys)
     if isinstance(value, str) and value.strip():
@@ -1280,6 +1845,13 @@ def _assert_stale_kv_suite_artifacts_safe(report: StaleKvBenchSuiteReport) -> No
     _assert_artifact_paths_safe(
         tuple(report.outputs.values()),
         artifact_name="stale KV benchmark suite report",
+    )
+
+
+def _assert_stale_kv_evidence_artifacts_safe(report: StaleKvEvidenceReport) -> None:
+    _assert_artifact_paths_safe(
+        tuple(report.outputs.values()),
+        artifact_name="stale KV evidence check",
     )
 
 

@@ -6,7 +6,11 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from locality.cli import app
-from locality.stale_kv_bench import run_stale_kv_bench, run_stale_kv_bench_suite
+from locality.stale_kv_bench import (
+    run_stale_kv_bench,
+    run_stale_kv_bench_suite,
+    run_stale_kv_evidence_check,
+)
 
 
 def test_stale_kv_bench_counts_stale_answers_and_reads(tmp_path: Path) -> None:
@@ -286,6 +290,65 @@ def test_stale_kv_bench_suite_cli_writes_report(tmp_path: Path) -> None:
     assert (tmp_path / "suite-out" / "stale_kv_bench_suite_report.md").exists()
 
 
+def test_stale_kv_evidence_check_passes_for_instrumented_trace(tmp_path: Path) -> None:
+    scenario = _write_stale_kv_scenario(tmp_path)
+    out = tmp_path / "evidence-out"
+
+    report = run_stale_kv_evidence_check(trace_path=scenario, out_dir=out)
+    payload = json.loads((out / "stale_kv_evidence_check.json").read_text(encoding="utf-8"))
+    metrics = {metric["name"]: metric for metric in payload["metrics"]}
+
+    assert report.status == "warn"
+    assert _checks_by_name(payload)["source_mutations_present"]["status"] == "pass"
+    assert _checks_by_name(payload)["answer_source_refs_present"]["status"] == "pass"
+    assert _checks_by_name(payload)["timing_evidence_present"]["status"] == "warn"
+    assert metrics["answer_provenance_coverage_percent"]["value"] == 100.0
+    assert metrics["cache_hit_coverage_percent"]["value"] == 100.0
+    assert metrics["kv_provenance_coverage_percent"]["value"] == 100.0
+
+
+def test_stale_kv_evidence_check_fails_for_weak_trace(tmp_path: Path) -> None:
+    trace = tmp_path / "weak.jsonl"
+    _write_jsonl(
+        trace,
+        [
+            {
+                "event_type": "llm_answer",
+                "request_id": "req-no-evidence",
+                "prompt_text": "raw prompt must not leak",
+            }
+        ],
+    )
+
+    report = run_stale_kv_evidence_check(trace_path=trace, out_dir=tmp_path / "weak-out")
+    payload = json.loads(
+        (tmp_path / "weak-out" / "stale_kv_evidence_check.json").read_text(encoding="utf-8")
+    )
+    checks = _checks_by_name(payload)
+
+    assert report.status == "fail"
+    assert checks["source_versions_present"]["status"] == "fail"
+    assert checks["kv_writes_present"]["status"] == "fail"
+    assert checks["answer_events_present"]["status"] == "pass"
+    assert "raw prompt must not leak" not in json.dumps(payload)
+
+
+def test_stale_kv_evidence_cli_writes_report(tmp_path: Path) -> None:
+    scenario = _write_stale_kv_scenario(tmp_path)
+    out = tmp_path / "evidence-cli-out"
+
+    result = CliRunner().invoke(
+        app,
+        ["stale-kv-evidence", "--trace", str(scenario), "--out", str(out)],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Locality Stale KV Evidence" in result.output
+    assert "answer_source_refs_present" in result.output
+    assert (out / "stale_kv_evidence_check.json").exists()
+    assert (out / "stale_kv_evidence_check.md").exists()
+
+
 def _write_stale_kv_scenario(tmp_path: Path) -> Path:
     scenario = tmp_path / "scenario.jsonl"
     _write_jsonl(
@@ -391,3 +454,17 @@ def _write_jsonl(path: Path, rows: list[dict[str, object]]) -> None:
         "\n".join(json.dumps(row, sort_keys=True) for row in rows) + "\n",
         encoding="utf-8",
     )
+
+
+def _checks_by_name(payload: dict[str, object]) -> dict[str, dict[str, str]]:
+    checks = payload["checks"]
+    assert isinstance(checks, list)
+    return {
+        str(check["name"]): {
+            "status": str(check["status"]),
+            "evidence": str(check["evidence"]),
+            "remediation": str(check["remediation"]),
+        }
+        for check in checks
+        if isinstance(check, dict)
+    }
