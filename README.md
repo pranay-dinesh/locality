@@ -208,6 +208,16 @@ This writes sanitized adapter events where `allow_reuse` becomes `reuse` and
 oracle-denied cache hits become `recompute`, `reject`, or `invalidate` according
 to the selected deny policy. It is still a harness, not a vLLM/SGLang patch.
 
+To export a shareable adapter integration contract packet:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-adapter-contract --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_adapter_contract_demo --strict
+```
+
+This writes `adapter_contract.json`, `adapter_openapi.json`, deterministic
+conformance examples, and a hash manifest that an adapter implementer can use
+without reading Locality internals.
+
 To expose the same adapter action contract over HTTP:
 
 ```powershell
@@ -1285,6 +1295,7 @@ packs, and live validation packets.
 | `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
+| `locality stale-kv-adapter-contract` | Export a shareable adapter contract packet with OpenAPI schema, deterministic examples, and hash manifest. |
 | `locality stale-kv-adapter-server` | Run a local HTTP sidecar exposing `POST /v1/stale-kv/adapt` for runtime adapters to fetch concrete fail-closed actions. |
 | `locality stale-kv-adapter-conformance` | Probe a live adapter endpoint with deterministic stale/fresh/missing-evidence cases and fail unless runtime actions match the contract. |
 | `locality stale-kv-oracle-replay` | Counterfactually replay trace cache hits through the oracle and count stale answers enforcement would prevent. |
@@ -1652,6 +1663,7 @@ src/locality/
   stale_kv_namespace.py      Executable source-version namespace key audit
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
+  stale_kv_adapter_contract.py Shareable adapter contract packet export
   stale_kv_adapter_conformance.py Live adapter endpoint conformance probes
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay
   stale_kv_oracle_enforce.py Before/after enforced trace transform
