@@ -73,6 +73,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-workflow",
     "stale-kv-probe",
     "stale-kv-native-merge",
+    "stale-kv-guard-sim",
     "trace-check",
     "policy-pack",
     "policy-pack-check",

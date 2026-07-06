@@ -97,6 +97,11 @@ from locality.stale_kv_contract import (
     stale_kv_freshness_contract_report_to_dict,
     validate_stale_kv_freshness_contract,
 )
+from locality.stale_kv_guard import (
+    StaleKvGuardSimReport,
+    run_stale_kv_guard_sim,
+    stale_kv_guard_sim_report_to_dict,
+)
 from locality.stale_kv_native import (
     StaleKvNativeMergeReport,
     run_stale_kv_native_merge,
@@ -268,6 +273,7 @@ DEFAULT_STALE_KV_CONTRACT_OUT = Path("reports") / "stale_kv_contract"
 DEFAULT_STALE_KV_WORKFLOW_OUT = Path("reports") / "stale_kv_workflow"
 DEFAULT_STALE_KV_PROBE_OUT = Path("reports") / "stale_kv_probe"
 DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
+DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1160,6 +1166,40 @@ def stale_kv_native_merge_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-guard-sim")
+def stale_kv_guard_sim_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized stale-KV scenario file or directory to simulate fail-closed decisions.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_GUARD_SIM_OUT,
+        "--out",
+        help="Output directory for stale_kv_guard_sim_report.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when the guard would invalidate, recompute, or investigate hits.",
+    ),
+) -> None:
+    """Simulate fail-closed reuse/invalidate/recompute decisions for cache hits."""
+
+    try:
+        report = run_stale_kv_guard_sim(trace_path=trace, out_dir=out)
+    except ValueError as exc:
+        console.print(f"[red]Stale KV guard simulation failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV guard simulation failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_guard_sim_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1722,6 +1762,41 @@ def _print_stale_kv_native_merge_report(report: StaleKvNativeMergeReport) -> Non
         table.add_row("Native Hits", str(summary.get("native_hit_count", 0)))
         table.add_row("Native Stores", str(summary.get("native_store_count", 0)))
         table.add_row("Upgraded Answers", str(summary.get("upgraded_answer_count", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_guard_sim_report(report: StaleKvGuardSimReport) -> None:
+    payload = stale_kv_guard_sim_report_to_dict(report)
+    table = Table(title="Locality Stale KV Guard Simulation")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Cache Decisions", str(summary.get("cache_decision_count", 0)))
+        table.add_row("Reuse", str(summary.get("reuse_decision_count", 0)))
+        table.add_row("Invalidate", str(summary.get("invalidate_decision_count", 0)))
+        table.add_row("Recompute", str(summary.get("recompute_decision_count", 0)))
+        table.add_row("Investigate", str(summary.get("investigate_decision_count", 0)))
+        table.add_row(
+            "Preventable Stale Answers",
+            str(summary.get("preventable_stale_answer_count", 0)),
+        )
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")

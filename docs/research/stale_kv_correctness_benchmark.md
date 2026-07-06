@@ -106,6 +106,12 @@ version, and block identifiers, and reruns the workflow. It upgrades inferred or
 black-box cache-hit evidence into runtime-observed cache-event evidence, but it
 does not mutate the runtime and it still depends on adapter correctness.
 
+`locality stale-kv-guard-sim` is the read-only enforcement rehearsal. It walks
+source versions, KV writes, and answer cache hits, then emits the action a
+fail-closed runtime adapter would take: `reuse`, `invalidate`, `recompute`, or
+`investigate`. This is not a production optimizer; it is the smallest artifact
+that turns stale-KV evidence into enforceable runtime decisions.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -143,14 +149,16 @@ scenario IDs.
    endpoint when ready.
 3. If the runtime exports cache events, run
    `locality stale-kv-native-merge --scenarios <scenario_dir> --native-events <events.jsonl>`.
-4. For already-normalized native runtime traces, run
+4. Simulate the fail-closed decisions with
+   `locality stale-kv-guard-sim --trace <scenario_dir>`.
+5. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-5. If the decision is `instrument_more`, add missing source, KV, answer,
+6. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-6. If the decision is `fix_contract`, strengthen the freshness contract first.
-7. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+7. If the decision is `fix_contract`, strengthen the freshness contract first.
+8. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-8. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+9. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-9. Treat bundled examples as workflow fixtures only; breakthrough claims require
+10. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

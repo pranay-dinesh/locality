@@ -173,6 +173,16 @@ This upgrades inferred or black-box cache-hit evidence into direct
 runtime-observed cache-hit evidence when request ids and KV block ids line up.
 It still does not mutate the serving runtime.
 
+To see the concrete fail-closed decisions a runtime adapter would need to
+enforce:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-guard-sim --trace data\stale_kv_bench_examples\mutating_rag.jsonl --out reports\stale_kv_guard_sim_demo
+```
+
+This emits read-only `reuse`, `invalidate`, `recompute`, or `investigate`
+decisions for observed cache hits.
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1179,6 +1189,7 @@ packs, and live validation packets.
 | `locality stale-kv-workflow` | Run evidence, contract, and suite checks together and emit a single kill/prototype/collect-more decision packet. |
 | `locality stale-kv-probe` | Prepare or execute a black-box OpenAI-compatible canary probe that writes sanitized stale-KV workflow evidence. |
 | `locality stale-kv-native-merge` | Join native runtime cache store/hit/miss events to sanitized stale-KV scenarios, hash identifiers, and rerun the decision workflow with direct cache-event evidence. |
+| `locality stale-kv-guard-sim` | Simulate read-only fail-closed `reuse`, `invalidate`, `recompute`, or `investigate` decisions for cache hits before building a runtime adapter. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
