@@ -116,6 +116,11 @@ from locality.stale_kv_capability_adversary import (
     run_stale_kv_capability_adversary_suite,
     stale_kv_capability_adversary_report_to_dict,
 )
+from locality.stale_kv_capability_native import (
+    StaleKvCapabilityNativeReport,
+    run_stale_kv_capability_native_bridge,
+    stale_kv_capability_native_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -399,6 +404,7 @@ DEFAULT_STALE_KV_CAPABILITY_CONTRACT_OUT = Path("reports") / "stale_kv_capabilit
 DEFAULT_STALE_KV_CAPABILITY_RUNTIME_OUT = Path("reports") / "stale_kv_capability_runtime"
 DEFAULT_STALE_KV_CAPABILITY_PROOF_OUT = Path("reports") / "stale_kv_capability_proof"
 DEFAULT_STALE_KV_CAPABILITY_ADVERSARY_OUT = Path("reports") / "stale_kv_capability_adversary"
+DEFAULT_STALE_KV_CAPABILITY_NATIVE_OUT = Path("reports") / "stale_kv_capability_native"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1663,6 +1669,55 @@ def stale_kv_capability_adversary_suite_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_adversary_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-native-bridge")
+def stale_kv_capability_native_bridge_cmd(
+    native_events: Path = typer.Option(
+        ...,
+        "--native-events",
+        help="JSON/JSONL file or directory with runtime-native KV/cache/source/outcome events.",
+    ),
+    capability_events: Path = typer.Option(
+        ...,
+        "--capability-events",
+        help="JSON/JSONL file or directory with proof-carrying capability hook events.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_NATIVE_OUT,
+        "--out",
+        help="Output directory for normalized trace and nested capability proof packet.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the normalized native/capability trace passes proof.",
+    ),
+) -> None:
+    """Bridge native runtime cache logs and capability hook logs into a proof packet."""
+
+    try:
+        report = run_stale_kv_capability_native_bridge(
+            native_events_path=native_events,
+            capability_events_path=capability_events,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability native bridge failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability native bridge failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_native_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3419,6 +3474,46 @@ def _print_stale_kv_capability_adversary_report(
     console.print(f"Report: {report.outputs['markdown']}")
     console.print(f"Results: {report.outputs['results_jsonl']}")
     console.print(f"Generated traces: {report.generated_trace_dir}")
+
+
+def _print_stale_kv_capability_native_report(
+    report: StaleKvCapabilityNativeReport,
+) -> None:
+    payload = stale_kv_capability_native_report_to_dict(report)
+    table = Table(title="Locality Stale KV Capability Native Bridge")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Native Events", str(summary.get("native_event_count", 0)))
+        table.add_row("Capability Events", str(summary.get("capability_event_count", 0)))
+        table.add_row("Normalized Events", str(summary.get("normalized_event_count", 0)))
+        table.add_row("Native KV Writes", str(summary.get("native_kv_write_count", 0)))
+        table.add_row("Native Cache Reads", str(summary.get("native_cache_read_count", 0)))
+        table.add_row("Native Evicts", str(summary.get("native_evict_count", 0)))
+        table.add_row("Source Mutations", str(summary.get("source_mutation_count", 0)))
+        table.add_row("Capability Checks", str(summary.get("capability_check_count", 0)))
+        table.add_row("Invalid Capabilities", str(summary.get("invalid_capability_count", 0)))
+        table.add_row("Nested Proof", str(summary.get("proof_status", "")))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Normalized trace: {report.outputs['normalized_trace_jsonl']}")
+    console.print(f"Proof: {report.proof_report.outputs['markdown']}")
 
 
 def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:
