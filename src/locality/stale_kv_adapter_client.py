@@ -91,7 +91,7 @@ class StaleKvAdapterClientCheckReport:
 
 
 @dataclass(frozen=True)
-class _AdapterClientCallResult:
+class AdapterClientActionResult:
     event: AdapterReplayEvent
     fail_closed_transport: bool = False
     malformed_response: bool = False
@@ -113,7 +113,7 @@ def stale_kv_adapter_client_action(
     enforce mode returns a fail-closed action instead of allowing reuse.
     """
 
-    return _stale_kv_adapter_client_call(
+    return stale_kv_adapter_client_call(
         payload,
         required_fields=required_fields,
         target_url=target_url,
@@ -121,6 +121,28 @@ def stale_kv_adapter_client_action(
         deny_policy=deny_policy,
         timeout_seconds=timeout_seconds,
     ).event
+
+
+def stale_kv_adapter_client_call(
+    payload: dict[str, Any],
+    *,
+    required_fields: tuple[str, ...],
+    target_url: str | None = None,
+    mode: AdapterMode = "enforce",
+    deny_policy: AdapterDenyPolicy = "recompute",
+    timeout_seconds: float = 5.0,
+) -> AdapterClientActionResult:
+    """Return a runtime action plus client-side fallback diagnostics."""
+
+    endpoint = _adapter_endpoint(target_url) if target_url and target_url.strip() else None
+    return _stale_kv_adapter_client_call(
+        payload,
+        required_fields=required_fields,
+        target_url=endpoint,
+        mode=mode,
+        deny_policy=deny_policy,
+        timeout_seconds=timeout_seconds,
+    )
 
 
 def run_stale_kv_adapter_client_check(
@@ -386,10 +408,10 @@ def _stale_kv_adapter_client_call(
     mode: AdapterMode,
     deny_policy: AdapterDenyPolicy,
     timeout_seconds: float,
-) -> _AdapterClientCallResult:
+) -> AdapterClientActionResult:
     sanitized_payload = _adapter_request_payload(payload, required_fields=required_fields)
     if target_url is None:
-        return _AdapterClientCallResult(
+        return AdapterClientActionResult(
             adapt_stale_kv_reuse(
                 sanitized_payload,
                 required_fields=required_fields,
@@ -400,7 +422,7 @@ def _stale_kv_adapter_client_call(
     try:
         response = _post_json(target_url, sanitized_payload, timeout_seconds=timeout_seconds)
     except (OSError, urllib.error.URLError):
-        return _AdapterClientCallResult(
+        return AdapterClientActionResult(
             _fail_closed_event(
                 sanitized_payload,
                 mode=mode,
@@ -417,7 +439,7 @@ def _stale_kv_adapter_client_call(
             expected_mode=mode,
         )
     except (json.JSONDecodeError, ValueError):
-        return _AdapterClientCallResult(
+        return AdapterClientActionResult(
             _fail_closed_event(
                 sanitized_payload,
                 mode=mode,
@@ -427,7 +449,7 @@ def _stale_kv_adapter_client_call(
             ),
             malformed_response=True,
         )
-    return _AdapterClientCallResult(event)
+    return AdapterClientActionResult(event)
 
 
 def _adapter_request_payload(

@@ -149,6 +149,11 @@ from locality.stale_kv_oracle_stress import (
     run_stale_kv_oracle_stress,
     stale_kv_oracle_stress_report_to_dict,
 )
+from locality.stale_kv_runtime_hook import (
+    StaleKvRuntimeHookCheckReport,
+    run_stale_kv_runtime_hook_check,
+    stale_kv_runtime_hook_check_report_to_dict,
+)
 from locality.stale_kv_oracle_replay import (
     StaleKvOracleReplayReport,
     run_stale_kv_oracle_replay,
@@ -331,6 +336,7 @@ DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
 DEFAULT_STALE_KV_ADAPTER_CLIENT_CHECK_OUT = Path("reports") / "stale_kv_adapter_client_check"
+DEFAULT_STALE_KV_RUNTIME_HOOK_OUT = Path("reports") / "stale_kv_runtime_hook"
 DEFAULT_STALE_KV_ADAPTER_CONFORMANCE_OUT = Path("reports") / "stale_kv_adapter_conformance"
 DEFAULT_STALE_KV_ADAPTER_CONTRACT_OUT = Path("reports") / "stale_kv_adapter_contract"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
@@ -1472,6 +1478,74 @@ def stale_kv_adapter_client_check_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-runtime-hook-check")
+def stale_kv_runtime_hook_check_cmd(
+    request: Path = typer.Option(
+        ...,
+        "--request",
+        help="JSON/JSONL runtime cache-hit request file to verify before KV reuse.",
+    ),
+    target_url: Optional[str] = typer.Option(
+        None,
+        "--target-url",
+        help="Optional adapter base URL or full /v1/stale-kv/adapt endpoint. Omit for in-process reference mode.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_RUNTIME_HOOK_OUT,
+        "--out",
+        help="Output directory for runtime hook report and sanitized decisions.",
+    ),
+    mode: Literal["observe", "enforce"] = typer.Option(
+        "enforce",
+        "--mode",
+        help="Hook mode: observe records risky reuse; enforce blocks stale or ambiguous reuse.",
+    ),
+    deny_policy: Literal["recompute", "reject", "invalidate"] = typer.Option(
+        "recompute",
+        "--deny-policy",
+        help="Runtime action for stale, ambiguous, or fail-closed cache hits in enforce mode.",
+    ),
+    timeout_seconds: float = typer.Option(
+        5.0,
+        "--timeout-seconds",
+        min=0.1,
+        help="Per-request adapter timeout when --target-url is supplied.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the runtime hook check passes without warnings.",
+    ),
+) -> None:
+    """Verify a stale-KV runtime hook blocks unsafe reuse before cache hit reuse."""
+
+    try:
+        report = run_stale_kv_runtime_hook_check(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+            target_url=target_url,
+            mode=mode,
+            deny_policy=deny_policy,
+            timeout_seconds=timeout_seconds,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV runtime hook check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV runtime hook check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_runtime_hook_check_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-replay")
 def stale_kv_oracle_replay_cmd(
     trace: Path = typer.Option(
@@ -2557,6 +2631,49 @@ def _print_stale_kv_adapter_client_check_report(
         table.add_row("Reject Actions", str(summary.get("adapter_reject_count", 0)))
         table.add_row("Invalidate Actions", str(summary.get("adapter_invalidate_count", 0)))
         table.add_row("Contract Violations", str(summary.get("adapter_violation_count", 0)))
+        table.add_row("Tokens Recomputed", str(summary.get("tokens_recomputed", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_runtime_hook_check_report(
+    report: StaleKvRuntimeHookCheckReport,
+) -> None:
+    payload = stale_kv_runtime_hook_check_report_to_dict(report)
+    table = Table(title="Locality Stale KV Runtime Hook")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    table.add_row("Mode", str(payload.get("mode", "")))
+    table.add_row("Deny Policy", str(payload.get("deny_policy", "")))
+    table.add_row("Target", str(payload.get("target_url", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Requests", str(summary.get("request_count", 0)))
+        table.add_row("Remote Calls", str(summary.get("remote_request_count", 0)))
+        table.add_row("Local Decisions", str(summary.get("local_decision_count", 0)))
+        table.add_row("Reuse Allowed", str(summary.get("reuse_allowed_count", 0)))
+        table.add_row("Reuse Blocked", str(summary.get("reuse_blocked_count", 0)))
+        table.add_row("Stale Reuse Prevented", str(summary.get("stale_reuse_prevented_count", 0)))
+        table.add_row("Observed Risky Reuse", str(summary.get("observed_risky_reuse_count", 0)))
+        table.add_row("Unsafe Reuse", str(summary.get("unsafe_reuse_count", 0)))
+        table.add_row("Contract Mismatches", str(summary.get("contract_mismatch_count", 0)))
+        table.add_row("Transport Fallbacks", str(summary.get("fail_closed_transport_count", 0)))
+        table.add_row("Fresh Reuse Blocked", str(summary.get("fresh_reuse_blocked_count", 0)))
         table.add_row("Tokens Recomputed", str(summary.get("tokens_recomputed", 0)))
     console.print(table)
 
