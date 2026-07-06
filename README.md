@@ -304,6 +304,19 @@ KV writes, capability checks, KV hits, runtime outcomes, source mutations, and
 evictions. It also requires a sanitized runtime label for `vllm`, `sglang`, or
 `lmcache`, so a passing report is tied to the patched path that emitted it.
 
+To exercise a runnable LMCache-style external KV patch prototype:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-lmcache-shim-check --request data\stale_kv_lmcache_examples\fresh_then_stale_requests.jsonl --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_lmcache_shim_demo --strict
+```
+
+This shim stores a proof-carrying `kvc-v1-*` capability beside an external KV
+block, runs the capability guard before an LMCache-style read, emits
+`lmcache_store`/`lmcache_hit`/`lmcache_evict` native events plus capability hook
+events, and then runs the patch acceptance gate with `--runtime lmcache`. It is
+still a prototype shim, not an upstream LMCache patch, but it proves the
+store/retrieve/evict semantics end to end on a mutable external-KV boundary.
+
 To call the same decision logic as a runtime-facing oracle:
 
 ```powershell
@@ -1488,6 +1501,7 @@ packs, and live validation packets.
 | `locality stale-kv-capability-native-bridge` | Normalize native runtime KV logs and capability hook logs into a shareable capability proof packet. |
 | `locality stale-kv-capability-patch-kit` | Export a provider-neutral vLLM/SGLang/LMCache patch kit with hook interface, event schema, outlines, and manifest. |
 | `locality stale-kv-capability-patch-acceptance` | Run the native bridge/proof packet plus patch-kit event coverage checks on logs from a patched runtime. |
+| `locality stale-kv-lmcache-shim-check` | Exercise a runnable LMCache-style external KV capability shim and prove its emitted logs pass patch acceptance. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-adapter-client-check` | Exercise the reference runtime-hook client, including sanitized outbound payloads and fail-closed fallback actions. |
@@ -1873,6 +1887,7 @@ src/locality/
   stale_kv_capability_native.py Native runtime/capability log bridge
   stale_kv_capability_patch_kit.py Runtime implementer patch kit exporter
   stale_kv_capability_patch_acceptance.py Patched runtime acceptance gate
+  stale_kv_lmcache_shim.py  LMCache-style external KV capability shim
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
   stale_kv_adapter_client.py Reference runtime-hook client and fail-closed fallback
@@ -1924,6 +1939,9 @@ data/stale_kv_native_events_examples/
 data/stale_kv_namespace_examples/
   source_version_rotation.jsonl  Complete freshness namespace rotation fixture
   capability_revocation.jsonl    Source-to-KV revocation index fixture
+
+data/stale_kv_lmcache_examples/
+  fresh_then_stale_requests.jsonl LMCache shim fresh/stale fixture
 
 data/stale_kv_oracle_examples/
   deny_stale_reuse_request.jsonl  Runtime oracle deny-reuse request fixture
