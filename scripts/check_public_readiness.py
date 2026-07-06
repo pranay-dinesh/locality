@@ -79,6 +79,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-oracle-replay",
     "stale-kv-oracle-enforce",
     "stale-kv-oracle-stress",
+    "stale-kv-oracle-faults",
     "stale-kv-oracle-server",
     "trace-check",
     "policy-pack",

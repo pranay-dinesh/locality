@@ -227,6 +227,16 @@ This passes only when every generated stale KV reuse is denied, every generated
 fresh reuse is preserved, oracle errors are zero, and the enforced stale-answer
 rate is `0%`.
 
+To fault-inject the oracle request boundary adapters will call:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-oracle-faults --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_oracle_faults_demo --strict
+```
+
+This generates clean, stale, namespace-drift, missing-namespace, and incomplete
+source/KV-evidence requests. It passes only when clean reuse is allowed and every
+ambiguous or stale reuse fails closed with `enforce=true`.
+
 For adapter experiments, run the read-only HTTP sidecar:
 
 ```powershell
@@ -1248,6 +1258,7 @@ packs, and live validation packets.
 | `locality stale-kv-oracle-replay` | Counterfactually replay trace cache hits through the oracle and count stale answers enforcement would prevent. |
 | `locality stale-kv-oracle-enforce` | Write an oracle-enforced sanitized trace and compare original versus enforced stale-KV benchmark metrics. |
 | `locality stale-kv-oracle-stress` | Generate deterministic stale/fresh source-version cache-hit cases and fail unless oracle enforcement catches stale reuse without blocking fresh reuse. |
+| `locality stale-kv-oracle-faults` | Fault-inject the oracle request boundary and fail unless stale, drifted, missing, or incomplete reuse requests fail closed. |
 | `locality stale-kv-oracle-server` | Run a local read-only HTTP oracle sidecar exposing `POST /v1/stale-kv/decide` for adapter experiments. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
@@ -1611,6 +1622,7 @@ src/locality/
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay
   stale_kv_oracle_enforce.py Before/after enforced trace transform
   stale_kv_oracle_stress.py  Deterministic stale/fresh oracle stress suite
+  stale_kv_oracle_faults.py  Oracle request-boundary fault injection
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search

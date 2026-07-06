@@ -144,6 +144,12 @@ reuses are preserved, oracle errors are zero, and the enforced stale-answer rate
 ends at `0%`. This is still synthetic; it is meant to harden the contract before
 building a live adapter.
 
+`locality stale-kv-oracle-faults` exercises the adapter request boundary. It
+generates clean controls plus stale source versions, namespace-field drift,
+missing namespace fields, and incomplete source/KV evidence. Passing means clean
+reuse is allowed and every stale or ambiguous reuse request returns an
+`enforce=true` deny decision with the expected diagnostic field.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -193,14 +199,16 @@ scenario IDs.
    `locality stale-kv-oracle-enforce --trace <scenario_dir>`.
 9. Stress the oracle invariant before adapter work with
    `locality stale-kv-oracle-stress --cases 24 --strict`.
-10. For already-normalized native runtime traces, run
+10. Fault-inject the oracle request boundary with
+   `locality stale-kv-oracle-faults --strict`.
+11. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-11. If the decision is `instrument_more`, add missing source, KV, answer,
+12. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-12. If the decision is `fix_contract`, strengthen the freshness contract first.
-13. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+13. If the decision is `fix_contract`, strengthen the freshness contract first.
+14. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-14. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+15. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-15. Treat bundled examples as workflow fixtures only; breakthrough claims require
+16. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

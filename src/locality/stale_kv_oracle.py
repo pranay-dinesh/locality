@@ -132,6 +132,33 @@ def decide_stale_kv_reuse(
     )
 
 
+def decide_stale_kv_reuse_fail_closed(
+    payload: dict[str, Any],
+    *,
+    required_fields: tuple[str, ...],
+) -> StaleKvOracleDecision:
+    """Return a stale-KV decision, denying reuse when request evidence is incomplete."""
+
+    try:
+        return decide_stale_kv_reuse(payload, required_fields=required_fields)
+    except (OracleRequestError, ValueError) as exc:
+        missing_fields = _missing_request_fields(payload)
+        return StaleKvOracleDecision(
+            generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+            action="deny_missing_namespace",
+            request_id=_safe_label("request", _first_string(payload, ("request_id", "step_id", "span_id"))),
+            kv_block_id=_safe_label("kv", _first_string(payload, ("kv_block_id", "block_id", "cache_key", "prefix_hash"))),
+            stored_namespace_key="nsd-failclosed-unknown",
+            expected_namespace_key="nsd-failclosed-unknown",
+            mismatch_fields=(),
+            missing_fields=missing_fields,
+            stale_source_count=0,
+            tokens=_safe_int(_first_value(payload, ("tokens", "kv_tokens", "cacheable_prefix_tokens"))),
+            enforce=True,
+            reason=f"Oracle request evidence was incomplete; deny reuse fail-closed ({exc}).",
+        )
+
+
 def run_stale_kv_oracle_batch(
     *,
     request_path: Path,
@@ -159,7 +186,7 @@ def profile_stale_kv_oracle_batch(
         raise ValueError("stale KV oracle request path does not contain JSON/JSONL requests")
     required_fields = _load_required_namespace_fields(contract_path)
     decisions = tuple(
-        decide_stale_kv_reuse(row, required_fields=required_fields)
+        decide_stale_kv_reuse_fail_closed(row, required_fields=required_fields)
         for row in rows
     )
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -355,10 +382,13 @@ def build_stale_kv_oracle_handler(
                 return
             try:
                 payload = self._read_json_body()
-                decision = decide_stale_kv_reuse(payload, required_fields=required_fields)
-            except (json.JSONDecodeError, OracleRequestError, ValueError) as exc:
+            except (json.JSONDecodeError, OracleRequestError) as exc:
                 self._send_json({"error": "bad_request", "message": str(exc)}, status=400)
                 return
+            decision = decide_stale_kv_reuse_fail_closed(
+                payload,
+                required_fields=required_fields,
+            )
             response = oracle_decision_to_dict(decision)
             if decision_log_path is not None:
                 _append_decision_log(decision_log_path, response, lock=lock)
@@ -401,6 +431,19 @@ def run_stale_kv_oracle_server(
         server.serve_forever()
     finally:
         server.server_close()
+
+
+def _missing_request_fields(payload: dict[str, Any]) -> tuple[str, ...]:
+    missing: list[str] = []
+    if _first_string(payload, ("kv_block_id", "block_id", "cache_key", "prefix_hash")) is None:
+        missing.append("kv_block_id")
+    if not _refs_payload(payload, "stored"):
+        missing.append("stored_source_refs")
+    if not _refs_payload(payload, "expected"):
+        missing.append("expected_source_refs")
+    if not missing:
+        missing.append("oracle_request_evidence")
+    return tuple(sorted(set(missing)))
 
 
 def _namespace_payload(payload: dict[str, Any], prefix: str) -> dict[str, Any]:

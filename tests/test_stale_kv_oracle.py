@@ -102,6 +102,25 @@ def test_oracle_batch_writes_sanitized_artifacts(tmp_path: Path) -> None:
     assert '"tool_output"' not in serialized
 
 
+def test_oracle_batch_fails_closed_for_incomplete_request(tmp_path: Path) -> None:
+    request_path = tmp_path / "incomplete_oracle_requests.jsonl"
+    payload = _oracle_request(stored_version="v1", expected_version="v1")
+    payload.pop("expected_source_refs")
+    _write_jsonl(request_path, [payload])
+
+    report = run_stale_kv_oracle_batch(
+        request_path=request_path,
+        contract_path=DEFAULT_CONTRACT,
+        out_dir=tmp_path / "oracle-out",
+    )
+    decision = report.decisions[0]
+
+    assert report.status == "warn"
+    assert decision.action == "deny_missing_namespace"
+    assert decision.enforce is True
+    assert "expected_source_refs" in decision.missing_fields
+
+
 def test_oracle_cli_writes_report(tmp_path: Path) -> None:
     out = tmp_path / "cli-out"
 
@@ -148,6 +167,31 @@ def test_oracle_http_sidecar_returns_sanitized_decision(tmp_path: Path) -> None:
     assert "doc-account-status" not in json.dumps(response)
     assert "req-stale-doc" not in log_text
     assert "doc-account-status" not in log_text
+
+
+def test_oracle_http_sidecar_fails_closed_for_incomplete_request(tmp_path: Path) -> None:
+    decision_log = tmp_path / "oracle_decisions.jsonl"
+    handler = build_stale_kv_oracle_handler(
+        contract_path=DEFAULT_CONTRACT,
+        decision_log_path=decision_log,
+    )
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/v1/stale-kv/decide"
+        payload = _oracle_request(stored_version="v1", expected_version="v1")
+        payload.pop("expected_source_refs")
+        response = _post_json(url, payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert response["action"] == "deny_missing_namespace"
+    assert response["enforce"] is True
+    assert "expected_source_refs" in response["missing_fields"]
+    assert "bad_request" not in json.dumps(response)
 
 
 def _oracle_request(*, stored_version: str, expected_version: str) -> dict[str, Any]:
