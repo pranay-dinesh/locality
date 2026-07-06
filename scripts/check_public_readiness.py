@@ -82,6 +82,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-runtime-trace-check",
     "stale-kv-runtime-adjustment-check",
     "stale-kv-runtime-proof",
+    "stale-kv-runtime-bridge-check",
     "stale-kv-adapter-server",
     "stale-kv-adapter-conformance",
     "stale-kv-adapter-contract",

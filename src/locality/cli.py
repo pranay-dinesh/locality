@@ -159,6 +159,11 @@ from locality.stale_kv_runtime_adjustment import (
     run_stale_kv_runtime_adjustment_check,
     stale_kv_runtime_adjustment_report_to_dict,
 )
+from locality.stale_kv_runtime_bridge import (
+    StaleKvRuntimeBridgeReport,
+    run_stale_kv_runtime_bridge_check,
+    stale_kv_runtime_bridge_report_to_dict,
+)
 from locality.stale_kv_runtime_proof import (
     StaleKvRuntimeProofReport,
     run_stale_kv_runtime_proof_packet,
@@ -355,6 +360,7 @@ DEFAULT_STALE_KV_RUNTIME_HOOK_OUT = Path("reports") / "stale_kv_runtime_hook"
 DEFAULT_STALE_KV_RUNTIME_TRACE_OUT = Path("reports") / "stale_kv_runtime_trace"
 DEFAULT_STALE_KV_RUNTIME_ADJUSTMENT_OUT = Path("reports") / "stale_kv_runtime_adjustment"
 DEFAULT_STALE_KV_RUNTIME_PROOF_OUT = Path("reports") / "stale_kv_runtime_proof"
+DEFAULT_STALE_KV_RUNTIME_BRIDGE_OUT = Path("reports") / "stale_kv_runtime_bridge"
 DEFAULT_STALE_KV_ADAPTER_CONFORMANCE_OUT = Path("reports") / "stale_kv_adapter_conformance"
 DEFAULT_STALE_KV_ADAPTER_CONTRACT_OUT = Path("reports") / "stale_kv_adapter_contract"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
@@ -1675,6 +1681,74 @@ def stale_kv_runtime_proof_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-runtime-bridge-check")
+def stale_kv_runtime_bridge_check_cmd(
+    request: Path = typer.Option(
+        ...,
+        "--request",
+        help="JSON/JSONL runtime cache-hit request file to exercise through the bridge.",
+    ),
+    target_url: Optional[str] = typer.Option(
+        None,
+        "--target-url",
+        help="Optional adapter base URL or full /v1/stale-kv/adapt endpoint. Omit for in-process reference mode.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_RUNTIME_BRIDGE_OUT,
+        "--out",
+        help="Output directory for bridge trace, report, and nested proof packet.",
+    ),
+    mode: Literal["observe", "enforce"] = typer.Option(
+        "enforce",
+        "--mode",
+        help="Bridge mode: observe records would-recompute actions; enforce emits fail-closed outcomes.",
+    ),
+    deny_policy: Literal["recompute", "reject", "invalidate"] = typer.Option(
+        "recompute",
+        "--deny-policy",
+        help="Runtime action for stale, ambiguous, or fail-closed cache hits in enforce mode.",
+    ),
+    timeout_seconds: float = typer.Option(
+        5.0,
+        "--timeout-seconds",
+        min=0.1,
+        help="Per-request adapter timeout when --target-url is supplied.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the bridge emits a passing proof-compatible trace.",
+    ),
+) -> None:
+    """Exercise the reference runtime bridge and prove the emitted trace."""
+
+    try:
+        report = run_stale_kv_runtime_bridge_check(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+            target_url=target_url,
+            mode=mode,
+            deny_policy=deny_policy,
+            timeout_seconds=timeout_seconds,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV runtime bridge check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV runtime bridge check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_runtime_bridge_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-replay")
 def stale_kv_oracle_replay_cmd(
     trace: Path = typer.Option(
@@ -2967,6 +3041,53 @@ def _print_stale_kv_runtime_proof_report(
     console.print(f"Report: {report.outputs['markdown']}")
     console.print(f"Claim: {report.outputs['claim_json']}")
     console.print(f"Manifest: {report.outputs['manifest_json']}")
+
+
+def _print_stale_kv_runtime_bridge_report(
+    report: StaleKvRuntimeBridgeReport,
+) -> None:
+    payload = stale_kv_runtime_bridge_report_to_dict(report)
+    table = Table(title="Locality Stale KV Runtime Bridge")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    table.add_row("Mode", str(payload.get("mode", "")))
+    table.add_row("Deny Policy", str(payload.get("deny_policy", "")))
+    table.add_row("Target", str(payload.get("target_url", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Requests", str(summary.get("request_count", 0)))
+        table.add_row("Hook Events", str(summary.get("hook_event_count", 0)))
+        table.add_row("Runtime Outcomes", str(summary.get("runtime_outcome_event_count", 0)))
+        table.add_row("Nested Proof", str(summary.get("proof_status", "")))
+        table.add_row("Reuse Actions", str(summary.get("adapter_reuse_count", 0)))
+        table.add_row("Recompute Actions", str(summary.get("adapter_recompute_count", 0)))
+        table.add_row("Reject Actions", str(summary.get("adapter_reject_count", 0)))
+        table.add_row("Invalidate Actions", str(summary.get("adapter_invalidate_count", 0)))
+        table.add_row("Transport Fallbacks", str(summary.get("fail_closed_transport_count", 0)))
+        table.add_row("Malformed Fallbacks", str(summary.get("malformed_response_count", 0)))
+        table.add_row("Tokens Reused", str(summary.get("tokens_reused", 0)))
+        table.add_row("Tokens Recomputed", str(summary.get("tokens_recomputed", 0)))
+        table.add_row("Tokens Rejected", str(summary.get("tokens_rejected", 0)))
+        table.add_row("Tokens Invalidated", str(summary.get("tokens_invalidated", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Runtime trace: {report.outputs['runtime_trace_jsonl']}")
+    console.print(f"Proof: {report.proof_report.outputs['markdown']}")
 
 
 def _print_stale_kv_adapter_conformance_report(
