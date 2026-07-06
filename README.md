@@ -270,6 +270,17 @@ records the runtime outcome that obeyed `reuse`, `recompute`, `reject`, or
 still does not patch vLLM/SGLang/LMCache by itself; it is the smallest reference
 surface a real patch can import.
 
+To execute those actions against a mutable reference KV cache:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-runtime-executor-check --request data\stale_kv_oracle_examples\runtime_bridge_requests.jsonl --contract configs\stale_kv\freshness_contract.yaml --mode enforce --deny-policy recompute --out reports\stale_kv_runtime_executor_demo --strict
+```
+
+The executor applies `reuse` as a cache read, `recompute` as a skipped cache read
+plus fresh write, `reject` as a skipped cache read plus request rejection, and
+`invalidate` as a skipped cache read plus cache eviction. It then runs the
+runtime proof packet over the emitted trace.
+
 To export a shareable adapter integration contract packet:
 
 ```powershell
@@ -1363,6 +1374,7 @@ packs, and live validation packets.
 | `locality stale-kv-runtime-adjustment-check` | Verify blocking hook actions were obeyed with recompute, reject, or invalidate/evict runtime evidence. |
 | `locality stale-kv-runtime-proof` | Bundle runtime invocation coverage and blocking-action obedience into a sanitized claim packet with a hash manifest. |
 | `locality stale-kv-runtime-bridge-check` | Exercise the reference runtime bridge that emits proof-compatible hook and outcome events before real serving-runtime patching. |
+| `locality stale-kv-runtime-executor-check` | Apply bridge actions to a mutable reference KV cache and prove blocked actions skipped unsafe cache reads. |
 | `locality stale-kv-adapter-contract` | Export a shareable adapter contract packet with OpenAPI schema, deterministic examples, and hash manifest. |
 | `locality stale-kv-adapter-server` | Run a local HTTP sidecar exposing `POST /v1/stale-kv/adapt` for runtime adapters to fetch concrete fail-closed actions. |
 | `locality stale-kv-adapter-conformance` | Probe a live adapter endpoint with deterministic stale/fresh/missing-evidence cases and fail unless runtime actions match the contract. |
@@ -1737,6 +1749,7 @@ src/locality/
   stale_kv_runtime_adjustment.py Runtime recompute/reject/invalidate obedience verifier
   stale_kv_runtime_proof.py  Runtime proof packet and manifest exporter
   stale_kv_runtime_bridge.py Reference runtime bridge for proof-compatible event logs
+  stale_kv_runtime_executor.py Reference mutable KV-cache action executor
   stale_kv_adapter_contract.py Shareable adapter contract packet export
   stale_kv_adapter_conformance.py Live adapter endpoint conformance probes
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay
