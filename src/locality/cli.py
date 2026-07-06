@@ -83,8 +83,11 @@ from locality.context_waste import (
 )
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
+    StaleKvBenchSuiteReport,
     run_stale_kv_bench,
+    run_stale_kv_bench_suite,
     stale_kv_bench_report_to_dict,
+    stale_kv_bench_suite_report_to_dict,
 )
 from locality.experiments.controlled_external_experiment import (
     ControlledExternalExperimentConfig,
@@ -235,6 +238,7 @@ DEMO_PROOF_EVIDENCE_RESOURCE = (
 DEFAULT_DEMO_OUT = Path(".locality") / "demo"
 DEFAULT_CONTEXT_WASTE_OUT = Path("reports") / "context_waste_scan"
 DEFAULT_STALE_KV_BENCH_OUT = Path("reports") / "stale_kv_bench"
+DEFAULT_STALE_KV_SUITE_OUT = Path("reports") / "stale_kv_suite"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -856,6 +860,40 @@ def stale_kv_bench_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-suite")
+def stale_kv_suite_cmd(
+    scenarios: Path = typer.Option(
+        ...,
+        "--scenarios",
+        help="Sanitized stale-KV scenario file or directory of JSON/JSONL scenarios.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_SUITE_OUT,
+        "--out",
+        help="Output directory for stale_kv_bench_suite_report.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when any scenario fails or warns.",
+    ),
+) -> None:
+    """Run a stale-KV correctness suite across mutating-source scenarios."""
+
+    try:
+        report = run_stale_kv_bench_suite(scenario_root=scenarios, out_dir=out)
+    except ValueError as exc:
+        console.print(f"[red]Stale KV suite failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV suite failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_suite_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1192,6 +1230,64 @@ def _print_stale_kv_bench_report(report: StaleKvBenchReport) -> None:
             str(item.get("rationale", "")),
         )
     console.print(recommendation_table)
+    console.print(f"Status: {payload.get('status')}")
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_suite_report(report: StaleKvBenchSuiteReport) -> None:
+    payload = stale_kv_bench_suite_report_to_dict(report)
+    metrics = {
+        str(metric.get("name")): metric
+        for metric in payload.get("metrics", [])
+        if isinstance(metric, dict)
+    }
+    table = Table(title="Locality Stale KV Suite")
+    table.add_column("Metric")
+    table.add_column("Value", justify="right")
+    table.add_column("Unit")
+    table.add_column("Basis", no_wrap=True)
+    for name in (
+        "scenario_failure_rate_percent",
+        "suite_stale_answer_rate_percent",
+        "suite_conditional_false_hit_rate_percent",
+        "suite_tokens_at_risk",
+        "suite_fail_closed_event_count",
+        "suite_recompute_tokens",
+    ):
+        metric = metrics.get(name)
+        if metric is None:
+            continue
+        value = metric.get("value")
+        rendered_value = (
+            f"{float(value):.3f}".rstrip("0").rstrip(".")
+            if isinstance(value, (int, float))
+            else str(value)
+        )
+        table.add_row(
+            str(metric.get("label", name)),
+            rendered_value,
+            str(metric.get("unit", "")),
+            str(metric.get("basis", "")),
+        )
+    console.print(table)
+
+    scenario_table = Table(title="Scenarios")
+    scenario_table.add_column("Scenario")
+    scenario_table.add_column("Status", no_wrap=True)
+    scenario_table.add_column("Stale Rate", justify="right")
+    scenario_table.add_column("False-Hit Rate", justify="right")
+    scenario_table.add_column("Tokens At Risk", justify="right")
+    for item in payload.get("scenario_reports", []):
+        if not isinstance(item, dict):
+            continue
+        scenario_table.add_row(
+            str(item.get("scenario", "")),
+            str(item.get("status", "")),
+            f"{float(item.get('stale_answer_rate_percent', 0.0)):.3f}%",
+            f"{float(item.get('conditional_false_hit_rate_percent', 0.0)):.3f}%",
+            f"{float(item.get('tokens_at_risk', 0.0)):.0f}",
+        )
+    console.print(scenario_table)
     console.print(f"Status: {payload.get('status')}")
     console.print(f"Report: {report.outputs['markdown']}")
 

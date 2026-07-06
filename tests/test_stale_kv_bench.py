@@ -6,7 +6,7 @@ from pathlib import Path
 from typer.testing import CliRunner
 
 from locality.cli import app
-from locality.stale_kv_bench import run_stale_kv_bench
+from locality.stale_kv_bench import run_stale_kv_bench, run_stale_kv_bench_suite
 
 
 def test_stale_kv_bench_counts_stale_answers_and_reads(tmp_path: Path) -> None:
@@ -21,6 +21,8 @@ def test_stale_kv_bench_counts_stale_answers_and_reads(tmp_path: Path) -> None:
     assert report.status == "fail"
     assert metrics["stale_answer_rate_percent"]["value"] == 50.0
     assert metrics["stale_answer_count"]["value"] == 1.0
+    assert metrics["cached_answer_count"]["value"] == 2.0
+    assert metrics["conditional_false_hit_rate_percent"]["value"] == 50.0
     assert metrics["stale_kv_read_count"]["value"] == 2.0
     assert metrics["tokens_at_risk"]["value"] == 1540.0
     assert metrics["fail_closed_event_count"]["value"] == 1.0
@@ -186,6 +188,102 @@ def test_stale_kv_bench_cli_writes_report(tmp_path: Path) -> None:
     assert "Stale Answer Rate" in result.output
     assert (out / "stale_kv_bench_report.json").exists()
     assert (out / "stale_kv_bench_report.md").exists()
+
+
+def test_stale_kv_bench_suite_aggregates_directory(tmp_path: Path) -> None:
+    suite_dir = tmp_path / "suite"
+    suite_dir.mkdir()
+    stale_case = suite_dir / "stale_case"
+    stale_case.mkdir()
+    _write_stale_kv_scenario(stale_case)
+    safe_case = suite_dir / "safe_case"
+    safe_case.mkdir()
+    _write_jsonl(
+        safe_case / "scenario.jsonl",
+        [
+            {
+                "event_type": "source_version",
+                "source_id": "tool-safe",
+                "source_kind": "tool",
+                "version": "v1",
+            },
+            {
+                "event_type": "kv_write",
+                "kv_block_id": "kv-tool-safe-v1",
+                "tokens": 200,
+                "source_refs": [
+                    {
+                        "source_id": "tool-safe",
+                        "source_kind": "tool",
+                        "version": "v1",
+                    }
+                ],
+            },
+            {
+                "event_type": "source_mutation",
+                "source_id": "tool-safe",
+                "source_kind": "tool",
+                "version": "v2",
+            },
+            {
+                "event_type": "llm_answer",
+                "request_id": "req-safe-tool",
+                "expected_source_refs": [
+                    {
+                        "source_id": "tool-safe",
+                        "source_kind": "tool",
+                        "version": "v2",
+                    }
+                ],
+                "answer_source_refs": [
+                    {
+                        "source_id": "tool-safe",
+                        "source_kind": "tool",
+                        "version": "v2",
+                    }
+                ],
+                "runtime_outcome": "recomputed",
+                "recompute_tokens": 80,
+                "full_recompute_tokens": 200,
+            },
+        ],
+    )
+
+    report = run_stale_kv_bench_suite(scenario_root=suite_dir, out_dir=tmp_path / "suite-out")
+    payload = json.loads(
+        (tmp_path / "suite-out" / "stale_kv_bench_suite_report.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    metrics = {metric["name"]: metric for metric in payload["metrics"]}
+
+    assert report.status == "fail"
+    assert payload["evidence"]["scenario_count"] == 2
+    assert payload["evidence"]["failed_scenario_count"] == 1
+    assert metrics["scenario_failure_rate_percent"]["value"] == 50.0
+    assert metrics["suite_stale_answer_rate_percent"]["value"] == 33.333
+    assert metrics["suite_conditional_false_hit_rate_percent"]["value"] == 50.0
+    assert metrics["suite_tokens_at_risk"]["value"] == 1540.0
+    assert metrics["suite_fail_closed_event_count"]["value"] == 2.0
+    assert len(payload["scenario_reports"]) == 2
+    assert "<redacted-trace-source>" in json.dumps(payload)
+
+
+def test_stale_kv_bench_suite_cli_writes_report(tmp_path: Path) -> None:
+    suite_dir = tmp_path / "suite"
+    suite_dir.mkdir()
+    _write_stale_kv_scenario(suite_dir)
+
+    result = CliRunner().invoke(
+        app,
+        ["stale-kv-suite", "--scenarios", str(suite_dir), "--out", str(tmp_path / "suite-out")],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Locality Stale KV Suite" in result.output
+    assert "Tokens At Risk" in result.output
+    assert (tmp_path / "suite-out" / "stale_kv_bench_suite_report.json").exists()
+    assert (tmp_path / "suite-out" / "stale_kv_bench_suite_report.md").exists()
 
 
 def _write_stale_kv_scenario(tmp_path: Path) -> Path:
