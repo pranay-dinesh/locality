@@ -101,6 +101,11 @@ from locality.stale_kv_capability_contract import (
     run_stale_kv_capability_contract_packet,
     stale_kv_capability_contract_packet_to_dict,
 )
+from locality.stale_kv_capability_runtime import (
+    StaleKvCapabilityRuntimeReport,
+    run_stale_kv_capability_runtime_check,
+    stale_kv_capability_runtime_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -381,6 +386,7 @@ DEFAULT_STALE_KV_CAPABILITY_OUT = Path("reports") / "stale_kv_capability"
 DEFAULT_STALE_KV_CAPABILITY_CACHE_OUT = Path("reports") / "stale_kv_capability_cache"
 DEFAULT_STALE_KV_CAPABILITY_REVOCATION_OUT = Path("reports") / "stale_kv_capability_revocation"
 DEFAULT_STALE_KV_CAPABILITY_CONTRACT_OUT = Path("reports") / "stale_kv_capability_contract"
+DEFAULT_STALE_KV_CAPABILITY_RUNTIME_OUT = Path("reports") / "stale_kv_capability_runtime"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1528,6 +1534,43 @@ def stale_kv_capability_contract_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_contract_packet_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-runtime-check")
+def stale_kv_capability_runtime_check_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="JSON/JSONL runtime trace with capability checks, KV writes, reads, and revocations.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_RUNTIME_OUT,
+        "--out",
+        help="Output directory for capability runtime contract verification artifacts.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the trace satisfies the capability runtime contract.",
+    ),
+) -> None:
+    """Verify runtime traces obey proof-carrying KV capability hooks."""
+
+    try:
+        report = run_stale_kv_capability_runtime_check(
+            trace_path=trace,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability runtime check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability runtime check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_runtime_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3158,6 +3201,51 @@ def _print_stale_kv_capability_contract_packet_report(
         )
     console.print(recommendation_table)
     console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_capability_runtime_report(
+    report: StaleKvCapabilityRuntimeReport,
+) -> None:
+    payload = stale_kv_capability_runtime_report_to_dict(report)
+    table = Table(title="Locality Stale KV Capability Runtime")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("KV Writes", str(summary.get("kv_write_count", 0)))
+        table.add_row("Capability Checks", str(summary.get("capability_check_count", 0)))
+        table.add_row("Cache Reads", str(summary.get("cache_read_count", 0)))
+        table.add_row("Protected Cache Reads", str(summary.get("protected_cache_read_count", 0)))
+        table.add_row("Missing Capability Checks", str(summary.get("missing_capability_check_count", 0)))
+        table.add_row("Denied-Read Violations", str(summary.get("denied_read_violation_count", 0)))
+        table.add_row("Source Mutations", str(summary.get("source_mutation_count", 0)))
+        table.add_row("Revocations Required", str(summary.get("revocation_required_count", 0)))
+        table.add_row("Missing Revocations", str(summary.get("missing_revocation_count", 0)))
+        table.add_row("Reads After Revocation", str(summary.get("read_after_revocation_count", 0)))
+        table.add_row("Unsafe Events", str(summary.get("unsafe_event_count", 0)))
+        table.add_row(
+            "Direct Evidence",
+            f"{float(summary.get('direct_evidence_percent', 0.0)):.3f}%",
+        )
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Read checks: {report.outputs['reads_jsonl']}")
+    console.print(f"Revocation checks: {report.outputs['revocations_jsonl']}")
 
 
 def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:

@@ -236,6 +236,17 @@ manifest. The contract spells out the required hooks: store the capability on
 KV write, check it before every KV read, fail closed on missing or invalid
 evidence, revoke dependent KV blocks on source mutation, and emit proof events.
 
+To verify a patched runtime emitted those proof-carrying capability events:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-capability-runtime-check --trace data\stale_kv_runtime_trace_examples\capability_runtime_contract.jsonl --out reports\stale_kv_capability_runtime_demo --strict
+```
+
+This checks the direct runtime trace: KV writes must carry valid `kvc-v1-*`
+capabilities, cache reads must have an earlier allowing capability check, denied
+checks must not read cache, and source mutations must revoke dependent KV blocks
+before later reads.
+
 To call the same decision logic as a runtime-facing oracle:
 
 ```powershell
@@ -1414,6 +1425,7 @@ packs, and live validation packets.
 | `locality stale-kv-capability-cache-check` | Apply proof-carrying KV capabilities as the cache-read guard and prove stale/tampered capabilities deny reads. |
 | `locality stale-kv-capability-revocation-check` | Build a source-to-KV revocation index and fail when later reads use revoked or unindexed KV blocks. |
 | `locality stale-kv-capability-contract` | Export the runtime hook contract for proof-carrying KV capabilities with schemas, examples, and a hash manifest. |
+| `locality stale-kv-capability-runtime-check` | Verify runtime traces satisfy the proof-carrying KV capability contract before claiming direct evidence. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-adapter-client-check` | Exercise the reference runtime-hook client, including sanitized outbound payloads and fail-closed fallback actions. |
@@ -1793,6 +1805,7 @@ src/locality/
   stale_kv_capability_cache.py Capability-bound KV cache read guard
   stale_kv_capability_revocation.py Source-to-KV capability revocation index
   stale_kv_capability_contract.py Capability runtime contract packet exporter
+  stale_kv_capability_runtime.py Capability runtime trace contract verifier
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
   stale_kv_adapter_client.py Reference runtime-hook client and fail-closed fallback
@@ -1847,6 +1860,12 @@ data/stale_kv_namespace_examples/
 
 data/stale_kv_oracle_examples/
   deny_stale_reuse_request.jsonl  Runtime oracle deny-reuse request fixture
+
+data/stale_kv_runtime_trace_examples/
+  capability_runtime_contract.jsonl Proof-carrying capability runtime fixture
+  hook_coverage.jsonl               Runtime hook coverage fixture
+  adjustment_evidence.jsonl         Runtime action obedience fixture
+  runtime_proof.jsonl               Combined runtime proof fixture
 
 docs/
   research/                  Prior-art ledger and claim evidence packet rules
