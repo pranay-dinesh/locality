@@ -126,6 +126,12 @@ from locality.stale_kv_capability_patch_kit import (
     run_stale_kv_capability_patch_kit,
     stale_kv_capability_patch_kit_to_dict,
 )
+from locality.stale_kv_capability_patch_acceptance import (
+    RuntimeTarget,
+    StaleKvCapabilityPatchAcceptanceReport,
+    run_stale_kv_capability_patch_acceptance,
+    stale_kv_capability_patch_acceptance_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -412,6 +418,9 @@ DEFAULT_STALE_KV_CAPABILITY_ADVERSARY_OUT = Path("reports") / "stale_kv_capabili
 DEFAULT_STALE_KV_CAPABILITY_NATIVE_OUT = Path("reports") / "stale_kv_capability_native"
 DEFAULT_STALE_KV_CAPABILITY_PATCH_KIT_OUT = (
     Path("reports") / "stale_kv_capability_patch_kit"
+)
+DEFAULT_STALE_KV_CAPABILITY_PATCH_ACCEPTANCE_OUT = (
+    Path("reports") / "stale_kv_capability_patch_acceptance"
 )
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
@@ -1763,6 +1772,65 @@ def stale_kv_capability_patch_kit_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_patch_kit_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-patch-acceptance")
+def stale_kv_capability_patch_acceptance_cmd(
+    native_events: Path = typer.Option(
+        ...,
+        "--native-events",
+        help="JSON/JSONL file or directory with patched runtime-native KV/cache events.",
+    ),
+    capability_events: Path = typer.Option(
+        ...,
+        "--capability-events",
+        help="JSON/JSONL file or directory with capability hook events from the patch.",
+    ),
+    runtime: str = typer.Option(
+        "vllm",
+        "--runtime",
+        help="Patched runtime target: vllm, sglang, or lmcache.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_PATCH_ACCEPTANCE_OUT,
+        "--out",
+        help="Output directory for patch acceptance report and nested proof packet.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the patched runtime logs pass acceptance.",
+    ),
+) -> None:
+    """Accept or reject proof-carrying KV logs from a patched runtime."""
+
+    normalized_runtime = runtime.strip().lower()
+    if normalized_runtime not in {"vllm", "sglang", "lmcache"}:
+        console.print("[red]Stale KV capability patch acceptance failed:[/red] invalid runtime")
+        raise typer.Exit(code=2)
+    try:
+        report = run_stale_kv_capability_patch_acceptance(
+            native_events_path=native_events,
+            capability_events_path=capability_events,
+            contract_path=contract,
+            runtime=cast(RuntimeTarget, normalized_runtime),
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability patch acceptance failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability patch acceptance failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_patch_acceptance_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3599,6 +3667,51 @@ def _print_stale_kv_capability_patch_kit_report(
     console.print(f"Report: {report.outputs['markdown']}")
     console.print(f"Hook interface: {report.outputs['runtime_hook_interface_py']}")
     console.print(f"Event schema: {report.outputs['runtime_event_schema_json']}")
+    console.print(f"Manifest: {report.outputs['manifest_json']}")
+
+
+def _print_stale_kv_capability_patch_acceptance_report(
+    report: StaleKvCapabilityPatchAcceptanceReport,
+) -> None:
+    payload = stale_kv_capability_patch_acceptance_to_dict(report)
+    table = Table(title="Patch Acceptance")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    table.add_row("Runtime", str(payload.get("runtime", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        missing_events = summary.get("missing_event_types", [])
+        missing_text = (
+            ", ".join(str(event_type) for event_type in missing_events)
+            if isinstance(missing_events, list)
+            else ""
+        )
+        table.add_row("Normalized Events", str(summary.get("normalized_event_count", 0)))
+        table.add_row("Runtime Label Events", str(summary.get("runtime_label_count", 0)))
+        table.add_row("Capability Checks", str(summary.get("capability_check_count", 0)))
+        table.add_row("Protected Cache Reads", str(summary.get("protected_cache_read_count", 0)))
+        table.add_row("Denied-Read Violations", str(summary.get("denied_read_violation_count", 0)))
+        table.add_row("Missing Events", missing_text or "none")
+        table.add_row("Nested Bridge", str(summary.get("nested_bridge_status", "")))
+        table.add_row("Nested Proof", str(summary.get("nested_proof_status", "")))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Nested bridge: {report.native_bridge_report.outputs['markdown']}")
     console.print(f"Manifest: {report.outputs['manifest_json']}")
 
 
