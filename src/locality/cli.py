@@ -91,6 +91,11 @@ from locality.stale_kv_capability_cache import (
     run_stale_kv_capability_cache_check,
     stale_kv_capability_cache_report_to_dict,
 )
+from locality.stale_kv_capability_revocation import (
+    StaleKvCapabilityRevocationReport,
+    run_stale_kv_capability_revocation_check,
+    stale_kv_capability_revocation_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -369,6 +374,7 @@ DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
 DEFAULT_STALE_KV_CAPABILITY_OUT = Path("reports") / "stale_kv_capability"
 DEFAULT_STALE_KV_CAPABILITY_CACHE_OUT = Path("reports") / "stale_kv_capability_cache"
+DEFAULT_STALE_KV_CAPABILITY_REVOCATION_OUT = Path("reports") / "stale_kv_capability_revocation"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1442,6 +1448,43 @@ def stale_kv_capability_cache_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_cache_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-revocation-check")
+def stale_kv_capability_revocation_check_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="JSON/JSONL trace with source_version/source_mutation, KV writes, and cache reads.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_REVOCATION_OUT,
+        "--out",
+        help="Output directory for revocation index report and sanitized decisions.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless source mutations revoke KV blocks and later reads avoid revoked blocks.",
+    ),
+) -> None:
+    """Build a source-to-KV revocation index and verify later cache reads."""
+
+    try:
+        report = run_stale_kv_capability_revocation_check(
+            trace_path=trace,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability revocation check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability revocation check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_revocation_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -2997,6 +3040,48 @@ def _print_stale_kv_capability_cache_report(report: StaleKvCapabilityCacheReport
     console.print(f"Runtime trace: {report.outputs['runtime_trace_jsonl']}")
     console.print(f"Operations: {report.outputs['operations_jsonl']}")
     console.print(f"Proof: {report.proof_report.outputs['markdown']}")
+
+
+def _print_stale_kv_capability_revocation_report(
+    report: StaleKvCapabilityRevocationReport,
+) -> None:
+    payload = stale_kv_capability_revocation_report_to_dict(report)
+    table = Table(title="Locality Stale KV Capability Revocation")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("KV Writes", str(summary.get("kv_write_count", 0)))
+        table.add_row("Source Updates", str(summary.get("source_update_count", 0)))
+        table.add_row("Source Mutations", str(summary.get("source_mutation_count", 0)))
+        table.add_row("Revocations", str(summary.get("revocation_count", 0)))
+        table.add_row("Cache Reads", str(summary.get("cache_read_event_count", 0)))
+        table.add_row("Allowed Reads", str(summary.get("allowed_read_count", 0)))
+        table.add_row("Reads After Revocation", str(summary.get("post_revocation_read_count", 0)))
+        table.add_row("Unknown-Block Reads", str(summary.get("unknown_block_read_count", 0)))
+        table.add_row("Tokens Revoked", str(summary.get("tokens_revoked", 0)))
+        table.add_row("Tokens Read Allowed", str(summary.get("tokens_read_allowed", 0)))
+        table.add_row(
+            "Tokens Read After Revocation",
+            str(summary.get("tokens_read_after_revocation", 0)),
+        )
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
 
 
 def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:

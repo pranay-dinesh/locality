@@ -214,6 +214,16 @@ checks the expected current capability before any read. Fresh capability matches
 read cache; stale, missing, or tampered capabilities deny the read and apply the
 chosen `recompute`, `reject`, or `invalidate` action.
 
+To revoke KV blocks proactively when their source evidence changes:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-capability-revocation-check --trace data\stale_kv_namespace_examples\capability_revocation.jsonl --out reports\stale_kv_capability_revocation_demo --strict
+```
+
+This builds a reverse index from source ids to KV blocks. When a source version
+changes, dependent KV blocks are revoked before later reads; a later read of a
+revoked or unknown block fails the check.
+
 To call the same decision logic as a runtime-facing oracle:
 
 ```powershell
@@ -1390,6 +1400,7 @@ packs, and live validation packets.
 | `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
 | `locality stale-kv-capability-check` | Compute proof-carrying KV freshness capabilities and fail closed on stale, missing, or tampered capability evidence. |
 | `locality stale-kv-capability-cache-check` | Apply proof-carrying KV capabilities as the cache-read guard and prove stale/tampered capabilities deny reads. |
+| `locality stale-kv-capability-revocation-check` | Build a source-to-KV revocation index and fail when later reads use revoked or unindexed KV blocks. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-adapter-client-check` | Exercise the reference runtime-hook client, including sanitized outbound payloads and fail-closed fallback actions. |
@@ -1767,6 +1778,7 @@ src/locality/
   stale_kv_namespace.py      Executable source-version namespace key audit
   stale_kv_capability.py     Proof-carrying KV freshness capability check
   stale_kv_capability_cache.py Capability-bound KV cache read guard
+  stale_kv_capability_revocation.py Source-to-KV capability revocation index
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
   stale_kv_adapter_client.py Reference runtime-hook client and fail-closed fallback
@@ -1817,6 +1829,7 @@ data/stale_kv_native_events_examples/
 
 data/stale_kv_namespace_examples/
   source_version_rotation.jsonl  Complete freshness namespace rotation fixture
+  capability_revocation.jsonl    Source-to-KV revocation index fixture
 
 data/stale_kv_oracle_examples/
   deny_stale_reuse_request.jsonl  Runtime oracle deny-reuse request fixture

@@ -77,6 +77,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-namespace-audit",
     "stale-kv-capability-check",
     "stale-kv-capability-cache-check",
+    "stale-kv-capability-revocation-check",
     "stale-kv-oracle",
     "stale-kv-adapter-replay",
     "stale-kv-adapter-client-check",
