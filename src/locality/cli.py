@@ -121,6 +121,11 @@ from locality.stale_kv_capability_native import (
     run_stale_kv_capability_native_bridge,
     stale_kv_capability_native_report_to_dict,
 )
+from locality.stale_kv_capability_patch_kit import (
+    StaleKvCapabilityPatchKitReport,
+    run_stale_kv_capability_patch_kit,
+    stale_kv_capability_patch_kit_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -405,6 +410,9 @@ DEFAULT_STALE_KV_CAPABILITY_RUNTIME_OUT = Path("reports") / "stale_kv_capability
 DEFAULT_STALE_KV_CAPABILITY_PROOF_OUT = Path("reports") / "stale_kv_capability_proof"
 DEFAULT_STALE_KV_CAPABILITY_ADVERSARY_OUT = Path("reports") / "stale_kv_capability_adversary"
 DEFAULT_STALE_KV_CAPABILITY_NATIVE_OUT = Path("reports") / "stale_kv_capability_native"
+DEFAULT_STALE_KV_CAPABILITY_PATCH_KIT_OUT = (
+    Path("reports") / "stale_kv_capability_patch_kit"
+)
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1718,6 +1726,43 @@ def stale_kv_capability_native_bridge_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_native_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-patch-kit")
+def stale_kv_capability_patch_kit_cmd(
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_PATCH_KIT_OUT,
+        "--out",
+        help="Output directory for runtime hook interface, event schema, outlines, and manifest.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the patch-kit artifacts are safe and complete.",
+    ),
+) -> None:
+    """Export a provider-neutral vLLM/SGLang/LMCache capability patch kit."""
+
+    try:
+        report = run_stale_kv_capability_patch_kit(
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability patch kit failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability patch kit failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_patch_kit_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3514,6 +3559,47 @@ def _print_stale_kv_capability_native_report(
     console.print(f"Report: {report.outputs['markdown']}")
     console.print(f"Normalized trace: {report.outputs['normalized_trace_jsonl']}")
     console.print(f"Proof: {report.proof_report.outputs['markdown']}")
+
+
+def _print_stale_kv_capability_patch_kit_report(
+    report: StaleKvCapabilityPatchKitReport,
+) -> None:
+    payload = stale_kv_capability_patch_kit_to_dict(report)
+    table = Table(title="Locality Stale KV Capability Patch Kit")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        runtime_targets = summary.get("runtime_targets", [])
+        target_text = (
+            ", ".join(str(target) for target in runtime_targets)
+            if isinstance(runtime_targets, list)
+            else ""
+        )
+        table.add_row("Runtime Targets", target_text)
+        table.add_row("Hooks", str(summary.get("hook_count", 0)))
+        table.add_row("Required Events", str(summary.get("required_event_count", 0)))
+        table.add_row("Verification Gates", str(summary.get("verification_command_count", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Hook interface: {report.outputs['runtime_hook_interface_py']}")
+    console.print(f"Event schema: {report.outputs['runtime_event_schema_json']}")
+    console.print(f"Manifest: {report.outputs['manifest_json']}")
 
 
 def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:

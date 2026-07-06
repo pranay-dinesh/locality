@@ -279,6 +279,19 @@ events plus Locality capability-hook events into
 `stale_kv_capability_native_trace.jsonl`, then runs the capability proof packet
 over the normalized trace. It does not invent missing capability tags.
 
+To export the provider-neutral patch kit for a runtime implementer:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-capability-patch-kit --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_capability_patch_kit_demo --strict
+```
+
+This writes a compilable `runtime_hook_interface.py`, a
+`runtime_event_schema.json`, vLLM/SGLang/LMCache patch outlines, and a hash
+manifest. The kit is not a runtime patch by itself; it is the concrete
+implementation contract for storing capability metadata on KV write, checking it
+before KV read, revoking source-stale blocks, emitting proof events, and then
+validating the resulting traces with the native bridge and proof packet.
+
 To call the same decision logic as a runtime-facing oracle:
 
 ```powershell
@@ -1461,6 +1474,7 @@ packs, and live validation packets.
 | `locality stale-kv-capability-proof` | Bundle the capability contract, runtime verifier, generic runtime proof, claim JSON, and hash manifest. |
 | `locality stale-kv-capability-adversary-suite` | Generate adversarial capability traces and verify the proof packet rejects unsafe runtime behavior. |
 | `locality stale-kv-capability-native-bridge` | Normalize native runtime KV logs and capability hook logs into a shareable capability proof packet. |
+| `locality stale-kv-capability-patch-kit` | Export a provider-neutral vLLM/SGLang/LMCache patch kit with hook interface, event schema, outlines, and manifest. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-adapter-client-check` | Exercise the reference runtime-hook client, including sanitized outbound payloads and fail-closed fallback actions. |
@@ -1844,6 +1858,7 @@ src/locality/
   stale_kv_capability_proof.py Capability proof packet and claim exporter
   stale_kv_capability_adversary.py Capability proof adversary suite
   stale_kv_capability_native.py Native runtime/capability log bridge
+  stale_kv_capability_patch_kit.py Runtime implementer patch kit exporter
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
   stale_kv_adapter_client.py Reference runtime-hook client and fail-closed fallback
