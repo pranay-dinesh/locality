@@ -192,6 +192,21 @@ To audit the executable freshness namespace a runtime adapter would key on:
 This compiles source-version-aware namespace digests and shows whether a source
 mutation rotates the expected cache key before reuse.
 
+To call the same decision logic as a runtime-facing oracle:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-oracle --request data\stale_kv_oracle_examples\deny_stale_reuse_request.jsonl --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_oracle_demo
+```
+
+For adapter experiments, run the read-only HTTP sidecar:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-oracle-server --host 127.0.0.1 --port 8091 --decision-log reports\stale_kv_oracle_decisions.jsonl
+```
+
+Adapters can `POST /v1/stale-kv/decide` before KV reuse and enforce
+`deny_reuse` or `deny_missing_namespace`.
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1200,6 +1215,8 @@ packs, and live validation packets.
 | `locality stale-kv-native-merge` | Join native runtime cache store/hit/miss events to sanitized stale-KV scenarios, hash identifiers, and rerun the decision workflow with direct cache-event evidence. |
 | `locality stale-kv-guard-sim` | Simulate read-only fail-closed `reuse`, `invalidate`, `recompute`, or `investigate` decisions for cache hits before building a runtime adapter. |
 | `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
+| `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
+| `locality stale-kv-oracle-server` | Run a local read-only HTTP oracle sidecar exposing `POST /v1/stale-kv/decide` for adapter experiments. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
@@ -1558,6 +1575,7 @@ src/locality/
   stale_kv_native.py         Native runtime cache-event merge and workflow bridge
   stale_kv_guard.py          Read-only fail-closed reuse/invalidate/recompute simulator
   stale_kv_namespace.py      Executable source-version namespace key audit
+  stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
@@ -1593,6 +1611,9 @@ data/stale_kv_native_events_examples/
 
 data/stale_kv_namespace_examples/
   source_version_rotation.jsonl  Complete freshness namespace rotation fixture
+
+data/stale_kv_oracle_examples/
+  deny_stale_reuse_request.jsonl  Runtime oracle deny-reuse request fixture
 
 docs/
   research/                  Prior-art ledger and claim evidence packet rules

@@ -75,6 +75,8 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-native-merge",
     "stale-kv-guard-sim",
     "stale-kv-namespace-audit",
+    "stale-kv-oracle",
+    "stale-kv-oracle-server",
     "trace-check",
     "policy-pack",
     "policy-pack-check",

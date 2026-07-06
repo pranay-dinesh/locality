@@ -107,6 +107,12 @@ from locality.stale_kv_namespace import (
     run_stale_kv_namespace_audit,
     stale_kv_namespace_audit_report_to_dict,
 )
+from locality.stale_kv_oracle import (
+    StaleKvOracleBatchReport,
+    run_stale_kv_oracle_batch,
+    run_stale_kv_oracle_server,
+    stale_kv_oracle_batch_report_to_dict,
+)
 from locality.stale_kv_native import (
     StaleKvNativeMergeReport,
     run_stale_kv_native_merge,
@@ -280,6 +286,7 @@ DEFAULT_STALE_KV_PROBE_OUT = Path("reports") / "stale_kv_probe"
 DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
 DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
+DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1249,6 +1256,78 @@ def stale_kv_namespace_audit_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-oracle")
+def stale_kv_oracle_cmd(
+    request: Path = typer.Option(
+        ...,
+        "--request",
+        help="JSON/JSONL oracle request file with stored and expected namespace/source refs.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_ORACLE_OUT,
+        "--out",
+        help="Output directory for stale_kv_oracle_report.json/.md and decisions JSONL.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when the oracle denies reuse or fails closed.",
+    ),
+) -> None:
+    """Evaluate runtime cache-hit reuse requests with the stale-KV oracle."""
+
+    try:
+        report = run_stale_kv_oracle_batch(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV oracle failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV oracle failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_oracle_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-oracle-server")
+def stale_kv_oracle_server_cmd(
+    host: str = typer.Option("127.0.0.1", "--host", help="Oracle bind host."),
+    port: int = typer.Option(8091, "--port", help="Oracle bind port."),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    decision_log: Optional[Path] = typer.Option(
+        None,
+        "--decision-log",
+        help="Optional JSONL file for sanitized oracle decisions.",
+    ),
+) -> None:
+    """Run a local read-only stale-KV freshness oracle sidecar."""
+
+    console.print(f"Stale KV oracle listening on http://{host}:{port}/v1/stale-kv/decide")
+    try:
+        run_stale_kv_oracle_server(
+            host=host,
+            port=port,
+            contract_path=contract,
+            decision_log_path=decision_log,
+        )
+    except KeyboardInterrupt:
+        console.print("Stale KV oracle stopped.")
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1881,6 +1960,41 @@ def _print_stale_kv_namespace_audit_report(report: StaleKvNamespaceAuditReport) 
         )
         table.add_row("Namespace Rotations", str(summary.get("namespace_rotation_count", 0)))
         table.add_row("Stale Hits Denied", str(summary.get("stale_hit_denied_count", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_oracle_report(report: StaleKvOracleBatchReport) -> None:
+    payload = stale_kv_oracle_batch_report_to_dict(report)
+    table = Table(title="Locality Stale KV Oracle")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Decisions", str(summary.get("decision_count", 0)))
+        table.add_row("Allow Reuse", str(summary.get("allow_reuse_count", 0)))
+        table.add_row("Deny Reuse", str(summary.get("deny_reuse_count", 0)))
+        table.add_row(
+            "Deny Missing Namespace",
+            str(summary.get("deny_missing_namespace_count", 0)),
+        )
+        table.add_row("Enforced", str(summary.get("enforced_count", 0)))
+        table.add_row("Tokens Denied", str(summary.get("tokens_denied", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")

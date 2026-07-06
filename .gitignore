@@ -24,6 +24,8 @@ data/*
 !data/stale_kv_native_events_examples/**
 !data/stale_kv_namespace_examples/
 !data/stale_kv_namespace_examples/**
+!data/stale_kv_oracle_examples/
+!data/stale_kv_oracle_examples/**
 runs/*
 !runs/.gitkeep
 reports/*

@@ -119,6 +119,13 @@ position, attention mask, and KV layout. A cache hit is allowed only when the
 stored key equals the expected current key. If a source version changes, the key
 must rotate before reuse.
 
+`locality stale-kv-oracle` and `locality stale-kv-oracle-server` are the
+runtime-facing rehearsal. An adapter can send stored namespace/source refs and
+expected-current namespace/source refs to `POST /v1/stale-kv/decide` and receive
+`allow_reuse`, `deny_reuse`, or `deny_missing_namespace`. The sidecar is
+read-only by default; enforcement only happens if a runtime adapter obeys the
+decision at cache-hit time.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -160,14 +167,16 @@ scenario IDs.
    `locality stale-kv-guard-sim --trace <scenario_dir>`.
 5. Audit executable namespace keys with
    `locality stale-kv-namespace-audit --trace <scenario_dir>`.
-6. For already-normalized native runtime traces, run
+6. Exercise the adapter-facing decision API with
+   `locality stale-kv-oracle --request <oracle_requests.jsonl>`.
+7. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-7. If the decision is `instrument_more`, add missing source, KV, answer,
+8. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-8. If the decision is `fix_contract`, strengthen the freshness contract first.
-9. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+9. If the decision is `fix_contract`, strengthen the freshness contract first.
+10. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-10. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+11. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-11. Treat bundled examples as workflow fixtures only; breakthrough claims require
+12. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.
