@@ -92,6 +92,11 @@ from locality.stale_kv_bench import (
     stale_kv_bench_suite_report_to_dict,
     stale_kv_evidence_report_to_dict,
 )
+from locality.stale_kv_contract import (
+    FreshnessContractValidationReport,
+    stale_kv_freshness_contract_report_to_dict,
+    validate_stale_kv_freshness_contract,
+)
 from locality.experiments.controlled_external_experiment import (
     ControlledExternalExperimentConfig,
     ControlledExternalServingExperimentConfig,
@@ -243,6 +248,8 @@ DEFAULT_CONTEXT_WASTE_OUT = Path("reports") / "context_waste_scan"
 DEFAULT_STALE_KV_BENCH_OUT = Path("reports") / "stale_kv_bench"
 DEFAULT_STALE_KV_SUITE_OUT = Path("reports") / "stale_kv_suite"
 DEFAULT_STALE_KV_EVIDENCE_OUT = Path("reports") / "stale_kv_evidence"
+DEFAULT_STALE_KV_CONTRACT = Path("configs") / "stale_kv" / "freshness_contract.yaml"
+DEFAULT_STALE_KV_CONTRACT_OUT = Path("reports") / "stale_kv_contract"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -932,6 +939,49 @@ def stale_kv_evidence_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-contract")
+def stale_kv_contract_cmd(
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    evidence_check: Optional[Path] = typer.Option(
+        None,
+        "--evidence-check",
+        help="Optional stale_kv_evidence_check.json to join against the contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT_OUT,
+        "--out",
+        help="Output directory for stale_kv_freshness_contract_check.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when the contract fails or warns.",
+    ),
+) -> None:
+    """Validate the fail-closed freshness contract for stale-KV runtime claims."""
+
+    try:
+        report = validate_stale_kv_freshness_contract(
+            contract_path=contract,
+            evidence_check_path=evidence_check,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV contract check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV contract check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_contract_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1379,6 +1429,39 @@ def _print_stale_kv_evidence_report(report: StaleKvEvidenceReport) -> None:
             str(metric.get("unit", "")),
         )
     console.print(metric_table)
+    console.print(f"Status: {payload.get('status')}")
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_contract_report(report: FreshnessContractValidationReport) -> None:
+    payload = stale_kv_freshness_contract_report_to_dict(report)
+    check_table = Table(title="Locality Stale KV Freshness Contract")
+    check_table.add_column("Check")
+    check_table.add_column("Status", no_wrap=True)
+    check_table.add_column("Evidence", overflow="fold")
+    for item in payload.get("checks", []):
+        if not isinstance(item, dict):
+            continue
+        check_table.add_row(
+            str(item.get("name", "")),
+            str(item.get("status", "")),
+            str(item.get("evidence", "")),
+        )
+    console.print(check_table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
     console.print(f"Status: {payload.get('status')}")
     console.print(f"Report: {report.outputs['markdown']}")
 

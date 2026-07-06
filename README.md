@@ -140,6 +140,13 @@ Before trusting a live trace, check whether it has enough stale-KV evidence:
 .venv\Scripts\locality.exe stale-kv-evidence --trace data\stale_kv_bench_examples --out reports\stale_kv_evidence_demo
 ```
 
+Then validate the fail-closed freshness contract that any future runtime layer
+must satisfy:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-contract --contract configs\stale_kv\freshness_contract.yaml --evidence-check reports\stale_kv_evidence_demo\stale_kv_evidence_check.json --out reports\stale_kv_contract_demo
+```
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1142,6 +1149,7 @@ packs, and live validation packets.
 | `locality stale-kv-bench` | Run a sanitized mutating-source KV correctness scenario and report stale answers, stale KV reads, tokens at risk, and fail-closed recompute evidence. |
 | `locality stale-kv-suite` | Aggregate stale-KV scenarios into suite-level unsafe served, false-hit, tokens-at-risk, and kill-criteria metrics. |
 | `locality stale-kv-evidence` | Check whether a trace has enough source-version, KV/cache, answer-provenance, recompute, and timing evidence to support stale-KV claims. |
+| `locality stale-kv-contract` | Validate the fail-closed freshness contract a runtime or adapter must satisfy before stale-KV results can support runtime claims. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
@@ -1494,6 +1502,7 @@ src/locality/
   agent_gateway.py           OpenAI-compatible gateway and routing logic
   context_waste.py           Context-waste profiler and scan/report artifacts
   stale_kv_bench.py          Stale-KV correctness benchmark and JSON/Markdown reports
+  stale_kv_contract.py       Fail-closed stale-KV freshness contract validator
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
@@ -1551,7 +1560,8 @@ scripts/
 
 reports/                     Generated reports; mostly ignored except proof artifacts
 runs/                        Generated run data and downloaded zips; ignored
-configs/                     Experiment and controller configs
+configs/                     Experiment, controller, and contract configs
+  stale_kv/freshness_contract.yaml
 tests/                       Unit and integration tests
 ```
 

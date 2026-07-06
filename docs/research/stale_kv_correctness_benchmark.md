@@ -69,6 +69,19 @@ metrics before we trust them. It reports coverage for:
 - recompute evidence;
 - timing evidence.
 
+`locality stale-kv-contract` validates the fail-closed freshness contract in
+`configs/stale_kv/freshness_contract.yaml`. The contract requires:
+
+- namespace fields that bind reuse to model, tokenizer, adapter, tenant,
+  cache generation, source version, position, attention mask, and KV layout;
+- source-version, source-mutation, KV-write, and answer events;
+- KV write source refs and token counts;
+- expected and observed answer source refs;
+- cache-hit or cache-outcome evidence;
+- fail-closed outcomes for stale, unknown, or incompatible reuse;
+- falsifiable kill/prototype thresholds;
+- no raw prompt, completion, source, or tool payloads in reports.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -106,5 +119,7 @@ scenario IDs.
    correctness claims.
 4. If evidence status is `warn`, run the suite but treat runtime economics as
    incomplete.
-5. If evidence status is `pass`, run `locality stale-kv-suite --scenarios <trace>`.
-6. Apply the kill criteria before building any runtime/framework layer.
+5. Run `locality stale-kv-contract --evidence-check <evidence-check-json>` to
+   verify the fail-closed contract boundary.
+6. If evidence status is `pass`, run `locality stale-kv-suite --scenarios <trace>`.
+7. Apply the kill criteria before building any runtime/framework layer.
