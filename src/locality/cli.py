@@ -154,6 +154,11 @@ from locality.stale_kv_runtime_hook import (
     run_stale_kv_runtime_hook_check,
     stale_kv_runtime_hook_check_report_to_dict,
 )
+from locality.stale_kv_runtime_trace import (
+    StaleKvRuntimeTraceReport,
+    run_stale_kv_runtime_trace_check,
+    stale_kv_runtime_trace_report_to_dict,
+)
 from locality.stale_kv_oracle_replay import (
     StaleKvOracleReplayReport,
     run_stale_kv_oracle_replay,
@@ -337,6 +342,7 @@ DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
 DEFAULT_STALE_KV_ADAPTER_CLIENT_CHECK_OUT = Path("reports") / "stale_kv_adapter_client_check"
 DEFAULT_STALE_KV_RUNTIME_HOOK_OUT = Path("reports") / "stale_kv_runtime_hook"
+DEFAULT_STALE_KV_RUNTIME_TRACE_OUT = Path("reports") / "stale_kv_runtime_trace"
 DEFAULT_STALE_KV_ADAPTER_CONFORMANCE_OUT = Path("reports") / "stale_kv_adapter_conformance"
 DEFAULT_STALE_KV_ADAPTER_CONTRACT_OUT = Path("reports") / "stale_kv_adapter_contract"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
@@ -1546,6 +1552,43 @@ def stale_kv_runtime_hook_check_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-runtime-trace-check")
+def stale_kv_runtime_trace_check_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="JSON/JSONL runtime trace containing hook decisions and KV/cache reuse events.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_RUNTIME_TRACE_OUT,
+        "--out",
+        help="Output directory for runtime trace hook-coverage report.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless every observed KV/cache reuse has a prior non-blocking hook decision.",
+    ),
+) -> None:
+    """Verify runtime traces prove hook invocation before KV/cache reuse."""
+
+    try:
+        report = run_stale_kv_runtime_trace_check(
+            trace_path=trace,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV runtime trace check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV runtime trace check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_runtime_trace_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-replay")
 def stale_kv_oracle_replay_cmd(
     trace: Path = typer.Option(
@@ -2675,6 +2718,49 @@ def _print_stale_kv_runtime_hook_check_report(
         table.add_row("Transport Fallbacks", str(summary.get("fail_closed_transport_count", 0)))
         table.add_row("Fresh Reuse Blocked", str(summary.get("fresh_reuse_blocked_count", 0)))
         table.add_row("Tokens Recomputed", str(summary.get("tokens_recomputed", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_runtime_trace_report(
+    report: StaleKvRuntimeTraceReport,
+) -> None:
+    payload = stale_kv_runtime_trace_report_to_dict(report)
+    table = Table(title="Locality Stale KV Runtime Trace")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Hook Decisions", str(summary.get("hook_decision_count", 0)))
+        table.add_row("Cache Reuse Events", str(summary.get("cache_reuse_event_count", 0)))
+        table.add_row("Protected Reuse", str(summary.get("protected_reuse_count", 0)))
+        table.add_row("Hook Coverage", f"{float(summary.get('hook_coverage_percent', 0.0)):.1f}%")
+        table.add_row("Missing Hooks", str(summary.get("missing_hook_decision_count", 0)))
+        table.add_row("Late Hooks", str(summary.get("late_hook_decision_count", 0)))
+        table.add_row("Denied-Reuse Violations", str(summary.get("denied_reuse_violation_count", 0)))
+        table.add_row("Blocking Hooks", str(summary.get("blocking_hook_count", 0)))
+        table.add_row(
+            "Blocked Without Reuse",
+            str(summary.get("blocking_hook_without_reuse_count", 0)),
+        )
+        table.add_row("Unsafe Reuse", str(summary.get("unsafe_reuse_count", 0)))
+        table.add_row("Tokens Protected", str(summary.get("tokens_protected", 0)))
+        table.add_row("Tokens Unprotected", str(summary.get("tokens_unprotected", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
