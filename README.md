@@ -224,6 +224,18 @@ This builds a reverse index from source ids to KV blocks. When a source version
 changes, dependent KV blocks are revoked before later reads; a later read of a
 revoked or unknown block fails the check.
 
+To export the runtime contract a vLLM/SGLang/LMCache patch would implement:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-capability-contract --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_capability_contract_demo --strict
+```
+
+This writes a shareable `capability_contract.json`, OpenAPI-style schemas,
+deterministic fresh/stale/tamper/missing/revocation examples, and a hash
+manifest. The contract spells out the required hooks: store the capability on
+KV write, check it before every KV read, fail closed on missing or invalid
+evidence, revoke dependent KV blocks on source mutation, and emit proof events.
+
 To call the same decision logic as a runtime-facing oracle:
 
 ```powershell
@@ -1401,6 +1413,7 @@ packs, and live validation packets.
 | `locality stale-kv-capability-check` | Compute proof-carrying KV freshness capabilities and fail closed on stale, missing, or tampered capability evidence. |
 | `locality stale-kv-capability-cache-check` | Apply proof-carrying KV capabilities as the cache-read guard and prove stale/tampered capabilities deny reads. |
 | `locality stale-kv-capability-revocation-check` | Build a source-to-KV revocation index and fail when later reads use revoked or unindexed KV blocks. |
+| `locality stale-kv-capability-contract` | Export the runtime hook contract for proof-carrying KV capabilities with schemas, examples, and a hash manifest. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
 | `locality stale-kv-adapter-client-check` | Exercise the reference runtime-hook client, including sanitized outbound payloads and fail-closed fallback actions. |
@@ -1779,6 +1792,7 @@ src/locality/
   stale_kv_capability.py     Proof-carrying KV freshness capability check
   stale_kv_capability_cache.py Capability-bound KV cache read guard
   stale_kv_capability_revocation.py Source-to-KV capability revocation index
+  stale_kv_capability_contract.py Capability runtime contract packet exporter
   stale_kv_oracle.py         Runtime-facing freshness oracle and HTTP sidecar
   stale_kv_adapter.py        Oracle-to-runtime adapter action replay
   stale_kv_adapter_client.py Reference runtime-hook client and fail-closed fallback

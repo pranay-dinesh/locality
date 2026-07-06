@@ -96,6 +96,11 @@ from locality.stale_kv_capability_revocation import (
     run_stale_kv_capability_revocation_check,
     stale_kv_capability_revocation_report_to_dict,
 )
+from locality.stale_kv_capability_contract import (
+    StaleKvCapabilityContractPacketReport,
+    run_stale_kv_capability_contract_packet,
+    stale_kv_capability_contract_packet_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -375,6 +380,7 @@ DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_aud
 DEFAULT_STALE_KV_CAPABILITY_OUT = Path("reports") / "stale_kv_capability"
 DEFAULT_STALE_KV_CAPABILITY_CACHE_OUT = Path("reports") / "stale_kv_capability_cache"
 DEFAULT_STALE_KV_CAPABILITY_REVOCATION_OUT = Path("reports") / "stale_kv_capability_revocation"
+DEFAULT_STALE_KV_CAPABILITY_CONTRACT_OUT = Path("reports") / "stale_kv_capability_contract"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1485,6 +1491,43 @@ def stale_kv_capability_revocation_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_capability_revocation_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-contract")
+def stale_kv_capability_contract_cmd(
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_CONTRACT_OUT,
+        "--out",
+        help="Output directory for capability contract, schemas, examples, and manifest.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the capability runtime contract packet is safe and complete.",
+    ),
+) -> None:
+    """Export a proof-carrying KV capability runtime contract packet."""
+
+    try:
+        report = run_stale_kv_capability_contract_packet(
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability contract export failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability contract export failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_contract_packet_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3066,6 +3109,39 @@ def _print_stale_kv_capability_revocation_report(
             "Tokens Read After Revocation",
             str(summary.get("tokens_read_after_revocation", 0)),
         )
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_capability_contract_packet_report(
+    report: StaleKvCapabilityContractPacketReport,
+) -> None:
+    payload = stale_kv_capability_contract_packet_to_dict(report)
+    table = Table(title="Locality Stale KV Capability Contract")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Check Endpoint", str(summary.get("capability_check_endpoint", "")))
+        table.add_row("Mutation Endpoint", str(summary.get("source_mutation_endpoint", "")))
+        table.add_row("Namespace Fields", str(summary.get("required_namespace_field_count", 0)))
+        table.add_row("Runtime Obligations", str(summary.get("runtime_obligation_count", 0)))
+        table.add_row("Examples", str(summary.get("example_count", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
