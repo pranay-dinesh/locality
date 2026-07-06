@@ -137,6 +137,11 @@ from locality.stale_kv_lmcache_shim import (
     run_stale_kv_lmcache_shim_check,
     stale_kv_lmcache_shim_report_to_dict,
 )
+from locality.stale_kv_lmcache_persistence import (
+    StaleKvLmcachePersistenceReport,
+    run_stale_kv_lmcache_persistence_check,
+    stale_kv_lmcache_persistence_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -428,6 +433,7 @@ DEFAULT_STALE_KV_CAPABILITY_PATCH_ACCEPTANCE_OUT = (
     Path("reports") / "stale_kv_capability_patch_acceptance"
 )
 DEFAULT_STALE_KV_LMCACHE_SHIM_OUT = Path("reports") / "stale_kv_lmcache_shim"
+DEFAULT_STALE_KV_LMCACHE_PERSISTENCE_OUT = Path("reports") / "stale_kv_lmcache_persistence"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1886,6 +1892,55 @@ def stale_kv_lmcache_shim_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_lmcache_shim_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-lmcache-persistence-check")
+def stale_kv_lmcache_persistence_check_cmd(
+    request: Path = typer.Option(
+        ...,
+        "--request",
+        help="JSON/JSONL warm then after-restart capability requests for the persistent LMCache check.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    deny_policy: Literal["recompute", "reject", "invalidate"] = typer.Option(
+        "recompute",
+        "--deny-policy",
+        help="Runtime action for stale or incomplete capability evidence after restart.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_LMCACHE_PERSISTENCE_OUT,
+        "--out",
+        help="Output directory for persistent snapshot, logs, and nested acceptance proof.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless persistent LMCache capability metadata blocks stale reuse.",
+    ),
+) -> None:
+    """Persist LMCache capability metadata, reload it, and prove stale reuse is blocked."""
+
+    try:
+        report = run_stale_kv_lmcache_persistence_check(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+            deny_policy=deny_policy,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV LMCache persistence check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV LMCache persistence check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_lmcache_persistence_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -3805,6 +3860,49 @@ def _print_stale_kv_lmcache_shim_report(report: StaleKvLmcacheShimReport) -> Non
     console.print(f"Report: {report.outputs['markdown']}")
     console.print(f"Native events: {report.outputs['native_events_jsonl']}")
     console.print(f"Capability events: {report.outputs['capability_events_jsonl']}")
+    console.print(f"Acceptance: {report.acceptance_report.outputs['markdown']}")
+
+
+def _print_stale_kv_lmcache_persistence_report(
+    report: StaleKvLmcachePersistenceReport,
+) -> None:
+    payload = stale_kv_lmcache_persistence_report_to_dict(report)
+    table = Table(title="LMCache Persistence")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Requests", str(summary.get("request_count", 0)))
+        table.add_row("Restarts", str(summary.get("restart_count", 0)))
+        table.add_row("Persisted Blocks", str(summary.get("persisted_block_count", 0)))
+        table.add_row("Restored Blocks", str(summary.get("restored_block_count", 0)))
+        table.add_row("LMCache Hits", str(summary.get("lmcache_hit_count", 0)))
+        table.add_row("LMCache Evicts", str(summary.get("lmcache_evict_count", 0)))
+        table.add_row(
+            "Stale Denied After Restart",
+            str(summary.get("stale_denied_after_restart_count", 0)),
+        )
+        table.add_row("Unsafe Restored Reads", str(summary.get("unsafe_restored_read_count", 0)))
+        table.add_row("Nested Acceptance", str(summary.get("acceptance_status", "")))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Snapshot: {report.outputs['snapshot_json']}")
+    console.print(f"Native events: {report.outputs['native_events_jsonl']}")
     console.print(f"Acceptance: {report.acceptance_report.outputs['markdown']}")
 
 

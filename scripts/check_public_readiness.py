@@ -86,6 +86,7 @@ REQUIRED_PUBLIC_CLI_COMMANDS = (
     "stale-kv-capability-patch-kit",
     "stale-kv-capability-patch-acceptance",
     "stale-kv-lmcache-shim-check",
+    "stale-kv-lmcache-persistence-check",
     "stale-kv-oracle",
     "stale-kv-adapter-replay",
     "stale-kv-adapter-client-check",
