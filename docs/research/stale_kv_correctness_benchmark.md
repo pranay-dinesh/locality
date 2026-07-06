@@ -112,6 +112,13 @@ fail-closed runtime adapter would take: `reuse`, `invalidate`, `recompute`, or
 `investigate`. This is not a production optimizer; it is the smallest artifact
 that turns stale-KV evidence into enforceable runtime decisions.
 
+`locality stale-kv-namespace-audit` is the executable-key rehearsal. It compiles
+a source-version-aware namespace digest from model, tokenizer, chat template,
+adapter, tenant, cache generation, source id/version, prompt role, token
+position, attention mask, and KV layout. A cache hit is allowed only when the
+stored key equals the expected current key. If a source version changes, the key
+must rotate before reuse.
+
 ## Kill Criteria
 
 Use the benchmark as a hard filter:
@@ -151,14 +158,16 @@ scenario IDs.
    `locality stale-kv-native-merge --scenarios <scenario_dir> --native-events <events.jsonl>`.
 4. Simulate the fail-closed decisions with
    `locality stale-kv-guard-sim --trace <scenario_dir>`.
-5. For already-normalized native runtime traces, run
+5. Audit executable namespace keys with
+   `locality stale-kv-namespace-audit --trace <scenario_dir>`.
+6. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-6. If the decision is `instrument_more`, add missing source, KV, answer,
+7. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-7. If the decision is `fix_contract`, strengthen the freshness contract first.
-8. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+8. If the decision is `fix_contract`, strengthen the freshness contract first.
+9. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-9. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+10. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-10. Treat bundled examples as workflow fixtures only; breakthrough claims require
+11. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.

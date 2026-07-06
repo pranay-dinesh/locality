@@ -183,6 +183,15 @@ enforce:
 This emits read-only `reuse`, `invalidate`, `recompute`, or `investigate`
 decisions for observed cache hits.
 
+To audit the executable freshness namespace a runtime adapter would key on:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-namespace-audit --trace data\stale_kv_namespace_examples\source_version_rotation.jsonl --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_namespace_audit_demo
+```
+
+This compiles source-version-aware namespace digests and shows whether a source
+mutation rotates the expected cache key before reuse.
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1190,6 +1199,7 @@ packs, and live validation packets.
 | `locality stale-kv-probe` | Prepare or execute a black-box OpenAI-compatible canary probe that writes sanitized stale-KV workflow evidence. |
 | `locality stale-kv-native-merge` | Join native runtime cache store/hit/miss events to sanitized stale-KV scenarios, hash identifiers, and rerun the decision workflow with direct cache-event evidence. |
 | `locality stale-kv-guard-sim` | Simulate read-only fail-closed `reuse`, `invalidate`, `recompute`, or `investigate` decisions for cache hits before building a runtime adapter. |
+| `locality stale-kv-namespace-audit` | Compile source-version-aware cache namespace digests and audit whether cache hits would be allowed, denied, or fail-closed by an adapter. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
@@ -1545,6 +1555,9 @@ src/locality/
   stale_kv_contract.py       Fail-closed stale-KV freshness contract validator
   stale_kv_workflow.py       End-to-end stale-KV evidence/contract/suite decision workflow
   stale_kv_probe.py          Black-box OpenAI-compatible stale-source canary probe
+  stale_kv_native.py         Native runtime cache-event merge and workflow bridge
+  stale_kv_guard.py          Read-only fail-closed reuse/invalidate/recompute simulator
+  stale_kv_namespace.py      Executable source-version namespace key audit
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search
@@ -1574,6 +1587,12 @@ data/agent_trace_examples/
 
 data/stale_kv_bench_examples/
   mutating_rag.jsonl         Mutating document/tool scenario for stale-KV smoke tests
+
+data/stale_kv_native_events_examples/
+  vllm_cache_events.jsonl    Native cache store/hit event fixture
+
+data/stale_kv_namespace_examples/
+  source_version_rotation.jsonl  Complete freshness namespace rotation fixture
 
 docs/
   research/                  Prior-art ledger and claim evidence packet rules

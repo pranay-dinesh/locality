@@ -102,6 +102,11 @@ from locality.stale_kv_guard import (
     run_stale_kv_guard_sim,
     stale_kv_guard_sim_report_to_dict,
 )
+from locality.stale_kv_namespace import (
+    StaleKvNamespaceAuditReport,
+    run_stale_kv_namespace_audit,
+    stale_kv_namespace_audit_report_to_dict,
+)
 from locality.stale_kv_native import (
     StaleKvNativeMergeReport,
     run_stale_kv_native_merge,
@@ -274,6 +279,7 @@ DEFAULT_STALE_KV_WORKFLOW_OUT = Path("reports") / "stale_kv_workflow"
 DEFAULT_STALE_KV_PROBE_OUT = Path("reports") / "stale_kv_probe"
 DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
 DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
+DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1200,6 +1206,49 @@ def stale_kv_guard_sim_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-namespace-audit")
+def stale_kv_namespace_audit_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="Sanitized stale-KV scenario file or directory with namespace/cache-hit events.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT,
+        "--out",
+        help="Output directory for stale_kv_namespace_audit_report.json and .md.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when namespace keys would deny, fail closed, or warn.",
+    ),
+) -> None:
+    """Compile freshness namespace keys and audit cache-hit reuse decisions."""
+
+    try:
+        report = run_stale_kv_namespace_audit(
+            trace_path=trace,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV namespace audit failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV namespace audit failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_namespace_audit_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1797,6 +1846,41 @@ def _print_stale_kv_guard_sim_report(report: StaleKvGuardSimReport) -> None:
             "Preventable Stale Answers",
             str(summary.get("preventable_stale_answer_count", 0)),
         )
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_namespace_audit_report(report: StaleKvNamespaceAuditReport) -> None:
+    payload = stale_kv_namespace_audit_report_to_dict(report)
+    table = Table(title="Locality Stale KV Namespace Audit")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Cache Decisions", str(summary.get("cache_decision_count", 0)))
+        table.add_row("Allow Reuse", str(summary.get("allow_reuse_count", 0)))
+        table.add_row("Deny Reuse", str(summary.get("deny_reuse_count", 0)))
+        table.add_row(
+            "Deny Missing Namespace",
+            str(summary.get("deny_missing_namespace_count", 0)),
+        )
+        table.add_row("Namespace Rotations", str(summary.get("namespace_rotation_count", 0)))
+        table.add_row("Stale Hits Denied", str(summary.get("stale_hit_denied_count", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
