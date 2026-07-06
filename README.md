@@ -248,6 +248,16 @@ To verify the runtime obeyed blocking hook actions:
 This requires concrete recompute, reject, or invalidate/evict evidence after
 blocking hook actions, and fails if a denied request/KV pair later reuses cache.
 
+To bundle invocation coverage and adjustment obedience into one claim packet:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-runtime-proof --trace data\stale_kv_runtime_trace_examples\runtime_proof.jsonl --out reports\stale_kv_runtime_proof_demo --strict
+```
+
+This writes a sanitized `claim.json`, Markdown/JSON proof packet, nested
+runtime trace and adjustment reports, and a hash manifest. The claim is explicit:
+it proves only the checked trace, not an uninstrumented or future runtime.
+
 To export a shareable adapter integration contract packet:
 
 ```powershell
@@ -1339,6 +1349,7 @@ packs, and live validation packets.
 | `locality stale-kv-runtime-hook-check` | Verify the pre-reuse hook path prevents stale/ambiguous KV reuse and reports unsafe reuse as a hard failure. |
 | `locality stale-kv-runtime-trace-check` | Verify runtime traces prove every observed KV/cache reuse had a prior hook decision and no denied block was reused. |
 | `locality stale-kv-runtime-adjustment-check` | Verify blocking hook actions were obeyed with recompute, reject, or invalidate/evict runtime evidence. |
+| `locality stale-kv-runtime-proof` | Bundle runtime invocation coverage and blocking-action obedience into a sanitized claim packet with a hash manifest. |
 | `locality stale-kv-adapter-contract` | Export a shareable adapter contract packet with OpenAPI schema, deterministic examples, and hash manifest. |
 | `locality stale-kv-adapter-server` | Run a local HTTP sidecar exposing `POST /v1/stale-kv/adapt` for runtime adapters to fetch concrete fail-closed actions. |
 | `locality stale-kv-adapter-conformance` | Probe a live adapter endpoint with deterministic stale/fresh/missing-evidence cases and fail unless runtime actions match the contract. |
@@ -1711,6 +1722,7 @@ src/locality/
   stale_kv_runtime_hook.py   Pre-reuse runtime hook guard and unsafe-reuse check
   stale_kv_runtime_trace.py  Runtime trace hook invocation coverage verifier
   stale_kv_runtime_adjustment.py Runtime recompute/reject/invalidate obedience verifier
+  stale_kv_runtime_proof.py  Runtime proof packet and manifest exporter
   stale_kv_adapter_contract.py Shareable adapter contract packet export
   stale_kv_adapter_conformance.py Live adapter endpoint conformance probes
   stale_kv_oracle_replay.py  Counterfactual oracle enforcement replay

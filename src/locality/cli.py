@@ -159,6 +159,11 @@ from locality.stale_kv_runtime_adjustment import (
     run_stale_kv_runtime_adjustment_check,
     stale_kv_runtime_adjustment_report_to_dict,
 )
+from locality.stale_kv_runtime_proof import (
+    StaleKvRuntimeProofReport,
+    run_stale_kv_runtime_proof_packet,
+    stale_kv_runtime_proof_report_to_dict,
+)
 from locality.stale_kv_runtime_trace import (
     StaleKvRuntimeTraceReport,
     run_stale_kv_runtime_trace_check,
@@ -349,6 +354,7 @@ DEFAULT_STALE_KV_ADAPTER_CLIENT_CHECK_OUT = Path("reports") / "stale_kv_adapter_
 DEFAULT_STALE_KV_RUNTIME_HOOK_OUT = Path("reports") / "stale_kv_runtime_hook"
 DEFAULT_STALE_KV_RUNTIME_TRACE_OUT = Path("reports") / "stale_kv_runtime_trace"
 DEFAULT_STALE_KV_RUNTIME_ADJUSTMENT_OUT = Path("reports") / "stale_kv_runtime_adjustment"
+DEFAULT_STALE_KV_RUNTIME_PROOF_OUT = Path("reports") / "stale_kv_runtime_proof"
 DEFAULT_STALE_KV_ADAPTER_CONFORMANCE_OUT = Path("reports") / "stale_kv_adapter_conformance"
 DEFAULT_STALE_KV_ADAPTER_CONTRACT_OUT = Path("reports") / "stale_kv_adapter_contract"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
@@ -1632,6 +1638,43 @@ def stale_kv_runtime_adjustment_check_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-runtime-proof")
+def stale_kv_runtime_proof_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="JSON/JSONL runtime trace containing hook decisions, KV/cache reuse, and runtime outcomes.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_RUNTIME_PROOF_OUT,
+        "--out",
+        help="Output directory for the runtime proof packet, claim, and manifest.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the runtime proof packet passes without warnings.",
+    ),
+) -> None:
+    """Write a claim-level packet for stale-KV runtime invocation and obedience."""
+
+    try:
+        report = run_stale_kv_runtime_proof_packet(
+            trace_path=trace,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV runtime proof failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV runtime proof failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_runtime_proof_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-replay")
 def stale_kv_oracle_replay_cmd(
     trace: Path = typer.Option(
@@ -2871,6 +2914,59 @@ def _print_stale_kv_runtime_adjustment_report(
         )
     console.print(recommendation_table)
     console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_runtime_proof_report(
+    report: StaleKvRuntimeProofReport,
+) -> None:
+    payload = stale_kv_runtime_proof_report_to_dict(report)
+    table = Table(title="Locality Stale KV Runtime Proof")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    component_status = payload.get("component_status", {})
+    if isinstance(component_status, dict):
+        table.add_row(
+            "Pre-Reuse Hook Invocation",
+            str(component_status.get("pre_reuse_hook_invocation", "")),
+        )
+        table.add_row(
+            "Blocking Action Obedience",
+            str(component_status.get("blocking_action_obedience", "")),
+        )
+    claim = payload.get("claim", {})
+    summary = claim.get("summary", {}) if isinstance(claim, dict) else {}
+    if isinstance(summary, dict):
+        table.add_row("Hook Coverage", f"{float(summary.get('hook_coverage_percent', 0.0)):.1f}%")
+        table.add_row(
+            "Adjustment Verification",
+            f"{float(summary.get('adjustment_verification_percent', 0.0)):.1f}%",
+        )
+        table.add_row("Unsafe Reuse", str(summary.get("unsafe_reuse_count", 0)))
+        table.add_row("Missing Hooks", str(summary.get("missing_hook_decision_count", 0)))
+        table.add_row("Late Hooks", str(summary.get("late_hook_decision_count", 0)))
+        table.add_row("Denied-Reuse Violations", str(summary.get("denied_reuse_violation_count", 0)))
+        table.add_row("Missing Adjustments", str(summary.get("adjustment_missing_count", 0)))
+        table.add_row("Tokens Protected", str(summary.get("tokens_protected", 0)))
+        table.add_row("Tokens Adjusted", str(summary.get("tokens_adjusted", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Claim: {report.outputs['claim_json']}")
+    console.print(f"Manifest: {report.outputs['manifest_json']}")
 
 
 def _print_stale_kv_adapter_conformance_report(
