@@ -154,6 +154,11 @@ from locality.stale_kv_runtime_hook import (
     run_stale_kv_runtime_hook_check,
     stale_kv_runtime_hook_check_report_to_dict,
 )
+from locality.stale_kv_runtime_adjustment import (
+    StaleKvRuntimeAdjustmentReport,
+    run_stale_kv_runtime_adjustment_check,
+    stale_kv_runtime_adjustment_report_to_dict,
+)
 from locality.stale_kv_runtime_trace import (
     StaleKvRuntimeTraceReport,
     run_stale_kv_runtime_trace_check,
@@ -343,6 +348,7 @@ DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.
 DEFAULT_STALE_KV_ADAPTER_CLIENT_CHECK_OUT = Path("reports") / "stale_kv_adapter_client_check"
 DEFAULT_STALE_KV_RUNTIME_HOOK_OUT = Path("reports") / "stale_kv_runtime_hook"
 DEFAULT_STALE_KV_RUNTIME_TRACE_OUT = Path("reports") / "stale_kv_runtime_trace"
+DEFAULT_STALE_KV_RUNTIME_ADJUSTMENT_OUT = Path("reports") / "stale_kv_runtime_adjustment"
 DEFAULT_STALE_KV_ADAPTER_CONFORMANCE_OUT = Path("reports") / "stale_kv_adapter_conformance"
 DEFAULT_STALE_KV_ADAPTER_CONTRACT_OUT = Path("reports") / "stale_kv_adapter_contract"
 DEFAULT_STALE_KV_ORACLE_REPLAY_OUT = Path("reports") / "stale_kv_oracle_replay"
@@ -1589,6 +1595,43 @@ def stale_kv_runtime_trace_check_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-runtime-adjustment-check")
+def stale_kv_runtime_adjustment_check_cmd(
+    trace: Path = typer.Option(
+        ...,
+        "--trace",
+        help="JSON/JSONL runtime trace containing blocking hook actions and runtime outcomes.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_RUNTIME_ADJUSTMENT_OUT,
+        "--out",
+        help="Output directory for runtime adjustment obedience report.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless every blocking hook action has matching adjustment evidence.",
+    ),
+) -> None:
+    """Verify runtime traces prove recompute/reject/invalidate actions were obeyed."""
+
+    try:
+        report = run_stale_kv_runtime_adjustment_check(
+            trace_path=trace,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV runtime adjustment check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV runtime adjustment check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_runtime_adjustment_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("stale-kv-oracle-replay")
 def stale_kv_oracle_replay_cmd(
     trace: Path = typer.Option(
@@ -2761,6 +2804,57 @@ def _print_stale_kv_runtime_trace_report(
         table.add_row("Unsafe Reuse", str(summary.get("unsafe_reuse_count", 0)))
         table.add_row("Tokens Protected", str(summary.get("tokens_protected", 0)))
         table.add_row("Tokens Unprotected", str(summary.get("tokens_unprotected", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_runtime_adjustment_report(
+    report: StaleKvRuntimeAdjustmentReport,
+) -> None:
+    payload = stale_kv_runtime_adjustment_report_to_dict(report)
+    table = Table(title="Locality Stale KV Runtime Adjustment")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Blocking Actions", str(summary.get("adjustment_required_count", 0)))
+        table.add_row("Adjustments Verified", str(summary.get("adjustment_verified_count", 0)))
+        table.add_row("Adjustments Missing", str(summary.get("adjustment_missing_count", 0)))
+        table.add_row("Denied-Reuse Violations", str(summary.get("denied_reuse_violation_count", 0)))
+        table.add_row("Unsafe Adjustments", str(summary.get("unsafe_adjustment_count", 0)))
+        table.add_row(
+            "Verification",
+            f"{float(summary.get('adjustment_verification_percent', 0.0)):.1f}%",
+        )
+        table.add_row(
+            "Recompute Verified",
+            f"{summary.get('recompute_verified_count', 0)}/{summary.get('recompute_required_count', 0)}",
+        )
+        table.add_row(
+            "Reject Verified",
+            f"{summary.get('reject_verified_count', 0)}/{summary.get('reject_required_count', 0)}",
+        )
+        table.add_row(
+            "Invalidate Verified",
+            f"{summary.get('invalidate_verified_count', 0)}/{summary.get('invalidate_required_count', 0)}",
+        )
+        table.add_row("Tokens Adjusted", str(summary.get("tokens_adjusted", 0)))
+        table.add_row("Tokens Missing Adjustment", str(summary.get("tokens_missing_adjustment", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")
