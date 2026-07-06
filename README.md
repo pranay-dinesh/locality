@@ -153,6 +153,15 @@ Or run the full stale-KV decision workflow in one command:
 .venv\Scripts\locality.exe stale-kv-workflow --scenarios data\stale_kv_bench_examples --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_workflow_demo
 ```
 
+To prepare a black-box probe for a real OpenAI-compatible endpoint:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-probe --target-url http://127.0.0.1:8000/v1 --model <model_name> --out reports\stale_kv_probe_plan
+```
+
+Add `--execute` only when you are ready to send two controlled canary requests
+to that endpoint.
+
 That report answers the narrower research question behind a possible runtime
 breakthrough:
 
@@ -1157,6 +1166,7 @@ packs, and live validation packets.
 | `locality stale-kv-evidence` | Check whether a trace has enough source-version, KV/cache, answer-provenance, recompute, and timing evidence to support stale-KV claims. |
 | `locality stale-kv-contract` | Validate the fail-closed freshness contract a runtime or adapter must satisfy before stale-KV results can support runtime claims. |
 | `locality stale-kv-workflow` | Run evidence, contract, and suite checks together and emit a single kill/prototype/collect-more decision packet. |
+| `locality stale-kv-probe` | Prepare or execute a black-box OpenAI-compatible canary probe that writes sanitized stale-KV workflow evidence. |
 | `locality trace-check` | Preflight an agent trace for privacy, replayability, worker context, and locality signal. |
 | `locality policy-pack` | Generate a report-only runtime policy pack from a sanitized trace. |
 | `locality policy-pack-check` | Validate a policy pack's schema, guardrails, and evidence files. |
@@ -1511,6 +1521,7 @@ src/locality/
   stale_kv_bench.py          Stale-KV correctness benchmark and JSON/Markdown reports
   stale_kv_contract.py       Fail-closed stale-KV freshness contract validator
   stale_kv_workflow.py       End-to-end stale-KV evidence/contract/suite decision workflow
+  stale_kv_probe.py          Black-box OpenAI-compatible stale-source canary probe
   autolocality_suite.py      Multi-scenario AutoLocality suite and failure modes
   policy_replay.py           Offline replay, sweep, discovery suite
   policy_autotune.py         Phase-locality parameter search

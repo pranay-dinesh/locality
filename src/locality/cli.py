@@ -97,6 +97,11 @@ from locality.stale_kv_contract import (
     stale_kv_freshness_contract_report_to_dict,
     validate_stale_kv_freshness_contract,
 )
+from locality.stale_kv_probe import (
+    StaleKvProbeReport,
+    run_stale_kv_blackbox_probe,
+    stale_kv_probe_report_to_dict,
+)
 from locality.stale_kv_workflow import (
     StaleKvWorkflowReport,
     run_stale_kv_workflow,
@@ -256,6 +261,7 @@ DEFAULT_STALE_KV_EVIDENCE_OUT = Path("reports") / "stale_kv_evidence"
 DEFAULT_STALE_KV_CONTRACT = Path("configs") / "stale_kv" / "freshness_contract.yaml"
 DEFAULT_STALE_KV_CONTRACT_OUT = Path("reports") / "stale_kv_contract"
 DEFAULT_STALE_KV_WORKFLOW_OUT = Path("reports") / "stale_kv_workflow"
+DEFAULT_STALE_KV_PROBE_OUT = Path("reports") / "stale_kv_probe"
 PACKAGE_NAME = "locality"
 LIVE_CONNECT_VALIDATION_SUMMARY_SCHEMA = "locality-live-connect-validation-summary-v1"
 
@@ -1031,6 +1037,74 @@ def stale_kv_workflow_cmd(
         raise typer.Exit(code=2)
 
 
+@app.command("stale-kv-probe")
+def stale_kv_probe_cmd(
+    target_url: str = typer.Option(
+        ...,
+        "--target-url",
+        help="OpenAI-compatible base URL, for example http://127.0.0.1:8000/v1.",
+    ),
+    model: str = typer.Option(
+        ...,
+        "--model",
+        help="Model name accepted by the target endpoint.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_PROBE_OUT,
+        "--out",
+        help="Output directory for probe plan, sanitized trace, workflow, and report.",
+    ),
+    execute: bool = typer.Option(
+        False,
+        "--execute",
+        help="Actually send two black-box chat-completion requests. Omit for dry-run plan only.",
+    ),
+    api_key_env: Optional[str] = typer.Option(
+        None,
+        "--api-key-env",
+        help="Optional environment variable containing a bearer token.",
+    ),
+    timeout_sec: float = typer.Option(
+        60.0,
+        "--timeout-sec",
+        help="HTTP request timeout in seconds.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero when the probe/workflow fails or warns.",
+    ),
+) -> None:
+    """Probe an OpenAI-compatible endpoint for black-box stale-source behavior."""
+
+    api_key = os.environ.get(api_key_env) if api_key_env else None
+    try:
+        report = run_stale_kv_blackbox_probe(
+            target_url=target_url,
+            model=model,
+            out_dir=out,
+            contract_path=contract,
+            execute=execute,
+            api_key=api_key,
+            timeout_sec=timeout_sec,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV probe failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV probe failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_probe_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
 @app.command("policy-pack")
 def policy_pack_cmd(
     trace: Path = typer.Option(
@@ -1545,6 +1619,36 @@ def _print_stale_kv_workflow_report(report: StaleKvWorkflowReport) -> None:
         )
     console.print(decision_table)
     console.print(f"Status: {payload.get('status')}")
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_probe_report(report: StaleKvProbeReport) -> None:
+    payload = stale_kv_probe_report_to_dict(report)
+    table = Table(title="Locality Stale KV Black-Box Probe")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Mode", str(payload.get("mode", "")))
+    table.add_row("Status", str(payload.get("status", "")))
+    evidence = payload.get("evidence", {})
+    if isinstance(evidence, dict):
+        table.add_row("Workflow Decision", str(evidence.get("workflow_decision", "")))
+    console.print(table)
+
+    calls = payload.get("calls", [])
+    if isinstance(calls, list) and calls:
+        call_table = Table(title="Calls")
+        call_table.add_column("Label")
+        call_table.add_column("Latency ms", justify="right")
+        call_table.add_column("Observed Version")
+        for item in calls:
+            if not isinstance(item, dict):
+                continue
+            call_table.add_row(
+                str(item.get("label", "")),
+                f"{float(item.get('latency_ms', 0.0)):.3f}",
+                str(item.get("observed_version", "")),
+            )
+        console.print(call_table)
     console.print(f"Report: {report.outputs['markdown']}")
 
 
