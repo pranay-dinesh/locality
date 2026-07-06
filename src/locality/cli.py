@@ -81,6 +81,11 @@ from locality.context_waste import (
     parse_duration_seconds,
     run_context_waste_scan,
 )
+from locality.stale_kv_capability import (
+    StaleKvCapabilityReport,
+    run_stale_kv_capability_check,
+    stale_kv_capability_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -357,6 +362,7 @@ DEFAULT_STALE_KV_PROBE_OUT = Path("reports") / "stale_kv_probe"
 DEFAULT_STALE_KV_NATIVE_MERGE_OUT = Path("reports") / "stale_kv_native_merge"
 DEFAULT_STALE_KV_GUARD_SIM_OUT = Path("reports") / "stale_kv_guard_sim"
 DEFAULT_STALE_KV_NAMESPACE_AUDIT_OUT = Path("reports") / "stale_kv_namespace_audit"
+DEFAULT_STALE_KV_CAPABILITY_OUT = Path("reports") / "stale_kv_capability"
 DEFAULT_STALE_KV_ORACLE_OUT = Path("reports") / "stale_kv_oracle"
 DEFAULT_STALE_KV_ADAPTER_REPLAY_OUT = Path("reports") / "stale_kv_adapter_replay"
 DEFAULT_STALE_KV_ADAPTER_EVENT_LOG = Path("reports") / "stale_kv_adapter_events.jsonl"
@@ -1338,6 +1344,49 @@ def stale_kv_namespace_audit_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_namespace_audit_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-capability-check")
+def stale_kv_capability_check_cmd(
+    request: Path = typer.Option(
+        ...,
+        "--request",
+        help="JSON/JSONL runtime cache-hit request file with stored and expected namespace/source refs.",
+    ),
+    contract: Path = typer.Option(
+        DEFAULT_STALE_KV_CONTRACT,
+        "--contract",
+        help="YAML/JSON fail-closed stale-KV freshness contract.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_CAPABILITY_OUT,
+        "--out",
+        help="Output directory for KV capability report and sanitized decisions.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless capability tokens distinguish fresh and stale reuse without tampering.",
+    ),
+) -> None:
+    """Compute proof-carrying KV capabilities and verify reuse decisions."""
+
+    try:
+        report = run_stale_kv_capability_check(
+            request_path=request,
+            contract_path=contract,
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV capability check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV capability check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_capability_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -2791,6 +2840,45 @@ def _print_stale_kv_namespace_audit_report(report: StaleKvNamespaceAuditReport) 
         )
         table.add_row("Namespace Rotations", str(summary.get("namespace_rotation_count", 0)))
         table.add_row("Stale Hits Denied", str(summary.get("stale_hit_denied_count", 0)))
+    console.print(table)
+
+    recommendation_table = Table(title="Recommendations")
+    recommendation_table.add_column("Priority", no_wrap=True)
+    recommendation_table.add_column("Title")
+    recommendation_table.add_column("Rationale", overflow="fold")
+    for item in payload.get("recommendations", []):
+        if not isinstance(item, dict):
+            continue
+        recommendation_table.add_row(
+            str(item.get("priority", "")),
+            str(item.get("title", "")),
+            str(item.get("rationale", "")),
+        )
+    console.print(recommendation_table)
+    console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_capability_report(report: StaleKvCapabilityReport) -> None:
+    payload = stale_kv_capability_report_to_dict(report)
+    table = Table(title="Locality Stale KV Capability")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row("Requests", str(summary.get("request_count", 0)))
+        table.add_row("Evidence Complete", str(summary.get("evidence_complete_count", 0)))
+        table.add_row("Missing Evidence", str(summary.get("missing_evidence_count", 0)))
+        table.add_row("Capability Matches", str(summary.get("capability_match_count", 0)))
+        table.add_row("Capability Mismatches", str(summary.get("capability_mismatch_count", 0)))
+        table.add_row("Reuse Allowed", str(summary.get("reuse_allowed_count", 0)))
+        table.add_row("Reuse Denied", str(summary.get("reuse_denied_count", 0)))
+        table.add_row("Invalid Stored Capabilities", str(summary.get("invalid_stored_capability_count", 0)))
+        table.add_row("Invalid Expected Capabilities", str(summary.get("invalid_expected_capability_count", 0)))
+        table.add_row("False Allows", str(summary.get("false_allow_count", 0)))
+        table.add_row("Oracle Disagreements", str(summary.get("oracle_disagreement_count", 0)))
+        table.add_row("Tokens Allowed", str(summary.get("tokens_allowed", 0)))
+        table.add_row("Tokens Denied", str(summary.get("tokens_denied", 0)))
     console.print(table)
 
     recommendation_table = Table(title="Recommendations")

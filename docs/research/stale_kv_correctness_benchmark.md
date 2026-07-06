@@ -119,6 +119,12 @@ position, attention mask, and KV layout. A cache hit is allowed only when the
 stored key equals the expected current key. If a source version changes, the key
 must rotate before reuse.
 
+`locality stale-kv-capability-check` turns that executable key into a
+proof-carrying KV capability token. A runtime can store the sanitized `kvc-v1-*`
+tag beside each KV block and recompute the expected current tag before reuse.
+Reuse is allowed only when stored and expected capabilities match; missing
+evidence, stale source versions, or tampered capability metadata fails closed.
+
 `locality stale-kv-oracle` and `locality stale-kv-oracle-server` are the
 runtime-facing rehearsal. An adapter can send stored namespace/source refs and
 expected-current namespace/source refs to `POST /v1/stale-kv/decide` and receive
@@ -254,46 +260,48 @@ scenario IDs.
    `locality stale-kv-guard-sim --trace <scenario_dir>`.
 5. Audit executable namespace keys with
    `locality stale-kv-namespace-audit --trace <scenario_dir>`.
-6. Exercise the adapter-facing decision API with
+6. Compute proof-carrying KV capability tokens with
+   `locality stale-kv-capability-check --request <oracle_requests.jsonl> --strict`.
+7. Exercise the adapter-facing decision API with
    `locality stale-kv-oracle --request <oracle_requests.jsonl>`.
-7. Convert oracle requests into adapter runtime actions with
+8. Convert oracle requests into adapter runtime actions with
    `locality stale-kv-adapter-replay --request <oracle_requests.jsonl> --mode enforce`.
-8. Exercise the reference runtime-hook client with
+9. Exercise the reference runtime-hook client with
    `locality stale-kv-adapter-client-check --request <oracle_requests.jsonl>`.
-9. Verify the pre-reuse hook path with
+10. Verify the pre-reuse hook path with
    `locality stale-kv-runtime-hook-check --request <oracle_requests.jsonl> --strict`.
-10. Verify runtime invocation coverage with
+11. Verify runtime invocation coverage with
    `locality stale-kv-runtime-trace-check --trace <runtime_trace_with_hook_events> --strict`.
-11. Verify runtime obedience to blocking actions with
+12. Verify runtime obedience to blocking actions with
    `locality stale-kv-runtime-adjustment-check --trace <runtime_trace_with_hook_events> --strict`.
-12. Bundle those checks into a runtime proof packet with
+13. Bundle those checks into a runtime proof packet with
    `locality stale-kv-runtime-proof --trace <runtime_trace_with_hook_events> --strict`.
-13. Exercise the reference runtime bridge with
+14. Exercise the reference runtime bridge with
    `locality stale-kv-runtime-bridge-check --request <oracle_requests.jsonl> --strict`.
-14. Apply bridge actions to the reference KV-cache executor with
+15. Apply bridge actions to the reference KV-cache executor with
    `locality stale-kv-runtime-executor-check --request <oracle_requests.jsonl> --strict`.
-15. Export the adapter handoff packet with
+16. Export the adapter handoff packet with
    `locality stale-kv-adapter-contract --strict`.
-16. Start the HTTP adapter action sidecar with
+17. Start the HTTP adapter action sidecar with
    `locality stale-kv-adapter-server --mode enforce --deny-policy recompute`.
-17. Probe any live adapter endpoint with
+18. Probe any live adapter endpoint with
    `locality stale-kv-adapter-conformance --target-url <adapter_url> --strict`.
-18. Replay trace cache hits through the same oracle with
+19. Replay trace cache hits through the same oracle with
    `locality stale-kv-oracle-replay --trace <scenario_dir>`.
-19. Write an enforced trace and compare before/after metrics with
+20. Write an enforced trace and compare before/after metrics with
    `locality stale-kv-oracle-enforce --trace <scenario_dir>`.
-20. Stress the oracle invariant before adapter work with
+21. Stress the oracle invariant before adapter work with
    `locality stale-kv-oracle-stress --cases 24 --strict`.
-21. Fault-inject the oracle request boundary with
+22. Fault-inject the oracle request boundary with
    `locality stale-kv-oracle-faults --strict`.
-22. For already-normalized native runtime traces, run
+23. For already-normalized native runtime traces, run
    `locality stale-kv-workflow --scenarios <trace>`.
-23. If the decision is `instrument_more`, add missing source, KV, answer,
+24. If the decision is `instrument_more`, add missing source, KV, answer,
    recompute, or timing evidence before making correctness claims.
-24. If the decision is `fix_contract`, strengthen the freshness contract first.
-25. If the decision is `prototype_fail_closed_runtime_contract`, build only the
+25. If the decision is `fix_contract`, strengthen the freshness contract first.
+26. If the decision is `prototype_fail_closed_runtime_contract`, build only the
    smallest fail-closed adapter/runtime guard and repeat on live traces.
-26. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
+27. If the decision is `kill_or_narrow_runtime_idea`, do not build a runtime
    layer unless a different workload contradicts the result.
-27. Treat bundled examples as workflow fixtures only; breakthrough claims require
+28. Treat bundled examples as workflow fixtures only; breakthrough claims require
    live vLLM, SGLang, LMCache, or hosted OpenAI-compatible endpoint traces.
