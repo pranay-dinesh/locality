@@ -6,7 +6,7 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook` at commit `191092eb`.
+  `codex/locality-request-configs-hook` at commit `a433f057`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
 `lmcache.v1.token_database.ChunkedTokenDatabase.process_tokens`, the shared
@@ -64,7 +64,7 @@ Result on July 7, 2026:
 Python 3.12.13
 numba 0.66.0
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch PASSED
-1 passed in 0.56s
+1 passed in 0.87s
 ```
 
 Host caveat: a normal editable LMCache project install was not used on this
@@ -72,5 +72,5 @@ Windows machine because the native storage extension failed to compile on
 POSIX/GCC-specific C/C++ symbols (`unistd.h`, `__builtin_popcount`,
 `__builtin_ctz`, and `__builtin_clz`). The validation therefore uses
 `uv run --no-project` with `PYTHONPATH=$PWD` to exercise the upstream pure-Python
-key/lookup boundary without building that extension. This is not a throughput
-benchmark and not an end-to-end model-serving run.
+key, store, lookup, and retrieve boundaries without building that extension.
+This is not a throughput benchmark and not an end-to-end model-serving run.

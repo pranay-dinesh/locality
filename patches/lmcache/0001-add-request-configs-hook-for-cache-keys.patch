@@ -1,12 +1,12 @@
-From 191092eb54fadb26c311b9b3f65f91842ee447d6 Mon Sep 17 00:00:00 2001
+From a433f0571a00c00346eed7a10761fd63e122f894 Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
 
 ---
- lmcache/v1/token_database.py          |  92 +++++++++++-
- tests/v1/test_request_configs_hook.py | 194 ++++++++++++++++++++++++++
- 2 files changed, 285 insertions(+), 1 deletion(-)
+ lmcache/v1/token_database.py          |  92 +++++-
+ tests/v1/test_request_configs_hook.py | 406 ++++++++++++++++++++++++++
+ 2 files changed, 497 insertions(+), 1 deletion(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
 diff --git a/lmcache/v1/token_database.py b/lmcache/v1/token_database.py
@@ -143,10 +143,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..0b69d88f
+index 00000000..92943e79
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,406 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -154,6 +154,7 @@ index 00000000..0b69d88f
 +from typing import Any
 +import importlib.util
 +import sys
++import time
 +import types
 +
 +# Third Party
@@ -198,6 +199,7 @@ index 00000000..0b69d88f
 +TOKENS = 256
 +HASHES = [0x2B763DD00AFA89C8]
 +OFFSETS = [TOKENS]
++TOKEN_IDS = list(range(TOKENS))
 +
 +
 +def _inject_capability(request_configs: dict | None, context: dict[str, Any]) -> dict:
@@ -259,7 +261,38 @@ index 00000000..0b69d88f
 +    )
 +    stale_expected_key = _key_for(metadata, {LOCALITY_EXPECTED_KEY: STALE_CAPABILITY})
 +
++    store_engine = _Engine(metadata, [])
++    LMCacheEngine.store(
++        store_engine,
++        tokens=TOKEN_IDS,
++        request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++    )
++    store_keys = list(store_engine.storage_manager.backend.keys)
++    store_key = store_keys[0]
++    store_fresh_lookup_tokens = LMCacheEngine.lookup(
++        store_engine,
++        tokens=TOKEN_IDS,
++        request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++    )
++    store_stale_lookup_tokens = LMCacheEngine.lookup(
++        store_engine,
++        tokens=TOKEN_IDS,
++        request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
++    )
++    store_fresh_retrieve = LMCacheEngine.retrieve(
++        store_engine,
++        tokens=TOKEN_IDS,
++        request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++    )
++    store_stale_retrieve = LMCacheEngine.retrieve(
++        store_engine,
++        tokens=TOKEN_IDS,
++        request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
++    )
++
 +    assert LMCacheEngine.lookup.__module__ == "lmcache.v1.cache_engine"
++    assert LMCacheEngine.store.__module__ == "lmcache.v1.cache_engine"
++    assert LMCacheEngine.retrieve.__module__ == "lmcache.v1.cache_engine"
 +    assert StorageManager.batched_contains.__module__ == (
 +        "lmcache.v1.storage_backend.storage_manager"
 +    )
@@ -270,6 +303,16 @@ index 00000000..0b69d88f
 +    assert _has_capability_tag(stored_key)
 +    assert _has_capability_tag(stale_expected_key)
 +    assert stored_key != stale_expected_key
++    assert len(store_keys) == 1
++    assert _has_capability_tag(store_key)
++    assert store_fresh_lookup_tokens == TOKENS
++    assert store_stale_lookup_tokens == 0
++    assert int(store_fresh_retrieve.sum().item()) == TOKENS
++    assert int(store_stale_retrieve.sum().item()) == 0
++    assert store_engine.storage_manager.put_count == 1
++    assert store_engine.storage_manager.allocate_count == 1
++    assert store_engine.gpu_connector.from_gpu_calls == 1
++    assert store_engine.gpu_connector.to_gpu_calls == 1
 +
 +
 +def _key_for(metadata: LMCacheMetadata, request_configs: dict | None):
@@ -292,21 +335,30 @@ index 00000000..0b69d88f
 +
 +class _Backend:
 +    def __init__(self, keys: list[Any]) -> None:
-+        self.keys = set(keys)
++        self.objects = {key: _SyntheticMemory() for key in keys}
++
++    @property
++    def keys(self) -> set[Any]:
++        return set(self.objects)
 +
 +    def batched_contains(self, keys: list[Any], pin: bool = False) -> int:
 +        del pin
 +        hit_count = 0
 +        for key in keys:
-+            if key not in self.keys:
++            if key not in self.objects:
 +                break
 +            hit_count += 1
 +        return hit_count
++
++    def put(self, key: Any, memory_obj: Any) -> None:
++        self.objects[key] = memory_obj
 +
 +
 +class _SyntheticStorage:
 +    def __init__(self, backend: _Backend) -> None:
 +        self.backend = backend
++        self.put_count = 0
++        self.allocate_count = 0
 +
 +    def get_active_storage_backends(self, search_range=None):
 +        if search_range is not None and "LocalCPUBackend" not in search_range:
@@ -316,8 +368,100 @@ index 00000000..0b69d88f
 +    def batched_contains(self, keys, search_range=None, pin: bool = False):
 +        return StorageManager.batched_contains(self, keys, search_range, pin)
 +
++    def allocate(self, kv_shapes, kv_dtypes, busy_loop: bool = False, fmt=None):
++        del kv_shapes, kv_dtypes, busy_loop, fmt
++        self.allocate_count += 1
++        return _SyntheticMemory()
++
++    def batched_put(self, keys, memory_objs, transfer_spec=None, location=None) -> None:
++        del transfer_spec, location
++        self.put_count += 1
++        for key, memory_obj in zip(keys, memory_objs, strict=False):
++            self.backend.put(key, memory_obj)
++
++    def get_block_mapping(self, chunk_infos):
++        hits = []
++        for key, start, end in chunk_infos:
++            if key not in self.backend.objects:
++                break
++            hits.append((key, start, end))
++        return {"LocalCPUBackend": hits} if hits else {}
++
++    def batched_get(self, keys, location=None):
++        del location
++        return [self.backend.objects.get(key) for key in keys]
++
++    def remove(self, key, locations=None) -> None:
++        del locations
++        self.backend.objects.pop(key, None)
++
 +    def touch_cache(self) -> None:
 +        pass
++
++
++class _SyntheticMemory:
++    def __init__(self, size: int = 4096) -> None:
++        self.size = size
++        self.ref_count_down_calls = 0
++
++    def get_size(self) -> int:
++        return self.size
++
++    def ref_count_down(self) -> None:
++        self.ref_count_down_calls += 1
++
++
++class _Span:
++    def __init__(self, owner: Any, field: str) -> None:
++        self.owner = owner
++        self.field = field
++        self.start = 0.0
++
++    def __enter__(self):
++        self.start = time.perf_counter()
++        return self
++
++    def __exit__(self, exc_type, exc, tb) -> bool:
++        del exc_type, exc, tb
++        setattr(
++            self.owner,
++            self.field,
++            getattr(self.owner, self.field) + time.perf_counter() - self.start,
++        )
++        return False
++
++
++class _RequestStats:
++    def __init__(self) -> None:
++        self.start_time = time.perf_counter()
++        self.end_time = 0.0
++        self.process_tokens_time = 0.0
++        self.from_gpu_time = 0.0
++        self.put_time = 0.0
++        self.broadcast_time = 0.0
++        self.to_gpu_time = 0.0
++        self.detailed_metrics: dict[str, Any] = {}
++
++    def profile_process_tokens(self):
++        return _Span(self, "process_tokens_time")
++
++    def profile_from_gpu(self):
++        return _Span(self, "from_gpu_time")
++
++    def profile_put(self):
++        return _Span(self, "put_time")
++
++    def profile_broadcast(self):
++        return _Span(self, "broadcast_time")
++
++    def profile_to_gpu(self):
++        return _Span(self, "to_gpu_time")
++
++    def time_to_store(self) -> float:
++        return max(self.end_time - self.start_time, 1e-9)
++
++    def time_to_retrieve(self) -> float:
++        return max(self.end_time - self.start_time, 1e-9)
 +
 +
 +class _Stats:
@@ -328,9 +472,46 @@ index 00000000..0b69d88f
 +    def on_lookup_finished(self, handle: str, hit_tokens: int) -> None:
 +        del handle, hit_tokens
 +
++    def on_store_request(self, tokens: int) -> _RequestStats:
++        del tokens
++        return _RequestStats()
++
++    def on_store_finished(self, stats: _RequestStats, tokens: int) -> None:
++        del tokens
++        stats.end_time = time.perf_counter()
++
++    def on_retrieve_request(self, tokens: int) -> _RequestStats:
++        del tokens
++        return _RequestStats()
++
++    def on_retrieve_finished(self, stats: _RequestStats, tokens: int) -> None:
++        del tokens
++        stats.end_time = time.perf_counter()
++
++
++class _Config:
++    def get_extra_config_value(self, key: str, default=None):
++        del key
++        return default
++
++
++class _Connector:
++    def __init__(self) -> None:
++        self.from_gpu_calls = 0
++        self.to_gpu_calls = 0
++
++    def batched_from_gpu(self, memory_objs, starts, ends, **kwargs) -> None:
++        del memory_objs, starts, ends, kwargs
++        self.from_gpu_calls += 1
++
++    def batched_to_gpu(self, memory_objs, starts, ends, **kwargs) -> None:
++        del memory_objs, starts, ends, kwargs
++        self.to_gpu_calls += 1
++
 +
 +class _Engine:
 +    def __init__(self, metadata: LMCacheMetadata, stored_keys: list[Any]) -> None:
++        self.metadata = metadata
 +        self.token_database = ChunkedTokenDatabase(None, metadata)
 +        self.storage_manager = _SyntheticStorage(_Backend(stored_keys))
 +        self.stats_monitor = _Stats()
@@ -338,9 +519,40 @@ index 00000000..0b69d88f
 +        self.use_layerwise = False
 +        self.num_layers = 1
 +        self.lookup_pins = {}
++        self.gpu_connector = _Connector()
++        self.config = _Config()
++        self.fmt = None
++        self.kv_events_enabled = False
++        self.kv_events = []
++        self.store_location = "LocalCPUBackend"
++        self.save_only_first_rank = False
++        self.async_loading = False
++        self.remove_after_retrieve = False
++        self._leader_gpu_substitute_objs = []
 +
 +    def is_healthy(self) -> bool:
 +        return True
++
++    def _is_passive(self) -> bool:
++        return False
++
++    def _get_req_id(self, kwargs: dict[str, Any]) -> str:
++        return kwargs.get("req_id", "synthetic")
++
++    def _log_kvcache_for_check(self, **kwargs) -> None:
++        del kwargs
++
++    def is_frozen(self) -> bool:
++        return False
++
++    def _is_sync_pd_backend(self) -> bool:
++        return False
++
++    def _process_tokens_internal(self, *args, **kwargs):
++        return LMCacheEngine._process_tokens_internal(self, *args, **kwargs)
++
++    def _async_process_tokens_internal(self, *args, **kwargs):
++        return LMCacheEngine._async_process_tokens_internal(self, *args, **kwargs)
 -- 
 2.54.0.windows.1
 

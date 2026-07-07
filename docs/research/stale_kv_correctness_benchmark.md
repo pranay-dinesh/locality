@@ -217,7 +217,7 @@ lookup/retrieve both return `256` tokens, and stale lookup/retrieve both return
 `0` tokens. The exported PR-shaped patch is
 `patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`, from
 external LMCache branch `codex/locality-request-configs-hook` at commit
-`191092eb`; its focused upstream test passed on Python 3.12.13 with real
+`a433f057`; its focused upstream test passed on Python 3.12.13 with real
 `numba` 0.66.0 installed. The patch-candidate proof also reports a local
 key-boundary microbenchmark: 2,000 iterations, 1.5163 us/key baseline,
 3.32685 us/key with the capability hook, and 1.81055 us/key added overhead.
