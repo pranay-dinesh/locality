@@ -370,10 +370,16 @@ To emit that patch-candidate proof as a repeatable artifact:
 ```
 
 The external LMCache checkout also has a PR-shaped branch,
-`codex/locality-request-configs-hook`, with commit `41b39883`. That commit adds
+`codex/locality-request-configs-hook`, with commit `191092eb`. That commit adds
 the hook plus an upstream regression test at
 `tests/v1/test_request_configs_hook.py`; the exported `0001-...patch` file is
-the format-patch version of that branch commit.
+the format-patch version of that branch commit. The upstream test was validated
+under Python 3.12.13 with real `numba` 0.66.0 installed using
+`uv run --no-project`: `1 passed in 0.56s`. A native editable LMCache install
+was not used on this Windows host because the current LMCache storage extension
+build fails on POSIX/GCC-specific C/C++ symbols (`unistd.h`, `__builtin_*`);
+the hook proof exercises the pure-Python key/lookup boundary without GPU or KV
+tensors.
 
 To bundle the patch kit, LMCache shim proof, and persistence proof into one
 shareable claim packet:

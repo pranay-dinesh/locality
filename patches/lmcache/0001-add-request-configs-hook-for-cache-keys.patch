@@ -1,12 +1,12 @@
-From 41b3988387f423a432eaa4ce42beea60484322ac Mon Sep 17 00:00:00 2001
+From 191092eb54fadb26c311b9b3f65f91842ee447d6 Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
 
 ---
- lmcache/v1/token_database.py          |  92 ++++++++++++-
- tests/v1/test_request_configs_hook.py | 191 ++++++++++++++++++++++++++
- 2 files changed, 282 insertions(+), 1 deletion(-)
+ lmcache/v1/token_database.py          |  92 +++++++++++-
+ tests/v1/test_request_configs_hook.py | 194 ++++++++++++++++++++++++++
+ 2 files changed, 285 insertions(+), 1 deletion(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
 diff --git a/lmcache/v1/token_database.py b/lmcache/v1/token_database.py
@@ -143,15 +143,16 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..b94543dd
+index 00000000..0b69d88f
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,194 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
 +# Standard
 +from typing import Any
++import importlib.util
 +import sys
 +import types
 +
@@ -161,6 +162,8 @@ index 00000000..b94543dd
 +
 +def _install_numba_stub_if_needed() -> None:
 +    if "numba" in sys.modules:
++        return
++    if importlib.util.find_spec("numba") is not None:
 +        return
 +
 +    numba = types.ModuleType("numba")

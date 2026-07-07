@@ -202,6 +202,20 @@ dossier, nested artifacts, and manifest. The claim is intentionally precise:
 Locality has a proof-carrying LMCache-style external KV prototype with accepted
 runtime logs and restart-safe capability metadata, not an upstream runtime patch.
 
+`locality stale-kv-lmcache-patch-candidate-check` is the direct upstream-shaped
+LMCache spike. It applies `patches/lmcache/locality_request_configs_hook.patch`
+to a temporary archive of upstream LMCache and proves that an optional
+`LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` at
+`TokenDatabase.process_tokens` can carry Locality source-freshness capability
+metadata into real LMCache key identity. The current patch-candidate metrics are
+`256` untagged stale tokens reused, `256` fresh capability tokens reused, and
+`0` stale capability tokens reused, with no `LMCacheEngine.lookup` monkeypatch
+and no GPU/model KV tensor path. The exported PR-shaped patch is
+`patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`, from
+external LMCache branch `codex/locality-request-configs-hook` at commit
+`191092eb`; its focused upstream test passed on Python 3.12.13 with real
+`numba` 0.66.0 installed.
+
 `locality stale-kv-oracle` and `locality stale-kv-oracle-server` are the
 runtime-facing rehearsal. An adapter can send stored namespace/source refs and
 expected-current namespace/source refs to `POST /v1/stale-kv/decide` and receive
