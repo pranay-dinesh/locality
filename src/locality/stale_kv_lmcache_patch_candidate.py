@@ -56,7 +56,7 @@ def run_stale_kv_lmcache_patch_candidate_check(
     out_dir: Path,
     patch_path: Path | None = None,
 ) -> StaleKvLmcachePatchCandidateReport:
-    """Apply the LMCache patch candidate to a temp source tree and prove lookup behavior."""
+    """Apply the LMCache patch candidate and prove store/lookup/retrieve behavior."""
 
     report = profile_stale_kv_lmcache_patch_candidate_check(
         lmcache_path=lmcache_path,
@@ -116,12 +116,13 @@ def profile_stale_kv_lmcache_patch_candidate_check(
             ),
             "runtime_boundary": (
                 "The proof applies the patch to a temporary archive of upstream LMCache "
-                "and runs real LMCacheEngine.lookup plus StorageManager.batched_contains "
-                "without monkeypatching those methods."
+                "and runs real LMCacheEngine.store, LMCacheEngine.lookup, "
+                "LMCacheEngine.retrieve, and StorageManager.batched_contains "
+                "without monkeypatching those LMCache methods."
             ),
             "claim_boundary": (
                 "This is a PR-shaped patch candidate and repeatable proof, not a "
-                "merged upstream LMCache change and not a full tensor allocator/store "
+                "merged upstream LMCache change and not a native backend or GPU tensor "
                 "exercise."
             ),
         },
@@ -201,6 +202,24 @@ def stale_kv_lmcache_patch_candidate_report_to_dict(
                 report.results.get("hook_overhead_us_per_key")
             ),
             "hook_overhead_pct": _safe_float(report.results.get("hook_overhead_pct")),
+            "lmcache_engine_store_monkeypatched": bool(
+                report.results.get("lmcache_engine_store_monkeypatched")
+            ),
+            "store_path_stored_key_capability_tag_present": bool(
+                report.results.get("store_path_stored_key_capability_tag_present")
+            ),
+            "store_path_fresh_lookup_hit_tokens": _safe_int(
+                report.results.get("store_path_fresh_lookup_hit_tokens")
+            ),
+            "store_path_stale_lookup_hit_tokens": _safe_int(
+                report.results.get("store_path_stale_lookup_hit_tokens")
+            ),
+            "store_path_fresh_retrieve_tokens": _safe_int(
+                report.results.get("store_path_fresh_retrieve_tokens")
+            ),
+            "store_path_stale_retrieve_tokens": _safe_int(
+                report.results.get("store_path_stale_retrieve_tokens")
+            ),
         },
         "results": report.results,
         "constraints": report.constraints,
@@ -245,6 +264,15 @@ def render_stale_kv_lmcache_patch_candidate_markdown(
         ),
         f"| Hook overhead us/key | {summary['hook_overhead_us_per_key']:.3f} |",
         f"| Hook overhead pct | {summary['hook_overhead_pct']:.2f} |",
+        f"| LMCacheEngine.store monkeypatched | {summary['lmcache_engine_store_monkeypatched']} |",
+        (
+            "| Store path capability tag present | "
+            f"{summary['store_path_stored_key_capability_tag_present']} |"
+        ),
+        f"| Store path fresh lookup hit tokens | {summary['store_path_fresh_lookup_hit_tokens']} |",
+        f"| Store path stale lookup hit tokens | {summary['store_path_stale_lookup_hit_tokens']} |",
+        f"| Store path fresh retrieve tokens | {summary['store_path_fresh_retrieve_tokens']} |",
+        f"| Store path stale retrieve tokens | {summary['store_path_stale_retrieve_tokens']} |",
         "",
         "## Boundary",
         "",
@@ -336,6 +364,12 @@ def _patch_probe_passed(results: dict[str, Any]) -> bool:
         and results.get("patched_stale_hit_tokens") == 0
         and results.get("stored_key_capability_tag_present") is True
         and results.get("stored_key_equals_stale_expected_key") is False
+        and results.get("lmcache_engine_store_monkeypatched") is False
+        and results.get("store_path_stored_key_capability_tag_present") is True
+        and results.get("store_path_fresh_lookup_hit_tokens") == 256
+        and results.get("store_path_stale_lookup_hit_tokens") == 0
+        and results.get("store_path_fresh_retrieve_tokens") == 256
+        and results.get("store_path_stale_retrieve_tokens") == 0
     )
 
 
@@ -456,6 +490,7 @@ STALE_CAPABILITY = "kvc-v1-222222222222222222222222"
 TOKENS = 256
 HASHES = [0x2B763DD00AFA89C8]
 OFFSETS = [TOKENS]
+TOKEN_IDS = list(range(TOKENS))
 
 metadata = LMCacheMetadata(
     model_name="qwen-coder",
@@ -482,19 +517,28 @@ def key_for(request_configs):
 
 class Backend:
     def __init__(self, keys):
-        self.keys = set(keys)
+        self.objects = {key: SyntheticMemory() for key in keys}
+
+    @property
+    def keys(self):
+        return set(self.objects)
 
     def batched_contains(self, keys, pin=False):
         hit_count = 0
         for key in keys:
-            if key not in self.keys:
+            if key not in self.objects:
                 break
             hit_count += 1
         return hit_count
 
+    def put(self, key, memory_obj):
+        self.objects[key] = memory_obj
+
 class SyntheticStorage:
     def __init__(self, backend):
         self.backend = backend
+        self.put_count = 0
+        self.allocate_count = 0
 
     def get_active_storage_backends(self, search_range=None):
         if search_range is not None and "LocalCPUBackend" not in search_range:
@@ -504,8 +548,96 @@ class SyntheticStorage:
     def batched_contains(self, keys, search_range=None, pin=False):
         return StorageManager.batched_contains(self, keys, search_range, pin)
 
+    def allocate(self, kv_shapes, kv_dtypes, busy_loop=False, fmt=None):
+        del kv_shapes, kv_dtypes, busy_loop, fmt
+        self.allocate_count += 1
+        return SyntheticMemory()
+
+    def batched_put(self, keys, memory_objs, transfer_spec=None, location=None):
+        del transfer_spec, location
+        self.put_count += 1
+        for key, memory_obj in zip(keys, memory_objs, strict=False):
+            self.backend.put(key, memory_obj)
+
+    def get_block_mapping(self, chunk_infos):
+        hits = []
+        for key, start, end in chunk_infos:
+            if key not in self.backend.objects:
+                break
+            hits.append((key, start, end))
+        return {"LocalCPUBackend": hits} if hits else {}
+
+    def batched_get(self, keys, location=None):
+        del location
+        return [self.backend.objects.get(key) for key in keys]
+
+    def remove(self, key, locations=None):
+        del locations
+        self.backend.objects.pop(key, None)
+
     def touch_cache(self):
         pass
+
+class SyntheticMemory:
+    def __init__(self, size=4096):
+        self.size = size
+        self.ref_count_down_calls = 0
+
+    def get_size(self):
+        return self.size
+
+    def ref_count_down(self):
+        self.ref_count_down_calls += 1
+
+class Span:
+    def __init__(self, owner, field):
+        self.owner = owner
+        self.field = field
+        self.start = 0.0
+
+    def __enter__(self):
+        self.start = time.perf_counter()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        setattr(
+            self.owner,
+            self.field,
+            getattr(self.owner, self.field) + time.perf_counter() - self.start,
+        )
+        return False
+
+class RequestStats:
+    def __init__(self):
+        self.start_time = time.perf_counter()
+        self.end_time = 0.0
+        self.process_tokens_time = 0.0
+        self.from_gpu_time = 0.0
+        self.put_time = 0.0
+        self.broadcast_time = 0.0
+        self.to_gpu_time = 0.0
+        self.detailed_metrics = {}
+
+    def profile_process_tokens(self):
+        return Span(self, "process_tokens_time")
+
+    def profile_from_gpu(self):
+        return Span(self, "from_gpu_time")
+
+    def profile_put(self):
+        return Span(self, "put_time")
+
+    def profile_broadcast(self):
+        return Span(self, "broadcast_time")
+
+    def profile_to_gpu(self):
+        return Span(self, "to_gpu_time")
+
+    def time_to_store(self):
+        return max(self.end_time - self.start_time, 1e-9)
+
+    def time_to_retrieve(self):
+        return max(self.end_time - self.start_time, 1e-9)
 
 class Stats:
     def on_lookup_request(self, tokens):
@@ -514,8 +646,43 @@ class Stats:
     def on_lookup_finished(self, handle, hit_tokens):
         pass
 
+    def on_store_request(self, tokens):
+        del tokens
+        return RequestStats()
+
+    def on_store_finished(self, stats, tokens):
+        del tokens
+        stats.end_time = time.perf_counter()
+
+    def on_retrieve_request(self, tokens):
+        del tokens
+        return RequestStats()
+
+    def on_retrieve_finished(self, stats, tokens):
+        del tokens
+        stats.end_time = time.perf_counter()
+
+class Config:
+    def get_extra_config_value(self, key, default=None):
+        del key
+        return default
+
+class Connector:
+    def __init__(self):
+        self.from_gpu_calls = 0
+        self.to_gpu_calls = 0
+
+    def batched_from_gpu(self, memory_objs, starts, ends, **kwargs):
+        del memory_objs, starts, ends, kwargs
+        self.from_gpu_calls += 1
+
+    def batched_to_gpu(self, memory_objs, starts, ends, **kwargs):
+        del memory_objs, starts, ends, kwargs
+        self.to_gpu_calls += 1
+
 class Engine:
     def __init__(self, stored_keys):
+        self.metadata = metadata
         self.token_database = ChunkedTokenDatabase(None, metadata)
         self.storage_manager = SyntheticStorage(Backend(stored_keys))
         self.stats_monitor = Stats()
@@ -523,9 +690,40 @@ class Engine:
         self.use_layerwise = False
         self.num_layers = 1
         self.lookup_pins = {}
+        self.gpu_connector = Connector()
+        self.config = Config()
+        self.fmt = None
+        self.kv_events_enabled = False
+        self.kv_events = []
+        self.store_location = "LocalCPUBackend"
+        self.save_only_first_rank = False
+        self.async_loading = False
+        self.remove_after_retrieve = False
+        self._leader_gpu_substitute_objs = []
 
     def is_healthy(self):
         return True
+
+    def _is_passive(self):
+        return False
+
+    def _get_req_id(self, kwargs):
+        return kwargs.get("req_id", "synthetic")
+
+    def _log_kvcache_for_check(self, **kwargs):
+        pass
+
+    def is_frozen(self):
+        return False
+
+    def _is_sync_pd_backend(self):
+        return False
+
+    def _process_tokens_internal(self, *args, **kwargs):
+        return LMCacheEngine._process_tokens_internal(self, *args, **kwargs)
+
+    def _async_process_tokens_internal(self, *args, **kwargs):
+        return LMCacheEngine._async_process_tokens_internal(self, *args, **kwargs)
 
 def has_capability_tag(key):
     tags = getattr(key, "tags", None)
@@ -594,6 +792,35 @@ stale_tokens = LMCacheEngine.lookup(
 )
 stale_expected_key = key_for({LOCALITY_EXPECTED_KEY: STALE_CAPABILITY})
 
+store_engine = Engine([])
+LMCacheEngine.store(
+    store_engine,
+    tokens=TOKEN_IDS,
+    request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
+)
+store_path_stored_keys = list(store_engine.storage_manager.backend.keys)
+store_path_stored_key = store_path_stored_keys[0] if store_path_stored_keys else None
+store_path_fresh_lookup_tokens = LMCacheEngine.lookup(
+    store_engine,
+    tokens=TOKEN_IDS,
+    request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
+)
+store_path_stale_lookup_tokens = LMCacheEngine.lookup(
+    store_engine,
+    tokens=TOKEN_IDS,
+    request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
+)
+store_path_fresh_retrieve = LMCacheEngine.retrieve(
+    store_engine,
+    tokens=TOKEN_IDS,
+    request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
+)
+store_path_stale_retrieve = LMCacheEngine.retrieve(
+    store_engine,
+    tokens=TOKEN_IDS,
+    request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
+)
+
 hook_path = os.environ["LMCACHE_REQUEST_CONFIGS_HOOK"]
 benchmark_iterations = 2000
 baseline_key_us, baseline_bench_key = bench_key_construction(
@@ -616,6 +843,8 @@ hook_overhead_pct = (
 
 print(json.dumps({
     "lmcache_engine_lookup_monkeypatched": LMCacheEngine.lookup.__module__ != "lmcache.v1.cache_engine",
+    "lmcache_engine_store_monkeypatched": LMCacheEngine.store.__module__ != "lmcache.v1.cache_engine",
+    "lmcache_engine_retrieve_monkeypatched": LMCacheEngine.retrieve.__module__ != "lmcache.v1.cache_engine",
     "token_database_hook_loaded": _load_request_configs_hook() is not None,
     "storage_manager_batched_contains_real_method": StorageManager.batched_contains.__module__ == "lmcache.v1.storage_backend.storage_manager",
     "baseline_untagged_stale_hit_tokens": int(baseline_tokens),
@@ -624,6 +853,16 @@ print(json.dumps({
     "stored_key_capability_tag_present": has_capability_tag(stored_key),
     "stale_expected_key_capability_tag_present": has_capability_tag(stale_expected_key),
     "stored_key_equals_stale_expected_key": stored_key == stale_expected_key,
+    "store_path_stored_key_count": len(store_path_stored_keys),
+    "store_path_stored_key_capability_tag_present": has_capability_tag(store_path_stored_key),
+    "store_path_fresh_lookup_hit_tokens": int(store_path_fresh_lookup_tokens),
+    "store_path_stale_lookup_hit_tokens": int(store_path_stale_lookup_tokens),
+    "store_path_fresh_retrieve_tokens": int(store_path_fresh_retrieve.sum().item()),
+    "store_path_stale_retrieve_tokens": int(store_path_stale_retrieve.sum().item()),
+    "store_path_batched_put_count": store_engine.storage_manager.put_count,
+    "store_path_allocate_count": store_engine.storage_manager.allocate_count,
+    "store_path_from_gpu_calls": store_engine.gpu_connector.from_gpu_calls,
+    "store_path_to_gpu_calls": store_engine.gpu_connector.to_gpu_calls,
     "benchmark_iterations": benchmark_iterations,
     "baseline_key_construction_us_per_key": round(baseline_key_us, 6),
     "hooked_key_construction_us_per_key": round(hooked_key_us, 6),

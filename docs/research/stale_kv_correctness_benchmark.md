@@ -210,13 +210,17 @@ to a temporary archive of upstream LMCache and proves that an optional
 metadata into real LMCache key identity. The current patch-candidate metrics are
 `256` untagged stale tokens reused, `256` fresh capability tokens reused, and
 `0` stale capability tokens reused, with no `LMCacheEngine.lookup` monkeypatch
-and no GPU/model KV tensor path. The exported PR-shaped patch is
+and no GPU/model KV tensor path. The same proof now calls real
+`LMCacheEngine.store` and `LMCacheEngine.retrieve` against synthetic
+storage/connector surfaces: store writes one capability-tagged key, fresh
+lookup/retrieve both return `256` tokens, and stale lookup/retrieve both return
+`0` tokens. The exported PR-shaped patch is
 `patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`, from
 external LMCache branch `codex/locality-request-configs-hook` at commit
 `191092eb`; its focused upstream test passed on Python 3.12.13 with real
 `numba` 0.66.0 installed. The patch-candidate proof also reports a local
-key-boundary microbenchmark: 2,000 iterations, 1.5575 us/key baseline,
-3.47785 us/key with the capability hook, and 1.92035 us/key added overhead.
+key-boundary microbenchmark: 2,000 iterations, 1.5163 us/key baseline,
+3.32685 us/key with the capability hook, and 1.81055 us/key added overhead.
 That metric covers LMCache key construction only, not prefill/decode throughput.
 
 `locality stale-kv-oracle` and `locality stale-kv-oracle-server` are the

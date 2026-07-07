@@ -2044,10 +2044,10 @@ def stale_kv_lmcache_patch_candidate_check_cmd(
     strict: bool = typer.Option(
         False,
         "--strict",
-        help="Exit non-zero unless the patch candidate blocks stale lookup.",
+        help="Exit non-zero unless the patch candidate blocks stale store-path reuse.",
     ),
 ) -> None:
-    """Apply the LMCache patch candidate in a temp tree and prove lookup behavior."""
+    """Apply the LMCache patch candidate in a temp tree and prove store-path behavior."""
 
     try:
         report = run_stale_kv_lmcache_patch_candidate_check(
@@ -4179,6 +4179,30 @@ def _print_stale_kv_lmcache_patch_candidate_report(
         table.add_row(
             "Hook Overhead %",
             f"{float(summary.get('hook_overhead_pct', 0.0)):.2f}",
+        )
+        table.add_row(
+            "LMCacheEngine.store Monkeypatched",
+            str(summary.get("lmcache_engine_store_monkeypatched", "")),
+        )
+        table.add_row(
+            "Store Capability Tag",
+            str(summary.get("store_path_stored_key_capability_tag_present", "")),
+        )
+        table.add_row(
+            "Store Fresh Lookup Tokens",
+            str(summary.get("store_path_fresh_lookup_hit_tokens", 0)),
+        )
+        table.add_row(
+            "Store Stale Lookup Tokens",
+            str(summary.get("store_path_stale_lookup_hit_tokens", 0)),
+        )
+        table.add_row(
+            "Store Fresh Retrieve Tokens",
+            str(summary.get("store_path_fresh_retrieve_tokens", 0)),
+        )
+        table.add_row(
+            "Store Stale Retrieve Tokens",
+            str(summary.get("store_path_stale_retrieve_tokens", 0)),
         )
     console.print(table)
     console.print(f"Report: {report.outputs['markdown']}")

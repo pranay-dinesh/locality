@@ -19,7 +19,14 @@ Current correctness metrics:
 - Untagged baseline stale lookup: `256` tokens reused.
 - Patched fresh capability lookup: `256` tokens reused.
 - Patched stale capability lookup: `0` tokens reused.
+- Real `LMCacheEngine.store` path stored one capability-tagged key.
+- Store-path fresh lookup: `256` tokens reused.
+- Store-path stale lookup: `0` tokens reused.
+- Store-path fresh retrieve: `256` tokens reused.
+- Store-path stale retrieve: `0` tokens reused.
 - `LMCacheEngine.lookup` monkeypatching in the patch-candidate proof: `False`.
+- `LMCacheEngine.store` monkeypatching in the patch-candidate proof: `False`.
+- `LMCacheEngine.retrieve` monkeypatching in the patch-candidate proof: `False`.
 - `StorageManager.batched_contains` real-method path exercised: `True`.
 - GPU/model KV tensors used: `False`.
 
@@ -28,10 +35,10 @@ Current local key-boundary overhead sample, measured by
 commit `2ef005d9` on this Windows host:
 
 - Benchmark iterations: `2000`.
-- Baseline key construction: `1.5575` us/key.
-- Hooked capability key construction: `3.47785` us/key.
-- Added hook overhead: `1.92035` us/key.
-- Relative hook overhead at this synthetic one-chunk boundary: `123.29695%`.
+- Baseline key construction: `1.5163` us/key.
+- Hooked capability key construction: `3.32685` us/key.
+- Added hook overhead: `1.81055` us/key.
+- Relative hook overhead at this synthetic one-chunk boundary: `119.40579%`.
 
 These are microbenchmarks for `ChunkedTokenDatabase.process_tokens` key
 construction only. They are useful because this is the exact boundary touched by
