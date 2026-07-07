@@ -4045,6 +4045,17 @@ def _print_stale_kv_lmcache_upstream_report(
         )
         table.add_row("Capability-Tagged Keys", str(summary.get("capability_tagged_key_count", 0)))
         table.add_row("Key Roundtrip Failures", str(summary.get("key_roundtrip_failure_count", 0)))
+        table.add_row("Method Patch", str(summary.get("method_patch_status", "")))
+        table.add_row(
+            "Engine Lookup Hooks",
+            str(summary.get("engine_lookup_path_exercised_count", 0)),
+        )
+        table.add_row(
+            "Baseline Stale Hit Tokens",
+            str(summary.get("baseline_untagged_stale_hit_tokens", 0)),
+        )
+        table.add_row("Patched Fresh Hit Tokens", str(summary.get("patched_fresh_hit_tokens", 0)))
+        table.add_row("Patched Stale Hit Tokens", str(summary.get("patched_stale_hit_tokens", 0)))
         table.add_row("Nested Acceptance", str(summary.get("acceptance_status", "")))
     console.print(table)
 

@@ -39,6 +39,11 @@ def test_lmcache_upstream_key_tag_blocks_stale_reuse_after_reload(
         )
     )
     native_events = _read_jsonl(tmp_path / "upstream-out" / "lmcache_upstream_native_events.jsonl")
+    method_patch = json.loads(
+        (tmp_path / "upstream-out" / "lmcache_upstream_method_patch_probe.json").read_text(
+            encoding="utf-8"
+        )
+    )
     manifest = json.loads((tmp_path / "upstream-out" / "manifest.json").read_text(encoding="utf-8"))
 
     assert report.status == "pass"
@@ -49,6 +54,12 @@ def test_lmcache_upstream_key_tag_blocks_stale_reuse_after_reload(
     assert payload["summary"]["unsafe_restored_read_count"] == 0
     assert payload["summary"]["capability_tagged_key_count"] >= 2
     assert payload["summary"]["key_roundtrip_failure_count"] == 0
+    assert payload["summary"]["method_patch_status"] == "pass"
+    assert payload["summary"]["method_patch_installed_count"] >= 3
+    assert payload["summary"]["engine_lookup_path_exercised_count"] >= 2
+    assert payload["summary"]["baseline_untagged_stale_hit_tokens"] == 256
+    assert payload["summary"]["patched_fresh_hit_tokens"] == 256
+    assert payload["summary"]["patched_stale_hit_tokens"] == 0
     assert payload["source"]["lmcache"]["commit"]
     assert snapshot["schema"] == "locality-stale-kv-lmcache-upstream-key-snapshot-v1"
     assert snapshot["privacy"]["contains_raw_lmcache_key"] is False
@@ -66,6 +77,14 @@ def test_lmcache_upstream_key_tag_blocks_stale_reuse_after_reload(
     assert stale_outcome["phase"] == "after_restart"
     assert stale_outcome["cache_read"] is False
     assert stale_outcome["stored_key_label"] != stale_outcome["expected_key_label"]
+    assert method_patch["status"] == "pass"
+    assert method_patch["results"]["patched_stale_denied"] is True
+    assert method_patch["methods"]["LMCacheEngine.lookup"]["patched"] is True
+    assert method_patch["methods"]["LMCacheEngine.lookup"]["called"] >= 2
+    assert method_patch["methods"]["ChunkedTokenDatabase.process_tokens"]["called"] >= 2
+    assert method_patch["methods"]["StorageManager.batched_contains"]["called"] >= 2
+    assert method_patch["methods"]["StorageManager.batched_put"]["patched"] is False
+    assert method_patch["constraints"]["uses_gpu"] is False
     assert (tmp_path / "upstream-out" / "acceptance" / "native_bridge" / "proof" / "claim.json").exists()
     for name, metadata in manifest["artifacts"].items():
         payload_bytes = (tmp_path / "upstream-out" / name).read_bytes()
@@ -94,8 +113,11 @@ def test_lmcache_upstream_cli_writes_accepted_key_boundary_proof(
     assert result.exit_code == 0, result.output
     assert "LMCache Upstream Key Boundary" in result.output
     assert "Capability-Tagged Keys" in result.output
+    assert "Method Patch" in result.output
+    assert "Patched Stale Hit Tokens" in result.output
     assert (out / "lmcache_upstream_key_snapshot.json").exists()
     assert (out / "lmcache_upstream_native_events.jsonl").exists()
+    assert (out / "lmcache_upstream_method_patch_probe.json").exists()
     assert (out / "acceptance" / "stale_kv_capability_patch_acceptance.json").exists()
 
 

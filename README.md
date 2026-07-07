@@ -337,13 +337,16 @@ To exercise the current upstream LMCache key metadata boundary directly:
 .venv\Scripts\locality.exe stale-kv-lmcache-upstream-check --lmcache-path ..\external\LMCache --request data\stale_kv_lmcache_examples\fresh_then_stale_requests.jsonl --contract configs\stale_kv\freshness_contract.yaml --out reports\stale_kv_lmcache_upstream_demo --strict
 ```
 
-This imports upstream LMCache and uses its real
-`lmcache.utils.CacheEngineKey` behavior. Locality stores the capability in
+This imports upstream LMCache and uses its real `CacheEngineKey`,
+`ChunkedTokenDatabase.process_tokens`, `StorageManager.batched_contains`, and
+`LMCacheEngine.lookup` behavior. Locality stores the capability in
 `request_configs["lmcache.tag.locality_capability"]`, which LMCache folds into
 cache-key identity and serializes through `CacheEngineKey.to_string()`. The
-check snapshots the sanitized upstream key metadata, reloads it, then proves a
-stale source capability produces a different expected key and blocks persisted
-KV reuse before materialization. It is direct upstream API evidence, not a
+check snapshots the sanitized upstream key metadata, reloads it, installs a
+metadata-only method patch, and proves the upstream lookup path has the shape we
+need: an untagged baseline admits a stale persisted hit, a fresh capability hit
+still returns 256 tokens, and the stale capability returns 0 tokens before KV
+materialization. It is direct upstream API and method-hook evidence, not a
 merged LMCache patch.
 
 To bundle the patch kit, LMCache shim proof, and persistence proof into one
@@ -1545,7 +1548,7 @@ packs, and live validation packets.
 | `locality stale-kv-capability-patch-acceptance` | Run the native bridge/proof packet plus patch-kit event coverage checks on logs from a patched runtime. |
 | `locality stale-kv-lmcache-shim-check` | Exercise a runnable LMCache-style external KV capability shim and prove its emitted logs pass patch acceptance. |
 | `locality stale-kv-lmcache-persistence-check` | Persist LMCache-style KV capability metadata, reload it after restart, and prove stale reuse is denied. |
-| `locality stale-kv-lmcache-upstream-check` | Import upstream LMCache and prove its real `CacheEngineKey` request-config tags can carry stale-KV capability metadata. |
+| `locality stale-kv-lmcache-upstream-check` | Import upstream LMCache and prove its real key, token database, storage lookup, and `LMCacheEngine.lookup` method path can carry stale-KV capability metadata. |
 | `locality stale-kv-lmcache-proof-dossier` | Bundle the patch kit, LMCache shim proof, persistence proof, claim JSON, and manifest into one reviewer packet. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
