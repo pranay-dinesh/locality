@@ -1,0 +1,132 @@
+diff --git a/lmcache/v1/token_database.py b/lmcache/v1/token_database.py
+index ff9e5a2..17c3f3d 100644
+--- a/lmcache/v1/token_database.py
++++ b/lmcache/v1/token_database.py
+@@ -12,8 +12,9 @@ TODO(baoloongmao): Move this to vllm_v1_adapter to decouple from vLLM
+ """
+ 
+ # Standard
+-from typing import Any, Iterable, List, Optional, Tuple, Union
++from typing import Any, Callable, Iterable, List, Optional, Tuple, Union
+ import abc
++import importlib
+ import os
+ 
+ # Third Party
+@@ -59,6 +60,44 @@ def _normalize_hash_to_int(hash_value: Union[int, bytes]) -> int:
+ # Type alias for process_tokens return value
+ # (start_index, end_index, cache_engine_key｜hash)
+ ProcessTokensResult = Tuple[int, int, Union[CacheEngineKey, int]]
++RequestConfigsHook = Callable[[Optional[dict], dict[str, Any]], Optional[dict]]
++
++_REQUEST_CONFIGS_HOOK: Optional[RequestConfigsHook] = None
++_REQUEST_CONFIGS_HOOK_LOADED = False
++
++
++def _load_request_configs_hook() -> Optional[RequestConfigsHook]:
++    """Load an optional request_configs transformer.
++
++    The hook is intentionally placed at TokenDatabase because every cache
++    store/lookup/retrieve path reaches this boundary before CacheEngineKey
++    construction. A hook can add ``lmcache.tag.*`` entries so existing
++    CacheEngineKey identity, serialization, and backend lookup semantics carry
++    request-scoped metadata without changing KV tensor storage.
++    """
++    global _REQUEST_CONFIGS_HOOK, _REQUEST_CONFIGS_HOOK_LOADED
++
++    if _REQUEST_CONFIGS_HOOK_LOADED:
++        return _REQUEST_CONFIGS_HOOK
++
++    hook_path = os.getenv("LMCACHE_REQUEST_CONFIGS_HOOK", "").strip()
++    if not hook_path:
++        _REQUEST_CONFIGS_HOOK_LOADED = True
++        return None
++
++    module_name, separator, attribute_name = hook_path.partition(":")
++    if separator != ":" or not module_name or not attribute_name:
++        raise ValueError(
++            "LMCACHE_REQUEST_CONFIGS_HOOK must be formatted as 'module:callable'"
++        )
++
++    module = importlib.import_module(module_name)
++    hook = getattr(module, attribute_name)
++    if not callable(hook):
++        raise TypeError(f"LMCACHE_REQUEST_CONFIGS_HOOK is not callable: {hook_path}")
++    _REQUEST_CONFIGS_HOOK = hook
++    _REQUEST_CONFIGS_HOOK_LOADED = True
++    return _REQUEST_CONFIGS_HOOK
+ 
+ 
+ class TokenDatabase(metaclass=abc.ABCMeta):
+@@ -231,6 +270,39 @@ class TokenDatabase(metaclass=abc.ABCMeta):
+ 
+         raise NotImplementedError
+ 
++    def _resolve_request_configs(
++        self,
++        request_configs: Optional[dict],
++        *,
++        tokens: Optional[Union[torch.Tensor, List[int]]] = None,
++        hashes: Optional[List[int]] = None,
++        offsets: Optional[List[int]] = None,
++        mask: Optional[torch.Tensor] = None,
++        make_key: bool = True,
++    ) -> Optional[dict]:
++        hook = _load_request_configs_hook()
++        if hook is None:
++            return request_configs
++
++        context = {
++            "token_database": self,
++            "metadata": self.metadata,
++            "tokens": tokens,
++            "hashes": hashes,
++            "offsets": offsets,
++            "mask": mask,
++            "make_key": make_key,
++        }
++        updated_configs = hook(request_configs, context)
++        if updated_configs is None:
++            return request_configs
++        if not isinstance(updated_configs, dict):
++            raise TypeError(
++                "LMCACHE_REQUEST_CONFIGS_HOOK must return a dict or None, "
++                f"got {type(updated_configs)!r}"
++            )
++        return updated_configs
++
+     def _make_key_by_hash(
+         self, chunk_hash: int, request_configs: Optional[dict] = None
+     ):
+@@ -401,6 +473,15 @@ class ChunkedTokenDatabase(TokenDatabase):
+         :raises: ValueError if the number of Falses in the mask is not a
+             multiple of the chunk size.
+         """
++        request_configs = self._resolve_request_configs(
++            request_configs,
++            tokens=tokens,
++            hashes=hashes,
++            offsets=offsets,
++            mask=mask,
++            make_key=make_key,
++        )
++
+         if mask is not None:
+             num_falses = mask.numel() - mask.long().sum().item()
+         else:
+@@ -525,6 +606,15 @@ class SegmentTokenDatabase(TokenDatabase):
+ 
+         """
+ 
++        request_configs = self._resolve_request_configs(
++            request_configs,
++            tokens=tokens,
++            hashes=hashes,
++            offsets=offsets,
++            mask=mask,
++            make_key=make_key,
++        )
++
+         if tokens is not None:
+             if not isinstance(tokens, torch.Tensor):
+                 tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")

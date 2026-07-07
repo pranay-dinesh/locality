@@ -349,6 +349,19 @@ still returns 256 tokens, and the stale capability returns 0 tokens before KV
 materialization. It is direct upstream API and method-hook evidence, not a
 merged LMCache patch.
 
+The repo also carries a minimal upstream patch candidate:
+
+```text
+patches/lmcache/locality_request_configs_hook.patch
+```
+
+That patch adds `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` at LMCache's
+`TokenDatabase.process_tokens` boundary. In the focused proof test, the patch is
+applied to a temporary archive of upstream LMCache, then real
+`LMCacheEngine.lookup` runs without monkeypatching: the untagged stale baseline
+hits 256 tokens, the fresh capability hits 256 tokens, and the stale capability
+hits 0 tokens.
+
 To bundle the patch kit, LMCache shim proof, and persistence proof into one
 shareable claim packet:
 
