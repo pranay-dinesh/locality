@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import subprocess
 import sys
@@ -189,6 +190,17 @@ def stale_kv_lmcache_patch_candidate_report_to_dict(
                 report.results.get("storage_manager_batched_contains_real_method")
             ),
             "token_database_hook_loaded": bool(report.results.get("token_database_hook_loaded")),
+            "benchmark_iterations": _safe_int(report.results.get("benchmark_iterations")),
+            "baseline_key_construction_us_per_key": _safe_float(
+                report.results.get("baseline_key_construction_us_per_key")
+            ),
+            "hooked_key_construction_us_per_key": _safe_float(
+                report.results.get("hooked_key_construction_us_per_key")
+            ),
+            "hook_overhead_us_per_key": _safe_float(
+                report.results.get("hook_overhead_us_per_key")
+            ),
+            "hook_overhead_pct": _safe_float(report.results.get("hook_overhead_pct")),
         },
         "results": report.results,
         "constraints": report.constraints,
@@ -222,6 +234,17 @@ def render_stale_kv_lmcache_patch_candidate_markdown(
         f"| TokenDatabase hook loaded | {summary['token_database_hook_loaded']} |",
         f"| LMCacheEngine.lookup monkeypatched | {summary['lmcache_engine_lookup_monkeypatched']} |",
         f"| Real StorageManager.batched_contains | {summary['storage_manager_batched_contains_real_method']} |",
+        f"| Benchmark iterations | {summary['benchmark_iterations']} |",
+        (
+            "| Baseline key construction us/key | "
+            f"{summary['baseline_key_construction_us_per_key']:.3f} |"
+        ),
+        (
+            "| Hooked key construction us/key | "
+            f"{summary['hooked_key_construction_us_per_key']:.3f} |"
+        ),
+        f"| Hook overhead us/key | {summary['hook_overhead_us_per_key']:.3f} |",
+        f"| Hook overhead pct | {summary['hook_overhead_pct']:.2f} |",
         "",
         "## Boundary",
         "",
@@ -373,6 +396,15 @@ def _safe_int(value: Any) -> int:
     return 0
 
 
+def _safe_float(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0.0
+    as_float = float(value)
+    if not math.isfinite(as_float):
+        return 0.0
+    return as_float
+
+
 def _host_python() -> str:
     return f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
 
@@ -393,7 +425,9 @@ def _assert_lmcache_patch_candidate_artifacts_safe(
 
 _PATCHED_LMCACHE_PROBE = r"""
 import json
+import os
 import sys
+import time
 import types
 
 numba = types.ModuleType("numba")
@@ -409,6 +443,7 @@ numba.njit = njit
 sys.modules["numba"] = numba
 
 import torch
+from lmcache.v1 import token_database as token_database_module
 from lmcache.v1.cache_engine import LMCacheEngine
 from lmcache.v1.metadata import LMCacheMetadata
 from lmcache.v1.storage_backend.storage_manager import StorageManager
@@ -500,6 +535,38 @@ def has_capability_tag(key):
         for item in tags
     )
 
+def reset_request_configs_hook(hook_path):
+    if hook_path is None:
+        os.environ.pop("LMCACHE_REQUEST_CONFIGS_HOOK", None)
+    else:
+        os.environ["LMCACHE_REQUEST_CONFIGS_HOOK"] = hook_path
+    token_database_module._REQUEST_CONFIGS_HOOK = None
+    token_database_module._REQUEST_CONFIGS_HOOK_LOADED = False
+
+def bench_key_construction(request_configs, hook_path, iterations):
+    reset_request_configs_hook(hook_path)
+    db = ChunkedTokenDatabase(None, metadata)
+    for _ in range(50):
+        list(
+            db.process_tokens(
+                hashes=HASHES,
+                offsets=OFFSETS,
+                request_configs=request_configs,
+            )
+        )
+    start = time.perf_counter()
+    last_key = None
+    for _ in range(iterations):
+        last_key = list(
+            db.process_tokens(
+                hashes=HASHES,
+                offsets=OFFSETS,
+                request_configs=request_configs,
+            )
+        )[0][2]
+    elapsed = time.perf_counter() - start
+    return (elapsed * 1_000_000.0 / iterations), last_key
+
 untagged_key = key_for(None)
 baseline_tokens = LMCacheEngine.lookup(
     Engine([type(untagged_key).from_string(untagged_key.to_string())]),
@@ -527,6 +594,26 @@ stale_tokens = LMCacheEngine.lookup(
 )
 stale_expected_key = key_for({LOCALITY_EXPECTED_KEY: STALE_CAPABILITY})
 
+hook_path = os.environ["LMCACHE_REQUEST_CONFIGS_HOOK"]
+benchmark_iterations = 2000
+baseline_key_us, baseline_bench_key = bench_key_construction(
+    None,
+    None,
+    benchmark_iterations,
+)
+hooked_key_us, hooked_bench_key = bench_key_construction(
+    {LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
+    hook_path,
+    benchmark_iterations,
+)
+reset_request_configs_hook(hook_path)
+hook_overhead_us = hooked_key_us - baseline_key_us
+hook_overhead_pct = (
+    hook_overhead_us / baseline_key_us * 100.0
+    if baseline_key_us > 0.0
+    else 0.0
+)
+
 print(json.dumps({
     "lmcache_engine_lookup_monkeypatched": LMCacheEngine.lookup.__module__ != "lmcache.v1.cache_engine",
     "token_database_hook_loaded": _load_request_configs_hook() is not None,
@@ -537,5 +624,12 @@ print(json.dumps({
     "stored_key_capability_tag_present": has_capability_tag(stored_key),
     "stale_expected_key_capability_tag_present": has_capability_tag(stale_expected_key),
     "stored_key_equals_stale_expected_key": stored_key == stale_expected_key,
+    "benchmark_iterations": benchmark_iterations,
+    "baseline_key_construction_us_per_key": round(baseline_key_us, 6),
+    "hooked_key_construction_us_per_key": round(hooked_key_us, 6),
+    "hook_overhead_us_per_key": round(hook_overhead_us, 6),
+    "hook_overhead_pct": round(hook_overhead_pct, 6),
+    "baseline_benchmark_key_capability_tag_present": has_capability_tag(baseline_bench_key),
+    "hooked_benchmark_key_capability_tag_present": has_capability_tag(hooked_bench_key),
 }))
 """

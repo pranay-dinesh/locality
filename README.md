@@ -361,7 +361,11 @@ That patch adds `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` at LMCache's
 applied to a temporary archive of upstream LMCache, then real
 `LMCacheEngine.lookup` runs without monkeypatching: the untagged stale baseline
 hits 256 tokens, the fresh capability hits 256 tokens, and the stale capability
-hits 0 tokens.
+hits 0 tokens. The same proof also emits a key-boundary microbenchmark for
+`ChunkedTokenDatabase.process_tokens`; the current local sample is 2,000
+iterations, 1.5575 us/key baseline, 3.47785 us/key with the capability hook, and
+1.92035 us/key added overhead. This is key-construction overhead only, not an
+end-to-end serving throughput metric.
 
 To emit that patch-candidate proof as a repeatable artifact:
 

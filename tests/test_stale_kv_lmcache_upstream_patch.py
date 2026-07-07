@@ -95,6 +95,11 @@ def test_lmcache_patch_candidate_report_writes_repeatable_evidence(tmp_path: Pat
     assert payload["summary"]["patched_stale_hit_tokens"] == 0
     assert payload["summary"]["lmcache_engine_lookup_monkeypatched"] is False
     assert payload["summary"]["storage_manager_batched_contains_real_method"] is True
+    assert payload["summary"]["benchmark_iterations"] == 2000
+    assert payload["summary"]["baseline_key_construction_us_per_key"] > 0.0
+    assert payload["summary"]["hooked_key_construction_us_per_key"] > 0.0
+    assert payload["results"]["baseline_benchmark_key_capability_tag_present"] is False
+    assert payload["results"]["hooked_benchmark_key_capability_tag_present"] is True
     assert payload["constraints"]["modifies_source_checkout"] is False
     assert payload["source"]["patch"]["sha256"]
     assert payload["source"]["lmcache"]["commit"]

@@ -4163,6 +4163,23 @@ def _print_stale_kv_lmcache_patch_candidate_report(
             "Real Storage Contains",
             str(summary.get("storage_manager_batched_contains_real_method", "")),
         )
+        table.add_row("Benchmark Iterations", str(summary.get("benchmark_iterations", 0)))
+        table.add_row(
+            "Baseline Key us/key",
+            f"{float(summary.get('baseline_key_construction_us_per_key', 0.0)):.3f}",
+        )
+        table.add_row(
+            "Hooked Key us/key",
+            f"{float(summary.get('hooked_key_construction_us_per_key', 0.0)):.3f}",
+        )
+        table.add_row(
+            "Hook Overhead us/key",
+            f"{float(summary.get('hook_overhead_us_per_key', 0.0)):.3f}",
+        )
+        table.add_row(
+            "Hook Overhead %",
+            f"{float(summary.get('hook_overhead_pct', 0.0)):.2f}",
+        )
     console.print(table)
     console.print(f"Report: {report.outputs['markdown']}")
     console.print(f"Manifest: {report.outputs['manifest_json']}")

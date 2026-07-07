@@ -23,6 +23,21 @@ Current correctness metrics:
 - `StorageManager.batched_contains` real-method path exercised: `True`.
 - GPU/model KV tensors used: `False`.
 
+Current local key-boundary overhead sample, measured by
+`locality stale-kv-lmcache-patch-candidate-check` against upstream LMCache
+commit `2ef005d9` on this Windows host:
+
+- Benchmark iterations: `2000`.
+- Baseline key construction: `1.5575` us/key.
+- Hooked capability key construction: `3.47785` us/key.
+- Added hook overhead: `1.92035` us/key.
+- Relative hook overhead at this synthetic one-chunk boundary: `123.29695%`.
+
+These are microbenchmarks for `ChunkedTokenDatabase.process_tokens` key
+construction only. They are useful because this is the exact boundary touched by
+the patch, but they are not prefill/decode throughput or end-to-end serving
+latency metrics.
+
 Supported-Python upstream test validation:
 
 ```powershell
