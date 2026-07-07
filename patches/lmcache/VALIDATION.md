@@ -6,7 +6,7 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook` at commit `9d73394d`.
+  `codex/locality-request-configs-hook` at commit `37bd14b1`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
 `lmcache.v1.token_database.ChunkedTokenDatabase.process_tokens`, the shared
@@ -25,6 +25,12 @@ Current correctness metrics:
 - Store-path stale lookup: `0` tokens reused.
 - Store-path fresh retrieve: `256` tokens reused.
 - Store-path stale retrieve: `0` tokens reused.
+- Real `LocalDiskBackend` restart path persisted one capability-tagged
+  `.pt.meta.json` sidecar.
+- Restart fresh lookup from local disk: `256` tokens reused.
+- Restart stale lookup from local disk: `0` tokens reused.
+- Restart fresh retrieve from local disk: `256` tokens reused.
+- Restart stale retrieve from local disk: `0` tokens reused.
 - `LMCacheEngine.lookup` monkeypatching in the patch-candidate proof: `False`.
 - `LMCacheEngine.store` monkeypatching in the patch-candidate proof: `False`.
 - `LMCacheEngine.retrieve` monkeypatching in the patch-candidate proof: `False`.
@@ -43,6 +49,26 @@ Current upstream-native local CPU storage evidence:
 - Real local CPU stale retrieve: `0` tokens reused.
 - The stored key carries LMCache tags including
   `locality_capability%kvc-v1-111111111111111111111111`.
+
+Current upstream-native local disk restart evidence:
+
+- The PR-shaped patch now includes
+  `tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart`.
+- That test constructs a writer `LMCacheEngine`, stores synthetic KV through the
+  real `StorageManager` and `LocalDiskBackend`, waits for LMCache's async disk
+  writer, destroys the writer, constructs a fresh reader engine over the same
+  disk path, and then calls real lookup/retrieve APIs.
+- Real local disk fresh lookup after restart: `256` tokens reused.
+- Real local disk stale lookup after restart: `0` tokens reused.
+- Real local disk fresh retrieve after restart: `256` tokens reused.
+- Real local disk stale retrieve after restart: `0` tokens reused.
+- The restarted disk backend reloads exactly one key from the sidecar index, and
+  that key carries LMCache tags including
+  `locality_capability%kvc-v1-111111111111111111111111`.
+- The patch also fixes two local disk robustness issues found while proving this
+  path: Windows block-size portability for `os.statvfs`, and zero-duration
+  bandwidth logging that could raise `ZeroDivisionError` after a tiny `.pt`
+  write but before the cache key was indexed.
 
 Important boundary nuance: the capability must be injected as `lmcache.tag.*`.
 Plain `cache_salt` is not folded into `CacheEngineKey.tags` on the single-process
@@ -83,7 +109,8 @@ Python 3.12.13
 numba 0.66.0
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_cpu_storage PASSED
-2 passed in 2.36s
+tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart PASSED
+3 passed in 5.67s
 ```
 
 The local CPU storage test emitted this single synthetic-chunk timing sample from
@@ -103,5 +130,6 @@ Windows machine because the native storage extension failed to compile on
 POSIX/GCC-specific C/C++ symbols (`unistd.h`, `__builtin_popcount`,
 `__builtin_ctz`, and `__builtin_clz`). The validation therefore uses
 `uv run --no-project` with `PYTHONPATH=$PWD` to exercise the upstream pure-Python
-key, store, lookup, and retrieve boundaries without building that extension.
-This is not a throughput benchmark and not an end-to-end model-serving run.
+key, store, lookup, retrieve, and local disk restart boundaries without building
+that extension. This is not a throughput benchmark and not an end-to-end
+model-serving run.

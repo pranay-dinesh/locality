@@ -63,8 +63,12 @@ def test_lmcache_pr_patch_applies_to_upstream_checkout(tmp_path: Path) -> None:
     patch_text = PR_PATCH_PATH.read_text(encoding="utf-8")
     _assert_patch_applies_to_lmcache_base(lmcache_path, PR_PATCH_PATH, tmp_path)
     assert "test_request_configs_hook_blocks_stale_local_cpu_storage" in patch_text
+    assert "test_request_configs_hook_blocks_stale_local_disk_restart" in patch_text
     assert "LMCacheEngineBuilder" in patch_text
     assert "LocalCPUBackend" in patch_text
+    assert "LocalDiskBackend" in patch_text
+    assert "_LOCAL_DISK_METADATA_SCHEMA" in patch_text
+    assert "_load_metadata_sidecars" in patch_text
 
 
 def test_lmcache_patch_candidate_report_writes_repeatable_evidence(tmp_path: Path) -> None:
@@ -173,6 +177,7 @@ def _assert_patch_applies_to_lmcache_base(
             "--format=tar",
             base_ref,
             "lmcache/v1/token_database.py",
+            "lmcache/v1/storage_backend/local_disk_backend.py",
         ],
         check=True,
         capture_output=True,

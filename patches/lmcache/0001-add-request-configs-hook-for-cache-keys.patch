@@ -1,14 +1,262 @@
-From 9d73394dee7b43af2421a57295468f875b1ae1c3 Mon Sep 17 00:00:00 2001
+From 37bd14b10904f7fc2aeb8f7785601abc3a6ad29f Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
 
 ---
- lmcache/v1/token_database.py          |  92 ++++-
- tests/v1/test_request_configs_hook.py | 502 ++++++++++++++++++++++++++
- 2 files changed, 593 insertions(+), 1 deletion(-)
+ .../v1/storage_backend/local_disk_backend.py  | 135 +++-
+ lmcache/v1/token_database.py                  |  92 ++-
+ tests/v1/test_request_configs_hook.py         | 611 ++++++++++++++++++
+ 3 files changed, 829 insertions(+), 9 deletions(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
+diff --git a/lmcache/v1/storage_backend/local_disk_backend.py b/lmcache/v1/storage_backend/local_disk_backend.py
+index d89cd333..1c045529 100644
+--- a/lmcache/v1/storage_backend/local_disk_backend.py
++++ b/lmcache/v1/storage_backend/local_disk_backend.py
+@@ -4,6 +4,7 @@ from concurrent.futures import Future
+ from contextlib import nullcontext
+ from typing import TYPE_CHECKING, Any, Callable, List, Optional, Sequence
+ import asyncio
++import json
+ import os
+ import threading
+ import time
+@@ -15,7 +16,12 @@ import torch
+ from lmcache import torch_dev, torch_device_type
+ from lmcache.logging import init_logger
+ from lmcache.observability import LMCStatsMonitor
+-from lmcache.utils import CacheEngineKey, DiskCacheMetadata, _lmcache_nvtx_annotate
++from lmcache.utils import (
++    CacheEngineKey,
++    DiskCacheMetadata,
++    _lmcache_nvtx_annotate,
++    parse_cache_key,
++)
+ from lmcache.v1.cache_controller.message import OpType
+ from lmcache.v1.config import LMCacheEngineConfig
+ from lmcache.v1.memory_management import MemoryFormat, MemoryObj
+@@ -36,6 +42,8 @@ if TYPE_CHECKING:
+ logger = init_logger(__name__)
+ 
+ _DEFAULT_THREAD_COUNT = 4
++_LOCAL_DISK_METADATA_SCHEMA = "lmcache-local-disk-metadata-v1"
++_LOCAL_DISK_METADATA_SUFFIX = ".meta.json"
+ 
+ 
+ # TODO(Jiayi): handle cases where cache is repetitvely prefetched.
+@@ -146,8 +154,7 @@ class LocalDiskBackend(StorageBackendInterface):
+         self.use_local_cpu = config.local_cpu
+ 
+         # Block size (for file system I/O)
+-        stat = os.statvfs(self.path)
+-        self.os_disk_bs = stat.f_bsize
++        self.os_disk_bs = self._get_disk_block_size(self.path)
+         self.use_odirect = False
+ 
+         if config.extra_config is not None:
+@@ -173,6 +180,7 @@ class LocalDiskBackend(StorageBackendInterface):
+         self.instance_id = config.lmcache_instance_id
+         self.stats_monitor = LMCStatsMonitor.GetOrCreate()
+         self.usage = 0
++        self._load_metadata_sidecars()
+ 
+         # Batched message sender for controller communication
+         self.batched_msg_sender: Optional[BatchedMessageSender] = None
+@@ -262,6 +270,7 @@ class LocalDiskBackend(StorageBackendInterface):
+             # res.result()
+ 
+             os.remove(path)
++            self._remove_metadata_sidecar(path)
+ 
+             if force:
+                 self.cache_policy.update_on_force_evict(key)
+@@ -281,9 +290,10 @@ class LocalDiskBackend(StorageBackendInterface):
+         size: int,
+         shape: torch.Size,
+         dtype: torch.dtype,
+-        fmt: MemoryFormat,
++        fmt: Optional[MemoryFormat],
+         cached_positions: Optional[torch.Tensor] = None,
+     ) -> None:
++        fmt = fmt or MemoryFormat.KV_2LTD
+         path = self._key_to_path(key)
+ 
+         has_stored = False
+@@ -297,6 +307,15 @@ class LocalDiskBackend(StorageBackendInterface):
+                     path, size, shape, dtype, cached_positions, fmt, 0
+                 )
+ 
++        self._write_metadata_sidecar(
++            key,
++            size=size,
++            shape=shape,
++            dtype=dtype,
++            fmt=fmt,
++            cached_positions=cached_positions,
++        )
++
+         # Push kv admit msg with batching
+         if self.batched_msg_sender is not None and not has_stored:
+             self.batched_msg_sender.add_kv_op(
+@@ -359,7 +378,7 @@ class LocalDiskBackend(StorageBackendInterface):
+ 
+         memory_obj.ref_count_up()
+ 
+-        asyncio.run_coroutine_threadsafe(
++        future = asyncio.run_coroutine_threadsafe(
+             self.disk_worker.submit_task(
+                 "put",
+                 self.async_save_bytes_to_disk,
+@@ -369,6 +388,7 @@ class LocalDiskBackend(StorageBackendInterface):
+             ),
+             self.loop,
+         )
++        future.add_done_callback(lambda f: self._log_put_task_failure(f, key))
+ 
+     # TODO(Jiayi): enable real batching
+     def batched_submit_put_task(
+@@ -393,6 +413,13 @@ class LocalDiskBackend(StorageBackendInterface):
+                 key, memory_obj, on_complete_callback=on_complete_callback
+             )
+ 
++    def _log_put_task_failure(self, future: Future, key: CacheEngineKey) -> None:
++        try:
++            future.result()
++        except Exception:
++            self.disk_worker.remove_put_task(key)
++            logger.exception("Local disk put task failed for key %s", key)
++
+     def get_blocking(
+         self,
+         key: CacheEngineKey,
+@@ -553,7 +580,7 @@ class LocalDiskBackend(StorageBackendInterface):
+         size = memory_obj.get_physical_size()
+         shape = memory_obj.metadata.shape
+         dtype = memory_obj.metadata.dtype
+-        fmt = memory_obj.metadata.fmt
++        fmt = memory_obj.metadata.fmt or MemoryFormat.KV_2LTD
+         cached_positions = memory_obj.metadata.cached_positions
+         memory_obj.ref_count_down()
+ 
+@@ -632,9 +659,12 @@ class LocalDiskBackend(StorageBackendInterface):
+             os.write(fd, buffer)
+             os.close(fd)
+         disk_write_time = time.time() - start_time
++        bandwidth_mbs = (
++            size / disk_write_time / 1e6 if disk_write_time > 0 else float("inf")
++        )
+         logger.debug(
+             f"Disk write size: {size} bytes, "
+-            f"Bandwidth: {size / disk_write_time / 1e6:.2f} MB/s"
++            f"Bandwidth: {bandwidth_mbs:.2f} MB/s"
+         )
+ 
+     @_lmcache_nvtx_annotate
+@@ -663,9 +693,12 @@ class LocalDiskBackend(StorageBackendInterface):
+             return
+ 
+         disk_read_time = time.time() - start_time
++        bandwidth_mbs = (
++            size / disk_read_time / 1e6 if disk_read_time > 0 else float("inf")
++        )
+         logger.debug(
+             f"Disk read size: {size} bytes, "
+-            f"Bandwidth: {size / disk_read_time / 1e6:.2f} MB/s"
++            f"Bandwidth: {bandwidth_mbs:.2f} MB/s"
+         )
+ 
+     def get_allocator_backend(self) -> LocalCPUBackend:
+@@ -675,3 +708,89 @@ class LocalDiskBackend(StorageBackendInterface):
+         if self.batched_msg_sender is not None:
+             self.batched_msg_sender.close()
+         self.disk_worker.close()
++
++    def _metadata_path_for_data_path(self, path: str) -> str:
++        return path + _LOCAL_DISK_METADATA_SUFFIX
++
++    def _get_disk_block_size(self, path: str) -> int:
++        statvfs = getattr(os, "statvfs", None)
++        if statvfs is not None:
++            return int(statvfs(path).f_bsize)
++        return int(getattr(os.stat(path), "st_blksize", 4096) or 4096)
++
++    def _write_metadata_sidecar(
++        self,
++        key: CacheEngineKey,
++        *,
++        size: int,
++        shape: torch.Size,
++        dtype: torch.dtype,
++        fmt: MemoryFormat,
++        cached_positions: Optional[torch.Tensor],
++    ) -> None:
++        payload = {
++            "schema": _LOCAL_DISK_METADATA_SCHEMA,
++            "key": key.to_string(),
++            "size": int(size),
++            "shape": list(shape),
++            "dtype": str(dtype),
++            "fmt": fmt.value,
++            "cached_positions": (
++                cached_positions.cpu().tolist()
++                if cached_positions is not None
++                else None
++            ),
++        }
++        metadata_path = self._metadata_path_for_data_path(self._key_to_path(key))
++        tmp_path = metadata_path + ".tmp"
++        with open(tmp_path, "w", encoding="utf-8") as f:
++            json.dump(payload, f, sort_keys=True)
++        os.replace(tmp_path, metadata_path)
++
++    def _remove_metadata_sidecar(self, data_path: str) -> None:
++        try:
++            os.remove(self._metadata_path_for_data_path(data_path))
++        except FileNotFoundError:
++            return
++
++    def _load_metadata_sidecars(self) -> None:
++        loaded = 0
++        for file_name in os.listdir(self.path):
++            if not file_name.endswith(_LOCAL_DISK_METADATA_SUFFIX):
++                continue
++            metadata_path = os.path.join(self.path, file_name)
++            try:
++                with open(metadata_path, encoding="utf-8") as f:
++                    payload = json.load(f)
++                if payload.get("schema") != _LOCAL_DISK_METADATA_SCHEMA:
++                    continue
++                key = parse_cache_key(payload["key"])
++                data_path = self._key_to_path(key)
++                if not os.path.exists(data_path):
++                    continue
++                dtype_str = payload["dtype"]
++                dtype = getattr(torch, dtype_str.replace("torch.", ""))
++                cached_positions = payload.get("cached_positions")
++                self.dict[key] = DiskCacheMetadata(
++                    data_path,
++                    int(payload["size"]),
++                    torch.Size(payload["shape"]),
++                    dtype,
++                    (
++                        torch.tensor(cached_positions, dtype=torch.long)
++                        if cached_positions is not None
++                        else None
++                    ),
++                    MemoryFormat(payload["fmt"]),
++                    0,
++                )
++                self.current_cache_size += int(payload["size"])
++                self.usage += os.path.getsize(data_path)
++                loaded += 1
++            except Exception:
++                logger.exception(
++                    "Failed to load local disk metadata sidecar: %s", metadata_path
++                )
++        if loaded:
++            self.stats_monitor.update_local_storage_usage(self.usage)
++            logger.info("Loaded %d local disk cache metadata sidecars", loaded)
 diff --git a/lmcache/v1/token_database.py b/lmcache/v1/token_database.py
 index ff9e5a27..17c3f3db 100644
 --- a/lmcache/v1/token_database.py
@@ -143,10 +391,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..be738d9e
+index 00000000..b9ae3130
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,502 @@
+@@ -0,0 +1,611 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -407,6 +655,115 @@ index 00000000..be738d9e
 +    finally:
 +        if engine is not None:
 +            LMCacheEngineBuilder.destroy(instance_id)
++        token_database._REQUEST_CONFIGS_HOOK = None
++        token_database._REQUEST_CONFIGS_HOOK_LOADED = False
++
++
++def test_request_configs_hook_blocks_stale_local_disk_restart(
++    monkeypatch,
++    tmp_path,
++) -> None:
++    monkeypatch.setenv(
++        "LMCACHE_REQUEST_CONFIGS_HOOK",
++        f"{__name__}:_inject_capability",
++    )
++    token_database._REQUEST_CONFIGS_HOOK = None
++    token_database._REQUEST_CONFIGS_HOOK_LOADED = False
++
++    disk_path = tmp_path / "lmcache-disk"
++    kv_shape = (1, 2, TOKENS, 1, 64)
++    tokens = torch.arange(TOKENS, dtype=torch.long)
++
++    def new_engine(instance_id: str):
++        config = LMCacheEngineConfig.from_defaults(
++            chunk_size=TOKENS,
++            local_cpu=True,
++            max_local_cpu_size=0.01,
++            local_disk=str(disk_path),
++            max_local_disk_size=0.01,
++            store_location="LocalDiskBackend",
++            retrieve_locations=["LocalDiskBackend"],
++            lmcache_instance_id=instance_id,
++        )
++        metadata = LMCacheMetadata(
++            model_name="qwen-coder",
++            world_size=1,
++            local_world_size=1,
++            worker_id=0,
++            local_worker_id=0,
++            kv_dtype=torch.bfloat16,
++            kv_shape=kv_shape,
++            use_mla=False,
++            role="worker",
++            chunk_size=TOKENS,
++        )
++        engine = LMCacheEngineBuilder.get_or_create(
++            instance_id,
++            config,
++            metadata,
++            MockGPUConnector(kv_shape=kv_shape),
++            mock_up_broadcast_fn,
++            mock_up_broadcast_object_fn,
++        )
++        engine.post_init()
++        return engine
++
++    writer_id = f"request-configs-hook-disk-writer-{os.getpid()}-{time.time_ns()}"
++    writer = new_engine(writer_id)
++    try:
++        writer.store(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++        )
++        deadline = time.time() + 30.0
++        fresh_disk_lookup_tokens = 0
++        while time.time() < deadline:
++            fresh_disk_lookup_tokens = writer.lookup(
++                tokens=tokens,
++                request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++            )
++            if fresh_disk_lookup_tokens == TOKENS and list(
++                disk_path.glob("*.pt.meta.json")
++            ):
++                break
++            time.sleep(0.05)
++        assert fresh_disk_lookup_tokens == TOKENS
++        assert list(disk_path.glob("*.pt.meta.json"))
++    finally:
++        LMCacheEngineBuilder.destroy(writer_id)
++
++    reader_id = f"request-configs-hook-disk-reader-{os.getpid()}-{time.time_ns()}"
++    reader = new_engine(reader_id)
++    try:
++        assert reader.storage_manager is not None
++        disk_backend = reader.storage_manager.storage_backends["LocalDiskBackend"]
++        stored_keys = list(disk_backend.dict.keys())
++        assert len(stored_keys) == 1
++        assert _has_capability_tag(stored_keys[0])
++
++        fresh_lookup_tokens = reader.lookup(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++        )
++        stale_lookup_tokens = reader.lookup(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
++        )
++        fresh_retrieve = reader.retrieve(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++        )
++        stale_retrieve = reader.retrieve(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
++        )
++
++        assert fresh_lookup_tokens == TOKENS
++        assert stale_lookup_tokens == 0
++        assert int(fresh_retrieve.sum().item()) == TOKENS
++        assert int(stale_retrieve.sum().item()) == 0
++    finally:
++        LMCacheEngineBuilder.destroy(reader_id)
 +        token_database._REQUEST_CONFIGS_HOOK = None
 +        token_database._REQUEST_CONFIGS_HOOK_LOADED = False
 +
