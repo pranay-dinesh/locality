@@ -16,6 +16,11 @@ from locality.stale_kv_lmcache_patch_candidate import (
 )
 
 PATCH_PATH = Path("patches") / "lmcache" / "locality_request_configs_hook.patch"
+PR_PATCH_PATH = (
+    Path("patches")
+    / "lmcache"
+    / "0001-add-request-configs-hook-for-cache-keys.patch"
+)
 
 
 def test_lmcache_request_configs_hook_patch_blocks_stale_lookup_without_monkeypatch(
@@ -52,6 +57,17 @@ def test_lmcache_request_configs_hook_patch_applies_to_upstream_checkout() -> No
     lmcache_path = _lmcache_source_or_skip()
     result = subprocess.run(
         ["git", "-C", str(lmcache_path), "apply", "--check", str(PATCH_PATH.resolve())],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def test_lmcache_pr_patch_applies_to_upstream_checkout() -> None:
+    lmcache_path = _lmcache_source_or_skip()
+    result = subprocess.run(
+        ["git", "-C", str(lmcache_path), "apply", "--check", str(PR_PATCH_PATH.resolve())],
         capture_output=True,
         text=True,
         timeout=20,

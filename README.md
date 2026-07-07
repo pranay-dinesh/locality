@@ -353,6 +353,7 @@ The repo also carries a minimal upstream patch candidate:
 
 ```text
 patches/lmcache/locality_request_configs_hook.patch
+patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch
 ```
 
 That patch adds `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` at LMCache's
@@ -367,6 +368,12 @@ To emit that patch-candidate proof as a repeatable artifact:
 ```powershell
 .venv\Scripts\locality.exe stale-kv-lmcache-patch-candidate-check --lmcache-path ..\external\LMCache --out reports\stale_kv_lmcache_patch_candidate_demo --strict
 ```
+
+The external LMCache checkout also has a PR-shaped branch,
+`codex/locality-request-configs-hook`, with commit `41b39883`. That commit adds
+the hook plus an upstream regression test at
+`tests/v1/test_request_configs_hook.py`; the exported `0001-...patch` file is
+the format-patch version of that branch commit.
 
 To bundle the patch kit, LMCache shim proof, and persistence proof into one
 shareable claim packet:

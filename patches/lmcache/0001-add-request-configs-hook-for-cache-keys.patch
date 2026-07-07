@@ -1,0 +1,343 @@
+From 41b3988387f423a432eaa4ce42beea60484322ac Mon Sep 17 00:00:00 2001
+From: Codex <codex@locality.local>
+Date: Tue, 7 Jul 2026 12:15:25 -0600
+Subject: [PATCH] Add request configs hook for cache keys
+
+---
+ lmcache/v1/token_database.py          |  92 ++++++++++++-
+ tests/v1/test_request_configs_hook.py | 191 ++++++++++++++++++++++++++
+ 2 files changed, 282 insertions(+), 1 deletion(-)
+ create mode 100644 tests/v1/test_request_configs_hook.py
+
+diff --git a/lmcache/v1/token_database.py b/lmcache/v1/token_database.py
+index ff9e5a27..17c3f3db 100644
+--- a/lmcache/v1/token_database.py
++++ b/lmcache/v1/token_database.py
+@@ -12,8 +12,9 @@ TODO(baoloongmao): Move this to vllm_v1_adapter to decouple from vLLM
+ """
+ 
+ # Standard
+-from typing import Any, Iterable, List, Optional, Tuple, Union
++from typing import Any, Callable, Iterable, List, Optional, Tuple, Union
+ import abc
++import importlib
+ import os
+ 
+ # Third Party
+@@ -59,6 +60,44 @@ def _normalize_hash_to_int(hash_value: Union[int, bytes]) -> int:
+ # Type alias for process_tokens return value
+ # (start_index, end_index, cache_engine_key｜hash)
+ ProcessTokensResult = Tuple[int, int, Union[CacheEngineKey, int]]
++RequestConfigsHook = Callable[[Optional[dict], dict[str, Any]], Optional[dict]]
++
++_REQUEST_CONFIGS_HOOK: Optional[RequestConfigsHook] = None
++_REQUEST_CONFIGS_HOOK_LOADED = False
++
++
++def _load_request_configs_hook() -> Optional[RequestConfigsHook]:
++    """Load an optional request_configs transformer.
++
++    The hook is intentionally placed at TokenDatabase because every cache
++    store/lookup/retrieve path reaches this boundary before CacheEngineKey
++    construction. A hook can add ``lmcache.tag.*`` entries so existing
++    CacheEngineKey identity, serialization, and backend lookup semantics carry
++    request-scoped metadata without changing KV tensor storage.
++    """
++    global _REQUEST_CONFIGS_HOOK, _REQUEST_CONFIGS_HOOK_LOADED
++
++    if _REQUEST_CONFIGS_HOOK_LOADED:
++        return _REQUEST_CONFIGS_HOOK
++
++    hook_path = os.getenv("LMCACHE_REQUEST_CONFIGS_HOOK", "").strip()
++    if not hook_path:
++        _REQUEST_CONFIGS_HOOK_LOADED = True
++        return None
++
++    module_name, separator, attribute_name = hook_path.partition(":")
++    if separator != ":" or not module_name or not attribute_name:
++        raise ValueError(
++            "LMCACHE_REQUEST_CONFIGS_HOOK must be formatted as 'module:callable'"
++        )
++
++    module = importlib.import_module(module_name)
++    hook = getattr(module, attribute_name)
++    if not callable(hook):
++        raise TypeError(f"LMCACHE_REQUEST_CONFIGS_HOOK is not callable: {hook_path}")
++    _REQUEST_CONFIGS_HOOK = hook
++    _REQUEST_CONFIGS_HOOK_LOADED = True
++    return _REQUEST_CONFIGS_HOOK
+ 
+ 
+ class TokenDatabase(metaclass=abc.ABCMeta):
+@@ -231,6 +270,39 @@ class TokenDatabase(metaclass=abc.ABCMeta):
+ 
+         raise NotImplementedError
+ 
++    def _resolve_request_configs(
++        self,
++        request_configs: Optional[dict],
++        *,
++        tokens: Optional[Union[torch.Tensor, List[int]]] = None,
++        hashes: Optional[List[int]] = None,
++        offsets: Optional[List[int]] = None,
++        mask: Optional[torch.Tensor] = None,
++        make_key: bool = True,
++    ) -> Optional[dict]:
++        hook = _load_request_configs_hook()
++        if hook is None:
++            return request_configs
++
++        context = {
++            "token_database": self,
++            "metadata": self.metadata,
++            "tokens": tokens,
++            "hashes": hashes,
++            "offsets": offsets,
++            "mask": mask,
++            "make_key": make_key,
++        }
++        updated_configs = hook(request_configs, context)
++        if updated_configs is None:
++            return request_configs
++        if not isinstance(updated_configs, dict):
++            raise TypeError(
++                "LMCACHE_REQUEST_CONFIGS_HOOK must return a dict or None, "
++                f"got {type(updated_configs)!r}"
++            )
++        return updated_configs
++
+     def _make_key_by_hash(
+         self, chunk_hash: int, request_configs: Optional[dict] = None
+     ):
+@@ -401,6 +473,15 @@ class ChunkedTokenDatabase(TokenDatabase):
+         :raises: ValueError if the number of Falses in the mask is not a
+             multiple of the chunk size.
+         """
++        request_configs = self._resolve_request_configs(
++            request_configs,
++            tokens=tokens,
++            hashes=hashes,
++            offsets=offsets,
++            mask=mask,
++            make_key=make_key,
++        )
++
+         if mask is not None:
+             num_falses = mask.numel() - mask.long().sum().item()
+         else:
+@@ -525,6 +606,15 @@ class SegmentTokenDatabase(TokenDatabase):
+ 
+         """
+ 
++        request_configs = self._resolve_request_configs(
++            request_configs,
++            tokens=tokens,
++            hashes=hashes,
++            offsets=offsets,
++            mask=mask,
++            make_key=make_key,
++        )
++
+         if tokens is not None:
+             if not isinstance(tokens, torch.Tensor):
+                 tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
+diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
+new file mode 100644
+index 00000000..b94543dd
+--- /dev/null
++++ b/tests/v1/test_request_configs_hook.py
+@@ -0,0 +1,191 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Regression tests for request_configs hooks at LMCache key-construction time."""
++
++# Standard
++from typing import Any
++import sys
++import types
++
++# Third Party
++import torch
++
++
++def _install_numba_stub_if_needed() -> None:
++    if "numba" in sys.modules:
++        return
++
++    numba = types.ModuleType("numba")
++
++    def njit(*args: Any, **_kwargs: Any) -> Any:
++        if args and callable(args[0]) and len(args) == 1:
++            return args[0]
++
++        def decorator(fn: Any) -> Any:
++            return fn
++
++        return decorator
++
++    numba.njit = njit  # type: ignore[attr-defined]
++    sys.modules["numba"] = numba
++
++
++_install_numba_stub_if_needed()
++
++# First Party
++from lmcache.v1.cache_engine import LMCacheEngine  # noqa: E402
++from lmcache.v1.metadata import LMCacheMetadata  # noqa: E402
++from lmcache.v1.storage_backend.storage_manager import StorageManager  # noqa: E402
++from lmcache.v1.token_database import ChunkedTokenDatabase  # noqa: E402
++from lmcache.v1 import token_database  # noqa: E402
++
++
++CAPABILITY_TAG_KEY = "lmcache.tag.locality_capability"
++LOCALITY_EXPECTED_KEY = "locality.expected_capability"
++FRESH_CAPABILITY = "kvc-v1-111111111111111111111111"
++STALE_CAPABILITY = "kvc-v1-222222222222222222222222"
++TOKENS = 256
++HASHES = [0x2B763DD00AFA89C8]
++OFFSETS = [TOKENS]
++
++
++def _inject_capability(request_configs: dict | None, context: dict[str, Any]) -> dict:
++    del context
++    configs = dict(request_configs or {})
++    expected = configs.pop(LOCALITY_EXPECTED_KEY, None)
++    if expected:
++        configs[CAPABILITY_TAG_KEY] = expected
++    return configs
++
++
++def test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch(
++    monkeypatch,
++):
++    monkeypatch.setenv(
++        "LMCACHE_REQUEST_CONFIGS_HOOK",
++        f"{__name__}:_inject_capability",
++    )
++    token_database._REQUEST_CONFIGS_HOOK = None
++    token_database._REQUEST_CONFIGS_HOOK_LOADED = False
++
++    metadata = LMCacheMetadata(
++        model_name="qwen-coder",
++        world_size=1,
++        local_world_size=1,
++        worker_id=0,
++        local_worker_id=0,
++        kv_dtype=torch.bfloat16,
++        kv_shape=(1, 2, TOKENS, 1, 64),
++        use_mla=False,
++        role="worker",
++        chunk_size=TOKENS,
++    )
++
++    untagged_key = _key_for(metadata, None)
++    baseline_tokens = LMCacheEngine.lookup(
++        _Engine(metadata, [type(untagged_key).from_string(untagged_key.to_string())]),
++        hashes=HASHES,
++        offsets=OFFSETS,
++        request_configs=None,
++    )
++
++    stored_key = _key_for(metadata, {LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY})
++    restored_key = type(stored_key).from_string(stored_key.to_string())
++    fresh_tokens = LMCacheEngine.lookup(
++        _Engine(metadata, [restored_key]),
++        hashes=HASHES,
++        offsets=OFFSETS,
++        request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++    )
++    stale_tokens = LMCacheEngine.lookup(
++        _Engine(metadata, [restored_key]),
++        hashes=HASHES,
++        offsets=OFFSETS,
++        request_configs={
++            LOCALITY_EXPECTED_KEY: STALE_CAPABILITY,
++            CAPABILITY_TAG_KEY: FRESH_CAPABILITY,
++        },
++    )
++    stale_expected_key = _key_for(metadata, {LOCALITY_EXPECTED_KEY: STALE_CAPABILITY})
++
++    assert LMCacheEngine.lookup.__module__ == "lmcache.v1.cache_engine"
++    assert StorageManager.batched_contains.__module__ == (
++        "lmcache.v1.storage_backend.storage_manager"
++    )
++    assert token_database._load_request_configs_hook() is _inject_capability
++    assert baseline_tokens == TOKENS
++    assert fresh_tokens == TOKENS
++    assert stale_tokens == 0
++    assert _has_capability_tag(stored_key)
++    assert _has_capability_tag(stale_expected_key)
++    assert stored_key != stale_expected_key
++
++
++def _key_for(metadata: LMCacheMetadata, request_configs: dict | None):
++    db = ChunkedTokenDatabase(None, metadata)
++    return list(
++        db.process_tokens(
++            hashes=HASHES,
++            offsets=OFFSETS,
++            request_configs=request_configs,
++        )
++    )[0][2]
++
++
++def _has_capability_tag(key: Any) -> bool:
++    tags = getattr(key, "tags", None)
++    return isinstance(tags, tuple) and any(
++        isinstance(item, tuple) and item[0] == "locality_capability" for item in tags
++    )
++
++
++class _Backend:
++    def __init__(self, keys: list[Any]) -> None:
++        self.keys = set(keys)
++
++    def batched_contains(self, keys: list[Any], pin: bool = False) -> int:
++        del pin
++        hit_count = 0
++        for key in keys:
++            if key not in self.keys:
++                break
++            hit_count += 1
++        return hit_count
++
++
++class _SyntheticStorage:
++    def __init__(self, backend: _Backend) -> None:
++        self.backend = backend
++
++    def get_active_storage_backends(self, search_range=None):
++        if search_range is not None and "LocalCPUBackend" not in search_range:
++            return []
++        return [("LocalCPUBackend", self.backend)]
++
++    def batched_contains(self, keys, search_range=None, pin: bool = False):
++        return StorageManager.batched_contains(self, keys, search_range, pin)
++
++    def touch_cache(self) -> None:
++        pass
++
++
++class _Stats:
++    def on_lookup_request(self, tokens: int) -> str:
++        del tokens
++        return "lookup"
++
++    def on_lookup_finished(self, handle: str, hit_tokens: int) -> None:
++        del handle, hit_tokens
++
++
++class _Engine:
++    def __init__(self, metadata: LMCacheMetadata, stored_keys: list[Any]) -> None:
++        self.token_database = ChunkedTokenDatabase(None, metadata)
++        self.storage_manager = _SyntheticStorage(_Backend(stored_keys))
++        self.stats_monitor = _Stats()
++        self.retrieve_locations = ["LocalCPUBackend"]
++        self.use_layerwise = False
++        self.num_layers = 1
++        self.lookup_pins = {}
++
++    def is_healthy(self) -> bool:
++        return True
+-- 
+2.54.0.windows.1
+
