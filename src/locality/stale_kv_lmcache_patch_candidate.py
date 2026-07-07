@@ -287,27 +287,76 @@ def render_stale_kv_lmcache_patch_candidate_markdown(
 
 
 def _check_patch_applies(*, lmcache_path: Path, patch_path: Path) -> None:
-    subprocess.run(
+    base_ref = _lmcache_patch_base_ref(lmcache_path=lmcache_path, patch_path=patch_path)
+    if base_ref == "HEAD":
+        return
+
+    with tempfile.TemporaryDirectory(prefix="locality-lmcache-apply-check-") as tmp:
+        check_root = Path(tmp) / "lmcache-apply-check"
+        check_root.mkdir()
+        _export_lmcache_archive(lmcache_path=lmcache_path, ref=base_ref, destination=check_root)
+        subprocess.run(
+            ["git", "apply", "--check", str(patch_path)],
+            cwd=check_root,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+
+
+def _lmcache_patch_base_ref(*, lmcache_path: Path, patch_path: Path) -> str:
+    direct = subprocess.run(
         ["git", "-C", str(lmcache_path), "apply", "--check", str(patch_path)],
-        check=True,
         capture_output=True,
         text=True,
         timeout=20,
     )
+    if direct.returncode == 0:
+        return "HEAD"
+
+    reverse = subprocess.run(
+        ["git", "-C", str(lmcache_path), "apply", "--reverse", "--check", str(patch_path)],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if reverse.returncode == 0:
+        parent = subprocess.run(
+            ["git", "-C", str(lmcache_path), "rev-parse", "--verify", "HEAD^"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout.strip()
+        if parent:
+            return parent
+
+    raise subprocess.CalledProcessError(
+        direct.returncode,
+        direct.args,
+        output=direct.stdout,
+        stderr=direct.stderr,
+    )
+
+
+def _export_lmcache_archive(*, lmcache_path: Path, ref: str, destination: Path) -> None:
+    archive = subprocess.run(
+        ["git", "-C", str(lmcache_path), "archive", "--format=tar", ref],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
+        tar.extractall(destination, filter="data")
 
 
 def _run_patched_lmcache_probe(*, lmcache_path: Path, patch_path: Path) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="locality-lmcache-patch-") as tmp:
         patched_root = Path(tmp) / "lmcache-patched"
         patched_root.mkdir()
-        archive = subprocess.run(
-            ["git", "-C", str(lmcache_path), "archive", "--format=tar", "HEAD"],
-            check=True,
-            capture_output=True,
-            timeout=60,
-        ).stdout
-        with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
-            tar.extractall(patched_root, filter="data")
+        base_ref = _lmcache_patch_base_ref(lmcache_path=lmcache_path, patch_path=patch_path)
+        _export_lmcache_archive(lmcache_path=lmcache_path, ref=base_ref, destination=patched_root)
         subprocess.run(
             ["git", "apply", str(patch_path)],
             cwd=patched_root,

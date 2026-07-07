@@ -53,26 +53,18 @@ def test_lmcache_request_configs_hook_patch_blocks_stale_lookup_without_monkeypa
     assert payload["storage_manager_batched_contains_real_method"] is True
 
 
-def test_lmcache_request_configs_hook_patch_applies_to_upstream_checkout() -> None:
+def test_lmcache_request_configs_hook_patch_applies_to_upstream_checkout(tmp_path: Path) -> None:
     lmcache_path = _lmcache_source_or_skip()
-    result = subprocess.run(
-        ["git", "-C", str(lmcache_path), "apply", "--check", str(PATCH_PATH.resolve())],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    assert result.returncode == 0, result.stderr
+    _assert_patch_applies_to_lmcache_base(lmcache_path, PATCH_PATH, tmp_path)
 
 
-def test_lmcache_pr_patch_applies_to_upstream_checkout() -> None:
+def test_lmcache_pr_patch_applies_to_upstream_checkout(tmp_path: Path) -> None:
     lmcache_path = _lmcache_source_or_skip()
-    result = subprocess.run(
-        ["git", "-C", str(lmcache_path), "apply", "--check", str(PR_PATCH_PATH.resolve())],
-        capture_output=True,
-        text=True,
-        timeout=20,
-    )
-    assert result.returncode == 0, result.stderr
+    patch_text = PR_PATCH_PATH.read_text(encoding="utf-8")
+    _assert_patch_applies_to_lmcache_base(lmcache_path, PR_PATCH_PATH, tmp_path)
+    assert "test_request_configs_hook_blocks_stale_local_cpu_storage" in patch_text
+    assert "LMCacheEngineBuilder" in patch_text
+    assert "LocalCPUBackend" in patch_text
 
 
 def test_lmcache_patch_candidate_report_writes_repeatable_evidence(tmp_path: Path) -> None:
@@ -142,8 +134,9 @@ def test_lmcache_patch_candidate_cli_writes_report(tmp_path: Path) -> None:
 
 
 def _export_patched_lmcache(lmcache_path: Path, tmp_path: Path) -> Path:
+    base_ref = _lmcache_patch_base_ref(lmcache_path, PATCH_PATH)
     archive = subprocess.run(
-        ["git", "-C", str(lmcache_path), "archive", "--format=tar", "HEAD"],
+        ["git", "-C", str(lmcache_path), "archive", "--format=tar", base_ref],
         check=True,
         capture_output=True,
         timeout=60,
@@ -161,6 +154,77 @@ def _export_patched_lmcache(lmcache_path: Path, tmp_path: Path) -> Path:
         timeout=20,
     )
     return patched_root
+
+
+def _assert_patch_applies_to_lmcache_base(
+    lmcache_path: Path,
+    patch_path: Path,
+    tmp_path: Path,
+) -> None:
+    base_ref = _lmcache_patch_base_ref(lmcache_path, patch_path)
+    check_root = tmp_path / "p"
+    check_root.mkdir()
+    archive = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(lmcache_path),
+            "archive",
+            "--format=tar",
+            base_ref,
+            "lmcache/v1/token_database.py",
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as tar:
+        tar.extractall(check_root, filter="data")
+    (check_root / "tests" / "v1").mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        ["git", "apply", "--check", str(patch_path.resolve())],
+        cwd=check_root,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+
+
+def _lmcache_patch_base_ref(lmcache_path: Path, patch_path: Path) -> str:
+    direct = subprocess.run(
+        ["git", "-C", str(lmcache_path), "apply", "--check", str(patch_path.resolve())],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if direct.returncode == 0:
+        return "HEAD"
+    reverse = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(lmcache_path),
+            "apply",
+            "--reverse",
+            "--check",
+            str(patch_path.resolve()),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    if reverse.returncode == 0:
+        parent = subprocess.run(
+            ["git", "-C", str(lmcache_path), "rev-parse", "--verify", "HEAD^"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        ).stdout.strip()
+        if parent:
+            return parent
+    raise AssertionError(direct.stderr)
 
 
 def _write_locality_hook(patched_root: Path) -> None:

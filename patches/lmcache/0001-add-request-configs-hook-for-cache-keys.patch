@@ -1,12 +1,12 @@
-From a433f0571a00c00346eed7a10761fd63e122f894 Mon Sep 17 00:00:00 2001
+From 9d73394dee7b43af2421a57295468f875b1ae1c3 Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
 
 ---
- lmcache/v1/token_database.py          |  92 +++++-
- tests/v1/test_request_configs_hook.py | 406 ++++++++++++++++++++++++++
- 2 files changed, 497 insertions(+), 1 deletion(-)
+ lmcache/v1/token_database.py          |  92 ++++-
+ tests/v1/test_request_configs_hook.py | 502 ++++++++++++++++++++++++++
+ 2 files changed, 593 insertions(+), 1 deletion(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
 diff --git a/lmcache/v1/token_database.py b/lmcache/v1/token_database.py
@@ -143,16 +143,17 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..92943e79
+index 00000000..be738d9e
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,406 @@
+@@ -0,0 +1,502 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
 +# Standard
 +from typing import Any
 +import importlib.util
++import os
 +import sys
 +import time
 +import types
@@ -185,7 +186,10 @@ index 00000000..92943e79
 +_install_numba_stub_if_needed()
 +
 +# First Party
-+from lmcache.v1.cache_engine import LMCacheEngine  # noqa: E402
++from lmcache.utils import mock_up_broadcast_fn, mock_up_broadcast_object_fn  # noqa: E402
++from lmcache.v1.cache_engine import LMCacheEngine, LMCacheEngineBuilder  # noqa: E402
++from lmcache.v1.config import LMCacheEngineConfig  # noqa: E402
++from lmcache.v1.gpu_connector.mock_gpu_connector import MockGPUConnector  # noqa: E402
 +from lmcache.v1.metadata import LMCacheMetadata  # noqa: E402
 +from lmcache.v1.storage_backend.storage_manager import StorageManager  # noqa: E402
 +from lmcache.v1.token_database import ChunkedTokenDatabase  # noqa: E402
@@ -313,6 +317,98 @@ index 00000000..92943e79
 +    assert store_engine.storage_manager.allocate_count == 1
 +    assert store_engine.gpu_connector.from_gpu_calls == 1
 +    assert store_engine.gpu_connector.to_gpu_calls == 1
++
++
++def test_request_configs_hook_blocks_stale_local_cpu_storage(monkeypatch) -> None:
++    monkeypatch.setenv(
++        "LMCACHE_REQUEST_CONFIGS_HOOK",
++        f"{__name__}:_inject_capability",
++    )
++    token_database._REQUEST_CONFIGS_HOOK = None
++    token_database._REQUEST_CONFIGS_HOOK_LOADED = False
++
++    instance_id = f"request-configs-hook-{os.getpid()}-{time.time_ns()}"
++    engine = None
++    try:
++        config = LMCacheEngineConfig.from_defaults(
++            chunk_size=TOKENS,
++            local_cpu=True,
++            max_local_cpu_size=0.01,
++            lmcache_instance_id=instance_id,
++        )
++        kv_shape = (1, 2, TOKENS, 1, 64)
++        metadata = LMCacheMetadata(
++            model_name="qwen-coder",
++            world_size=1,
++            local_world_size=1,
++            worker_id=0,
++            local_worker_id=0,
++            kv_dtype=torch.bfloat16,
++            kv_shape=kv_shape,
++            use_mla=False,
++            role="worker",
++            chunk_size=TOKENS,
++        )
++        engine = LMCacheEngineBuilder.get_or_create(
++            instance_id,
++            config,
++            metadata,
++            MockGPUConnector(kv_shape=kv_shape),
++            mock_up_broadcast_fn,
++            mock_up_broadcast_object_fn,
++        )
++        engine.post_init()
++
++        tokens = torch.arange(TOKENS, dtype=torch.long)
++        engine.store(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++        )
++
++        deadline = time.time() + 5.0
++        fresh_lookup_tokens = 0
++        while time.time() < deadline:
++            fresh_lookup_tokens = engine.lookup(
++                tokens=tokens,
++                request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++            )
++            if fresh_lookup_tokens == TOKENS:
++                break
++            time.sleep(0.05)
++
++        stale_lookup_tokens = engine.lookup(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
++        )
++        fresh_retrieve = engine.retrieve(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++        )
++        stale_retrieve = engine.retrieve(
++            tokens=tokens,
++            request_configs={LOCALITY_EXPECTED_KEY: STALE_CAPABILITY},
++        )
++
++        assert LMCacheEngine.store.__module__ == "lmcache.v1.cache_engine"
++        assert LMCacheEngine.lookup.__module__ == "lmcache.v1.cache_engine"
++        assert LMCacheEngine.retrieve.__module__ == "lmcache.v1.cache_engine"
++        assert engine.storage_manager is not None
++        assert type(engine.storage_manager).__name__ == "StorageManager"
++        local_cpu_backend = engine.storage_manager.local_cpu_backend
++        assert local_cpu_backend is not None
++        assert type(local_cpu_backend).__name__ == "LocalCPUBackend"
++        stored_keys = list(local_cpu_backend.hot_cache.keys())
++        assert len(stored_keys) == 1
++        assert _has_capability_tag(stored_keys[0])
++        assert fresh_lookup_tokens == TOKENS
++        assert stale_lookup_tokens == 0
++        assert int(fresh_retrieve.sum().item()) == TOKENS
++        assert int(stale_retrieve.sum().item()) == 0
++    finally:
++        if engine is not None:
++            LMCacheEngineBuilder.destroy(instance_id)
++        token_database._REQUEST_CONFIGS_HOOK = None
++        token_database._REQUEST_CONFIGS_HOOK_LOADED = False
 +
 +
 +def _key_for(metadata: LMCacheMetadata, request_configs: dict | None):
