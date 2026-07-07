@@ -152,6 +152,12 @@ from locality.stale_kv_lmcache_upstream import (
     run_stale_kv_lmcache_upstream_check,
     stale_kv_lmcache_upstream_report_to_dict,
 )
+from locality.stale_kv_lmcache_patch_candidate import (
+    StaleKvLmcachePatchCandidateReport,
+    default_lmcache_patch_candidate_path,
+    run_stale_kv_lmcache_patch_candidate_check,
+    stale_kv_lmcache_patch_candidate_report_to_dict,
+)
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
     StaleKvBenchSuiteReport,
@@ -446,6 +452,9 @@ DEFAULT_STALE_KV_LMCACHE_SHIM_OUT = Path("reports") / "stale_kv_lmcache_shim"
 DEFAULT_STALE_KV_LMCACHE_PERSISTENCE_OUT = Path("reports") / "stale_kv_lmcache_persistence"
 DEFAULT_STALE_KV_LMCACHE_DOSSIER_OUT = Path("reports") / "stale_kv_lmcache_dossier"
 DEFAULT_STALE_KV_LMCACHE_UPSTREAM_OUT = Path("reports") / "stale_kv_lmcache_upstream"
+DEFAULT_STALE_KV_LMCACHE_PATCH_CANDIDATE_OUT = (
+    Path("reports") / "stale_kv_lmcache_patch_candidate"
+)
 DEFAULT_STALE_KV_LMCACHE_FIXTURE = (
     Path("data") / "stale_kv_lmcache_examples" / "fresh_then_stale_requests.jsonl"
 )
@@ -2011,6 +2020,49 @@ def stale_kv_lmcache_upstream_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_lmcache_upstream_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-lmcache-patch-candidate-check")
+def stale_kv_lmcache_patch_candidate_check_cmd(
+    lmcache_path: Path = typer.Option(
+        ...,
+        "--lmcache-path",
+        help="Path to an upstream LMCache source checkout.",
+    ),
+    patch_path: Optional[Path] = typer.Option(
+        None,
+        "--patch",
+        help="Path to the LMCache request-config hook patch candidate.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_LMCACHE_PATCH_CANDIDATE_OUT,
+        "--out",
+        help="Output directory for the LMCache patch-candidate proof.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the patch candidate blocks stale lookup.",
+    ),
+) -> None:
+    """Apply the LMCache patch candidate in a temp tree and prove lookup behavior."""
+
+    try:
+        report = run_stale_kv_lmcache_patch_candidate_check(
+            lmcache_path=lmcache_path,
+            patch_path=patch_path or default_lmcache_patch_candidate_path(),
+            out_dir=out,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Stale KV LMCache patch candidate check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Stale KV LMCache patch candidate check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_lmcache_patch_candidate_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -4076,6 +4128,44 @@ def _print_stale_kv_lmcache_upstream_report(
     console.print(f"Snapshot: {report.outputs['snapshot_json']}")
     console.print(f"Native events: {report.outputs['native_events_jsonl']}")
     console.print(f"Acceptance: {report.acceptance_report.outputs['markdown']}")
+
+
+def _print_stale_kv_lmcache_patch_candidate_report(
+    report: StaleKvLmcachePatchCandidateReport,
+) -> None:
+    payload = stale_kv_lmcache_patch_candidate_report_to_dict(report)
+    table = Table(title="LMCache Patch Candidate Proof")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    source = payload.get("source", {})
+    if isinstance(source, dict):
+        lmcache = source.get("lmcache", {})
+        patch = source.get("patch", {})
+        if isinstance(lmcache, dict):
+            table.add_row("LMCache Source", str(lmcache.get("source_label", "")))
+        if isinstance(patch, dict):
+            table.add_row("Patch SHA-256", str(patch.get("sha256", ""))[:16] + "...")
+    summary = payload.get("summary", {})
+    if isinstance(summary, dict):
+        table.add_row(
+            "Baseline Stale Hit Tokens",
+            str(summary.get("baseline_untagged_stale_hit_tokens", 0)),
+        )
+        table.add_row("Patched Fresh Hit Tokens", str(summary.get("patched_fresh_hit_tokens", 0)))
+        table.add_row("Patched Stale Hit Tokens", str(summary.get("patched_stale_hit_tokens", 0)))
+        table.add_row("TokenDatabase Hook Loaded", str(summary.get("token_database_hook_loaded", "")))
+        table.add_row(
+            "LMCacheEngine Monkeypatched",
+            str(summary.get("lmcache_engine_lookup_monkeypatched", "")),
+        )
+        table.add_row(
+            "Real Storage Contains",
+            str(summary.get("storage_manager_batched_contains_real_method", "")),
+        )
+    console.print(table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Manifest: {report.outputs['manifest_json']}")
 
 
 def _print_stale_kv_lmcache_dossier_report(

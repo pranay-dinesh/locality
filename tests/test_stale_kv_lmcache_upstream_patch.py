@@ -8,6 +8,12 @@ import tarfile
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
+
+from locality.cli import app
+from locality.stale_kv_lmcache_patch_candidate import (
+    run_stale_kv_lmcache_patch_candidate_check,
+)
 
 PATCH_PATH = Path("patches") / "lmcache" / "locality_request_configs_hook.patch"
 
@@ -51,6 +57,56 @@ def test_lmcache_request_configs_hook_patch_applies_to_upstream_checkout() -> No
         timeout=20,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_lmcache_patch_candidate_report_writes_repeatable_evidence(tmp_path: Path) -> None:
+    lmcache_path = _lmcache_source_or_skip()
+
+    report = run_stale_kv_lmcache_patch_candidate_check(
+        lmcache_path=lmcache_path,
+        out_dir=tmp_path / "patch-candidate",
+    )
+    payload = json.loads(
+        (tmp_path / "patch-candidate" / "stale_kv_lmcache_patch_candidate_report.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    manifest = json.loads((tmp_path / "patch-candidate" / "manifest.json").read_text(encoding="utf-8"))
+
+    assert report.status == "pass"
+    assert payload["summary"]["baseline_untagged_stale_hit_tokens"] == 256
+    assert payload["summary"]["patched_fresh_hit_tokens"] == 256
+    assert payload["summary"]["patched_stale_hit_tokens"] == 0
+    assert payload["summary"]["lmcache_engine_lookup_monkeypatched"] is False
+    assert payload["summary"]["storage_manager_batched_contains_real_method"] is True
+    assert payload["constraints"]["modifies_source_checkout"] is False
+    assert payload["source"]["patch"]["sha256"]
+    assert payload["source"]["lmcache"]["commit"]
+    assert manifest["privacy"]["contains_raw_kv_tensors"] is False
+    assert not (lmcache_path / "locality_lmcache_capability_hook.py").exists()
+
+
+def test_lmcache_patch_candidate_cli_writes_report(tmp_path: Path) -> None:
+    lmcache_path = _lmcache_source_or_skip()
+    out = tmp_path / "cli-patch-candidate"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "stale-kv-lmcache-patch-candidate-check",
+            "--lmcache-path",
+            str(lmcache_path),
+            "--out",
+            str(out),
+            "--strict",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "LMCache Patch Candidate Proof" in result.output
+    assert "Patched Stale Hit Tokens" in result.output
+    assert (out / "stale_kv_lmcache_patch_candidate_report.json").exists()
+    assert (out / "manifest.json").exists()
 
 
 def _export_patched_lmcache(lmcache_path: Path, tmp_path: Path) -> Path:

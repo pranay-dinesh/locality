@@ -362,6 +362,12 @@ applied to a temporary archive of upstream LMCache, then real
 hits 256 tokens, the fresh capability hits 256 tokens, and the stale capability
 hits 0 tokens.
 
+To emit that patch-candidate proof as a repeatable artifact:
+
+```powershell
+.venv\Scripts\locality.exe stale-kv-lmcache-patch-candidate-check --lmcache-path ..\external\LMCache --out reports\stale_kv_lmcache_patch_candidate_demo --strict
+```
+
 To bundle the patch kit, LMCache shim proof, and persistence proof into one
 shareable claim packet:
 
@@ -1562,6 +1568,7 @@ packs, and live validation packets.
 | `locality stale-kv-lmcache-shim-check` | Exercise a runnable LMCache-style external KV capability shim and prove its emitted logs pass patch acceptance. |
 | `locality stale-kv-lmcache-persistence-check` | Persist LMCache-style KV capability metadata, reload it after restart, and prove stale reuse is denied. |
 | `locality stale-kv-lmcache-upstream-check` | Import upstream LMCache and prove its real key, token database, storage lookup, and `LMCacheEngine.lookup` method path can carry stale-KV capability metadata. |
+| `locality stale-kv-lmcache-patch-candidate-check` | Apply the LMCache request-config hook patch candidate to a temporary upstream archive and prove stale lookup is denied without monkeypatching LMCache methods. |
 | `locality stale-kv-lmcache-proof-dossier` | Bundle the patch kit, LMCache shim proof, persistence proof, claim JSON, and manifest into one reviewer packet. |
 | `locality stale-kv-oracle` | Evaluate runtime cache-hit reuse requests with the same namespace decision logic and emit sanitized allow/deny decisions. |
 | `locality stale-kv-adapter-replay` | Map oracle decisions to sanitized adapter runtime actions such as `reuse`, `recompute`, `reject`, or `invalidate`. |
