@@ -89,6 +89,42 @@ construction only. They are useful because this is the exact boundary touched by
 the patch, but they are not prefill/decode throughput or end-to-end serving
 latency metrics.
 
+Current Modal vLLM/LMCache GPU traffic evidence:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-hMMB4mMUNtrcooEaRztfFr`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783474373.zip`.
+- Hardware and serving stack: Modal L4, CUDA 13 image, `vllm==0.21.0`,
+  patched LMCache source at upstream base `2ef005d9` plus
+  `0001-add-request-configs-hook-for-cache-keys.patch`.
+- Request path: real OpenAI-compatible vLLM `/v1/completions` HTTP traffic
+  with `kv_transfer_params.lmcache.locality.expected_capability`, converted by
+  `LMCACHE_REQUEST_CONFIGS_HOOK` into `lmcache.tag.locality_capability`.
+- Workload: one warm request, then 48 fresh requests, 48 stale requests with
+  `lmcache.skip_save=true`, then 4 fresh-after-stale requests. The heavy phases
+  used concurrency `12`, model `Qwen/Qwen2.5-1.5B-Instruct`, and a repeated
+  prefix producing `3072` reusable LMCache hit tokens per fresh request.
+- Warm fresh store: `3072` total stored tokens.
+- Fresh burst: `48/48` succeeded, `147456` total LMCache hit tokens,
+  p50/p95 hit tokens per lookup `3072/3072`, TTFT p50/p95
+  `203.03/263.34` ms, latency p50/p95 `758.88/837.87` ms.
+- Stale burst with skip-save: `48/48` succeeded, `0` total LMCache hit tokens,
+  p50/p95 hit tokens per lookup `0/0`, TTFT p50/p95 `661.31/2005.65` ms,
+  latency p50/p95 `2795.54/4108.22` ms.
+- Fresh after stale: `4/4` succeeded, `12288` total LMCache hit tokens,
+  p50/p95 hit tokens per lookup `3072/3072`, proving the stale phase did not
+  poison or evict the fresh-capability cache path.
+- Disk artifacts: `12` data files and `12` sidecar metadata files, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability disk artifact
+  was created.
+
+This is the first GPU-backed vLLM/LMCache traffic evidence for the patch. It is
+still a single bounded Modal L4 run, not a statistically repeated throughput
+benchmark or production-scale multi-GPU claim.
+
 Supported-Python upstream test validation:
 
 ```powershell
