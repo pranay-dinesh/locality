@@ -400,10 +400,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..5735ecf9
+index 00000000..d1fea500
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,682 @@
+@@ -0,0 +1,768 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -449,8 +449,10 @@ index 00000000..5735ecf9
 +from lmcache.v1.cache_engine import LMCacheEngine, LMCacheEngineBuilder  # noqa: E402
 +from lmcache.v1.config import LMCacheEngineConfig  # noqa: E402
 +from lmcache.v1.gpu_connector.mock_gpu_connector import MockGPUConnector  # noqa: E402
++from lmcache.v1.memory_management import PinMemoryAllocator  # noqa: E402
 +from lmcache.v1.metadata import LMCacheMetadata  # noqa: E402
 +from lmcache.v1.storage_backend.connector.redis_connector import RedisConnector  # noqa: E402
++from lmcache.v1.storage_backend.local_cpu_backend import LocalCPUBackend  # noqa: E402
 +from lmcache.v1.storage_backend.storage_manager import StorageManager  # noqa: E402
 +from lmcache.v1.token_database import ChunkedTokenDatabase  # noqa: E402
 +from lmcache.v1 import token_database  # noqa: E402
@@ -824,6 +826,90 @@ index 00000000..5735ecf9
 +        loop.call_soon_threadsafe(loop.stop)
 +        thread.join(timeout=5.0)
 +        loop.close()
++
++
++def test_redis_connector_sync_batched_contains_after_put(monkeypatch) -> None:
++    monkeypatch.setenv(
++        "LMCACHE_REQUEST_CONFIGS_HOOK",
++        f"{__name__}:_inject_capability",
++    )
++    token_database._REQUEST_CONFIGS_HOOK = None
++    token_database._REQUEST_CONFIGS_HOOK_LOADED = False
++
++    loop = asyncio.new_event_loop()
++    ready = threading.Event()
++
++    def run_loop() -> None:
++        asyncio.set_event_loop(loop)
++        ready.set()
++        loop.run_forever()
++
++    thread = threading.Thread(target=run_loop, daemon=True)
++    thread.start()
++    assert ready.wait(timeout=5.0)
++
++    config = LMCacheEngineConfig.from_defaults(
++        chunk_size=TOKENS,
++        local_cpu=True,
++        max_local_cpu_size=0.01,
++    )
++    kv_shape = (1, 2, TOKENS, 1, 64)
++    metadata = LMCacheMetadata(
++        model_name="qwen-coder",
++        world_size=1,
++        local_world_size=1,
++        worker_id=0,
++        local_worker_id=0,
++        kv_dtype=torch.bfloat16,
++        kv_shape=kv_shape,
++        use_mla=False,
++        role="worker",
++        chunk_size=TOKENS,
++    )
++    local_cpu_backend = LocalCPUBackend(
++        config=config,
++        metadata=metadata,
++        memory_allocator=PinMemoryAllocator(64 * 1024 * 1024),
++    )
++    connector = RedisConnector(
++        url="redis://localhost:6379",
++        loop=loop,
++        local_cpu_backend=local_cpu_backend,
++    )
++    memory_obj = local_cpu_backend.allocate(
++        metadata.get_shapes(),
++        metadata.get_dtypes(),
++    )
++    assert memory_obj is not None
++    memory_obj.raw_data.fill_(1)
++
++    fresh_key = _key_for(metadata, {LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY})
++    stale_key = _key_for(metadata, {LOCALITY_EXPECTED_KEY: STALE_CAPABILITY})
++    try:
++        asyncio.run_coroutine_threadsafe(
++            connector.put(fresh_key, memory_obj),
++            loop,
++        ).result(timeout=5.0)
++
++        assert connector.exists_sync(fresh_key) is True
++        assert connector.exists_sync(stale_key) is False
++        assert connector.support_batched_contains() is True
++        assert connector.batched_contains([fresh_key, stale_key]) == 1
++    finally:
++        asyncio.run_coroutine_threadsafe(
++            connector.pq_executor.shutdown_async(wait=False),
++            loop,
++        ).result(timeout=5.0)
++        asyncio.run_coroutine_threadsafe(connector.connection.close(), loop).result(
++            timeout=5.0
++        )
++        memory_obj.ref_count_down()
++        local_cpu_backend.close()
++        loop.call_soon_threadsafe(loop.stop)
++        thread.join(timeout=5.0)
++        loop.close()
++        token_database._REQUEST_CONFIGS_HOOK = None
++        token_database._REQUEST_CONFIGS_HOOK_LOADED = False
 +
 +
 +def _key_for(metadata: LMCacheMetadata, request_configs: dict | None):

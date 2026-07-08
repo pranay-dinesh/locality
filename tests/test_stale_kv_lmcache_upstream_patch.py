@@ -71,6 +71,8 @@ def test_lmcache_pr_patch_applies_to_upstream_checkout(tmp_path: Path) -> None:
     assert "_load_metadata_sidecars" in patch_text
     assert "RedisConnector" in patch_text
     assert "test_redis_connector_exposes_sync_batched_contains_prefix_path" in patch_text
+    assert "test_redis_connector_sync_batched_contains_after_put" in patch_text
+    assert "PinMemoryAllocator" in patch_text
     assert "sync_batched_contains" in patch_text
 
 

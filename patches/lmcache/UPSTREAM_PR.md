@@ -27,7 +27,8 @@ data from reusing persisted KV blocks.
   - no engine monkeypatching for lookup/store/retrieve,
   - real `LocalCPUBackend`,
   - real `LocalDiskBackend` restart/reload,
-  - Redis connector sync batched-prefix contains behavior.
+  - Redis connector sync batched-prefix contains behavior,
+  - mocked-Redis `RedisConnector.put()` plus fresh/stale sync contains.
 
 ## Local Validation
 
@@ -45,7 +46,7 @@ $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
 Result:
 
 ```text
-4 passed in 7.70s
+5 passed in 5.54s
 ```
 
 The Locality patch-candidate proof also applies this patch to a temporary

@@ -6,7 +6,7 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook` at commit `40b7b6ab`.
+  `codex/locality-request-configs-hook` at commit `93935f39`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
 `lmcache.v1.token_database.ChunkedTokenDatabase.process_tokens`, the shared
@@ -82,6 +82,12 @@ Current upstream-native Redis connector evidence:
   used by the existing async Redis lookup path.
 - Prefix-hit behavior is preserved: two consecutive fresh metadata hits followed
   by a stale miss returns hit count `2`.
+- The PR-shaped patch also includes
+  `tests/v1/test_request_configs_hook.py::test_redis_connector_sync_batched_contains_after_put`.
+- That test uses the real `RedisConnector`, real `LocalCPUBackend`, and LMCache's
+  mocked Redis fixture; after `put(fresh_key, memory_obj)`,
+  `exists_sync(fresh_key)` is `True`, `exists_sync(stale_key)` is `False`, and
+  `batched_contains([fresh_key, stale_key])` returns `1`.
 
 Important boundary nuance: the capability must be injected as `lmcache.tag.*`.
 Plain `cache_salt` is not folded into `CacheEngineKey.tags` on the single-process
@@ -89,7 +95,7 @@ local CPU storage path, so it does not isolate fresh and stale entries there.
 
 Current local key-boundary overhead sample, measured by
 `locality stale-kv-lmcache-patch-candidate-check` against upstream LMCache
-checkout `40b7b6ab` on this Windows host:
+checkout `93935f39` on this Windows host:
 
 - Benchmark iterations: `2000`.
 - Baseline key construction: `1.015` us/key.
@@ -397,7 +403,8 @@ tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lo
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_cpu_storage PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_exposes_sync_batched_contains_prefix_path PASSED
-4 passed in 7.70s
+tests/v1/test_request_configs_hook.py::test_redis_connector_sync_batched_contains_after_put PASSED
+5 passed in 5.54s
 ```
 
 The local CPU storage test emitted this single synthetic-chunk timing sample from
