@@ -36,6 +36,48 @@ LMCACHE_SOURCE_PATCH_PATH = Path("patches") / "lmcache" / "locality_request_conf
 LMCACHE_VALIDATION_PATH = Path("patches") / "lmcache" / "VALIDATION.md"
 MODAL_REDIS_STRESS_ARTIFACT_PATH = Path("runs") / "modal_vllm_lmcache_freshness_1783550758.zip"
 MODAL_REDIS_STRESS_RUN_URL = "https://modal.com/apps/lootcopper/main/ap-hw7FiAKvdKZO4xhk7Ic4o1"
+MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
+    {
+        "storage_backend": "disk",
+        "fresh_requests": 48,
+        "stale_requests": 48,
+        "concurrency": 12,
+        "fresh_hit_tokens": 147456,
+        "stale_hit_tokens": 0,
+    },
+    {
+        "storage_backend": "disk",
+        "fresh_requests": 96,
+        "stale_requests": 96,
+        "concurrency": 24,
+        "fresh_hit_tokens": 294912,
+        "stale_hit_tokens": 0,
+    },
+    {
+        "storage_backend": "resp",
+        "fresh_requests": 24,
+        "stale_requests": 24,
+        "concurrency": 8,
+        "fresh_hit_tokens": 73728,
+        "stale_hit_tokens": 0,
+    },
+    {
+        "storage_backend": "redis",
+        "fresh_requests": 24,
+        "stale_requests": 24,
+        "concurrency": 8,
+        "fresh_hit_tokens": 73728,
+        "stale_hit_tokens": 0,
+    },
+    {
+        "storage_backend": "redis",
+        "fresh_requests": 96,
+        "stale_requests": 96,
+        "concurrency": 24,
+        "fresh_hit_tokens": 294912,
+        "stale_hit_tokens": 0,
+    },
+)
 
 LmcacheDossierStatus = Literal["pass", "warn", "fail"]
 
@@ -268,6 +310,10 @@ def render_stale_kv_lmcache_dossier_markdown(
         f"| Modal Redis stress concurrency | {report.upstream_evidence['modal_redis_stress']['concurrency']} |",
         f"| Modal Redis stress fresh hit tokens | {report.upstream_evidence['modal_redis_stress']['fresh_hit_tokens']} |",
         f"| Modal Redis stress stale hit tokens | {report.upstream_evidence['modal_redis_stress']['stale_hit_tokens']} |",
+        f"| Modal matrix artifacts | {report.upstream_evidence['modal_evidence_matrix']['artifact_count']} |",
+        f"| Modal matrix backends | `{', '.join(report.upstream_evidence['modal_evidence_matrix']['backends'])}` |",
+        f"| Modal matrix total fresh hit tokens | {report.upstream_evidence['modal_evidence_matrix']['total_fresh_hit_tokens']} |",
+        f"| Modal matrix total stale hit tokens | {report.upstream_evidence['modal_evidence_matrix']['total_stale_hit_tokens']} |",
         "",
         "## Boundary",
         "",
@@ -345,6 +391,18 @@ def _claim_payload(
             "modal_redis_stress_concurrency": upstream_evidence["modal_redis_stress"][
                 "concurrency"
             ],
+            "modal_evidence_matrix_artifact_count": upstream_evidence[
+                "modal_evidence_matrix"
+            ]["artifact_count"],
+            "modal_evidence_matrix_backends": upstream_evidence["modal_evidence_matrix"][
+                "backends"
+            ],
+            "modal_evidence_matrix_total_fresh_hit_tokens": upstream_evidence[
+                "modal_evidence_matrix"
+            ]["total_fresh_hit_tokens"],
+            "modal_evidence_matrix_total_stale_hit_tokens": upstream_evidence[
+                "modal_evidence_matrix"
+            ]["total_stale_hit_tokens"],
             "lmcache_hit_count": shim_report.stats.lmcache_hit_count
             + persistence_report.stats.lmcache_hit_count,
             "stale_denial_count": shim_report.stats.capability_deny_count,
@@ -485,6 +543,7 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
         "metadata_keys": 12,
         "capability_tag": "kvc-v1-modal-fresh",
     }
+    modal_evidence_matrix = _modal_evidence_matrix_summary()
     return {
         "status": status,
         "summary": {
@@ -499,6 +558,15 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
             "modal_redis_stress_stale_hit_tokens": modal_redis_stress[
                 "stale_hit_tokens"
             ],
+            "modal_evidence_matrix_artifact_count": modal_evidence_matrix[
+                "artifact_count"
+            ],
+            "modal_evidence_matrix_total_fresh_hit_tokens": modal_evidence_matrix[
+                "total_fresh_hit_tokens"
+            ],
+            "modal_evidence_matrix_total_stale_hit_tokens": modal_evidence_matrix[
+                "total_stale_hit_tokens"
+            ],
         },
         "patches": {
             "pr_patch": pr_patch,
@@ -506,6 +574,7 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
             "validation": validation,
         },
         "modal_redis_stress": modal_redis_stress,
+        "modal_evidence_matrix": modal_evidence_matrix,
         "manifest": {
             "patches": {
                 "pr_patch": pr_patch,
@@ -521,8 +590,36 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
                 "fresh_hit_tokens": 294912,
                 "stale_hit_tokens": 0,
             },
+            "modal_evidence_matrix": modal_evidence_matrix,
         },
     }
+
+
+def _modal_evidence_matrix_summary() -> dict[str, Any]:
+    rows = [dict(row) for row in MODAL_EVIDENCE_MATRIX_ROWS]
+    return {
+        "artifact_count": len(rows),
+        "backends": sorted({str(row["storage_backend"]) for row in rows}),
+        "total_fresh_hit_tokens": sum(
+            _matrix_int(row["fresh_hit_tokens"]) for row in rows
+        ),
+        "total_stale_hit_tokens": sum(
+            _matrix_int(row["stale_hit_tokens"]) for row in rows
+        ),
+        "rows": rows,
+    }
+
+
+def _matrix_int(value: object) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value)
+    if isinstance(value, str):
+        return int(float(value))
+    return 0
 
 
 def _tracked_file_evidence(path: Path) -> dict[str, Any]:

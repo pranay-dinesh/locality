@@ -4467,6 +4467,14 @@ def _print_stale_kv_lmcache_dossier_report(
                 "Modal Redis Stress Stale Hits",
                 str(summary.get("modal_redis_stress_stale_hit_tokens", 0)),
             )
+            table.add_row(
+                "Modal Matrix Fresh Hits",
+                str(summary.get("modal_evidence_matrix_total_fresh_hit_tokens", 0)),
+            )
+            table.add_row(
+                "Modal Matrix Stale Hits",
+                str(summary.get("modal_evidence_matrix_total_stale_hit_tokens", 0)),
+            )
             table.add_row("Unsafe Restored Reads", str(summary.get("unsafe_restored_read_count", 0)))
     console.print(table)
 
