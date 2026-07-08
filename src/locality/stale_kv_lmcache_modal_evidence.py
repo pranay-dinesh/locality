@@ -195,6 +195,28 @@ def modal_lmcache_evidence_matrix_report_to_dict(
     return payload
 
 
+def load_modal_lmcache_freshness_evidence_metrics(
+    *,
+    evidence_path: Path,
+) -> dict[str, Any]:
+    """Read a Modal LMCache evidence archive and return summary-derived metrics."""
+
+    if not evidence_path.exists():
+        raise FileNotFoundError(evidence_path)
+    if evidence_path.is_dir():
+        summary, summary_member = _read_directory_summary(evidence_path)
+    elif evidence_path.suffix.lower() == ".zip":
+        if not zipfile.is_zipfile(evidence_path):
+            raise ValueError("evidence path is not a zip file")
+        summary, summary_member = _read_zip_summary(evidence_path)
+    else:
+        raise ValueError("evidence path must be a directory or .zip file")
+    metrics = _extract_metrics(summary)
+    metrics["schema"] = summary.get("schema")
+    metrics["summary_member"] = summary_member
+    return metrics
+
+
 def render_modal_lmcache_evidence_markdown(report: ModalLmcacheEvidenceReport) -> str:
     metrics = report.metrics
     lines = [

@@ -60,7 +60,17 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "modal_redis_stress_stale_hit_tokens"
     ] == 0
+    assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
+        "modal_redis_stress_metrics_source"
+    ] == "runs/modal_vllm_lmcache_freshness_1783553265.zip"
+    assert manifest["upstream_evidence"]["modal_redis_stress"][
+        "summary_member"
+    ] == "runs/modal_vllm_lmcache_freshness_20260708T232123Z/summary.json"
     assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_hit_tokens"] == 786432
+    assert manifest["upstream_evidence"]["modal_redis_stress"]["stale_hit_tokens"] == 0
+    assert manifest["upstream_evidence"]["modal_redis_stress"][
+        "fresh_after_stale_hit_tokens"
+    ] == 12288
     assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_requests"] == 256
     assert manifest["upstream_evidence"]["modal_redis_stress"]["stale_requests"] == 256
     assert manifest["upstream_evidence"]["modal_redis_stress"]["concurrency"] == 32

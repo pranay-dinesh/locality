@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import zipfile
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,9 @@ from locality.stale_kv_lmcache_persistence import (
     StaleKvLmcachePersistenceReport,
     run_stale_kv_lmcache_persistence_check,
     stale_kv_lmcache_persistence_report_to_dict,
+)
+from locality.stale_kv_lmcache_modal_evidence import (
+    load_modal_lmcache_freshness_evidence_metrics,
 )
 from locality.stale_kv_lmcache_shim import (
     StaleKvLmcacheShimReport,
@@ -36,6 +40,10 @@ LMCACHE_SOURCE_PATCH_PATH = Path("patches") / "lmcache" / "locality_request_conf
 LMCACHE_VALIDATION_PATH = Path("patches") / "lmcache" / "VALIDATION.md"
 MODAL_REDIS_STRESS_ARTIFACT_PATH = Path("runs") / "modal_vllm_lmcache_freshness_1783553265.zip"
 MODAL_REDIS_STRESS_RUN_URL = "https://modal.com/apps/lootcopper/main/ap-mmoU14bYc3uxGJ9A8KJBCl"
+MODAL_REDIS_STRESS_MIN_FRESH_REQUESTS = 256
+MODAL_REDIS_STRESS_MIN_STALE_REQUESTS = 256
+MODAL_REDIS_STRESS_MIN_CONCURRENCY = 32
+MODAL_REDIS_STRESS_MIN_FRESH_HIT_TOKENS = 786432
 MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
     {
         "storage_backend": "disk",
@@ -532,25 +540,18 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
     source_patch = _tracked_file_evidence(LMCACHE_SOURCE_PATCH_PATH)
     validation = _tracked_file_evidence(LMCACHE_VALIDATION_PATH)
     stress_artifact = _tracked_file_evidence(MODAL_REDIS_STRESS_ARTIFACT_PATH)
+    stress_metrics = _load_tracked_modal_metrics(MODAL_REDIS_STRESS_ARTIFACT_PATH)
     patch_candidate_present = bool(
         pr_patch["exists"] and source_patch["exists"] and validation["exists"]
     )
-    status: LmcacheDossierStatus = "pass" if patch_candidate_present else "warn"
-    modal_redis_stress = {
-        "run_url": MODAL_REDIS_STRESS_RUN_URL,
-        "artifact": stress_artifact,
-        "storage_backend": "redis",
-        "restart_after_warm": True,
-        "fresh_requests": 256,
-        "stale_requests": 256,
-        "concurrency": 32,
-        "fresh_hit_tokens": 786432,
-        "stale_hit_tokens": 0,
-        "fresh_after_stale_hit_tokens": 12288,
-        "kv_bytes_keys": 12,
-        "metadata_keys": 12,
-        "capability_tag": "kvc-v1-modal-fresh",
-    }
+    modal_redis_stress = _modal_redis_stress_evidence(
+        artifact=stress_artifact,
+        metrics=stress_metrics,
+    )
+    modal_redis_stress_pass = _modal_redis_stress_evidence_passes(modal_redis_stress)
+    status: LmcacheDossierStatus = (
+        "pass" if patch_candidate_present and modal_redis_stress_pass else "warn"
+    )
     modal_evidence_matrix = _modal_evidence_matrix_summary()
     return {
         "status": status,
@@ -560,6 +561,9 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
             "source_patch_present": source_patch["exists"],
             "validation_doc_present": validation["exists"],
             "modal_redis_stress_artifact_present": stress_artifact["exists"],
+            "modal_redis_stress_metrics_source": modal_redis_stress[
+                "metrics_source"
+            ],
             "modal_redis_stress_fresh_hit_tokens": modal_redis_stress[
                 "fresh_hit_tokens"
             ],
@@ -592,15 +596,95 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
             "modal_redis_stress": {
                 "run_url": MODAL_REDIS_STRESS_RUN_URL,
                 "artifact": stress_artifact,
-                "fresh_requests": 256,
-                "stale_requests": 256,
-                "concurrency": 32,
-                "fresh_hit_tokens": 786432,
-                "stale_hit_tokens": 0,
+                "summary_member": modal_redis_stress.get("summary_member"),
+                "storage_backend": modal_redis_stress["storage_backend"],
+                "restart_after_warm": modal_redis_stress["restart_after_warm"],
+                "fresh_requests": modal_redis_stress["fresh_requests"],
+                "stale_requests": modal_redis_stress["stale_requests"],
+                "concurrency": modal_redis_stress["concurrency"],
+                "fresh_hit_tokens": modal_redis_stress["fresh_hit_tokens"],
+                "stale_hit_tokens": modal_redis_stress["stale_hit_tokens"],
+                "fresh_after_stale_hit_tokens": modal_redis_stress[
+                    "fresh_after_stale_hit_tokens"
+                ],
             },
             "modal_evidence_matrix": modal_evidence_matrix,
         },
     }
+
+
+def _load_tracked_modal_metrics(path: Path) -> dict[str, Any]:
+    real_path = _repo_root() / path
+    try:
+        return load_modal_lmcache_freshness_evidence_metrics(evidence_path=real_path)
+    except (
+        FileNotFoundError,
+        OSError,
+        ValueError,
+        json.JSONDecodeError,
+        zipfile.BadZipFile,
+    ) as exc:
+        return {"metrics_error": str(exc)}
+
+
+def _modal_redis_stress_evidence(
+    *,
+    artifact: dict[str, Any],
+    metrics: dict[str, Any],
+) -> dict[str, Any]:
+    storage_artifacts = _dict(metrics.get("storage_artifacts"))
+    return {
+        "run_url": MODAL_REDIS_STRESS_RUN_URL,
+        "artifact": artifact,
+        "summary_member": metrics.get("summary_member"),
+        "metrics_source": (
+            _shareable_path_label(MODAL_REDIS_STRESS_ARTIFACT_PATH)
+            if "metrics_error" not in metrics
+            else "unavailable"
+        ),
+        "metrics_error": metrics.get("metrics_error"),
+        "storage_backend": str(metrics.get("storage_backend") or ""),
+        "restart_after_warm": metrics.get("restart_after_warm") is True,
+        "fresh_requests": _matrix_int(metrics.get("fresh_requests")),
+        "stale_requests": _matrix_int(metrics.get("stale_requests")),
+        "concurrency": _matrix_int(metrics.get("concurrency")),
+        "fresh_hit_tokens": _matrix_int(metrics.get("fresh_hit_tokens")),
+        "stale_hit_tokens": _matrix_int(metrics.get("stale_hit_tokens")),
+        "fresh_after_stale_hit_tokens": _matrix_int(
+            metrics.get("fresh_after_stale_hit_tokens")
+        ),
+        "kv_bytes_keys": _matrix_int(storage_artifacts.get("kv_bytes_keys")),
+        "metadata_keys": _matrix_int(storage_artifacts.get("metadata_keys")),
+        "capability_tag": _capability_tag(storage_artifacts),
+    }
+
+
+def _modal_redis_stress_evidence_passes(evidence: dict[str, Any]) -> bool:
+    return (
+        _dict(evidence.get("artifact")).get("exists") is True
+        and evidence.get("metrics_error") is None
+        and evidence.get("storage_backend") == "redis"
+        and evidence.get("restart_after_warm") is True
+        and _matrix_int(evidence.get("fresh_requests"))
+        >= MODAL_REDIS_STRESS_MIN_FRESH_REQUESTS
+        and _matrix_int(evidence.get("stale_requests"))
+        >= MODAL_REDIS_STRESS_MIN_STALE_REQUESTS
+        and _matrix_int(evidence.get("concurrency")) >= MODAL_REDIS_STRESS_MIN_CONCURRENCY
+        and _matrix_int(evidence.get("fresh_hit_tokens"))
+        >= MODAL_REDIS_STRESS_MIN_FRESH_HIT_TOKENS
+        and _matrix_int(evidence.get("stale_hit_tokens")) == 0
+        and _matrix_int(evidence.get("fresh_after_stale_hit_tokens")) > 0
+        and _matrix_int(evidence.get("kv_bytes_keys")) > 0
+        and _matrix_int(evidence.get("metadata_keys")) > 0
+        and evidence.get("capability_tag") == "kvc-v1-modal-fresh"
+    )
+
+
+def _capability_tag(storage_artifacts: dict[str, Any]) -> str:
+    tags = _dict(storage_artifacts.get("capability_tags"))
+    if not tags:
+        return ""
+    return sorted(str(tag) for tag in tags)[0]
 
 
 def _modal_evidence_matrix_summary() -> dict[str, Any]:
@@ -628,6 +712,10 @@ def _matrix_int(value: object) -> int:
     if isinstance(value, str):
         return int(float(value))
     return 0
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def _tracked_file_evidence(path: Path) -> dict[str, Any]:

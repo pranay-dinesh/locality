@@ -9,6 +9,7 @@ from typer.testing import CliRunner
 
 from locality.cli import app
 from locality.stale_kv_lmcache_modal_evidence import (
+    load_modal_lmcache_freshness_evidence_metrics,
     validate_modal_lmcache_freshness_evidence,
 )
 
@@ -30,6 +31,39 @@ def test_modal_lmcache_evidence_check_accepts_restart_zip(tmp_path: Path) -> Non
     assert report.metrics["fresh_hit_tokens"] == 294912
     assert report.metrics["stale_hit_tokens"] == 0
     assert (tmp_path / "check" / "stale_kv_lmcache_modal_evidence_check.json").exists()
+
+
+def test_modal_lmcache_evidence_metrics_loader_reads_restart_zip(tmp_path: Path) -> None:
+    summary = _summary()
+    summary["storage_backend"] = "redis"
+    summary["lmcache_storage_artifacts"] = {
+        "backend": "redis",
+        "key_count": 24,
+        "kv_bytes_keys": 12,
+        "metadata_keys": 12,
+        "capability_tags": {"kvc-v1-modal-fresh": 24},
+    }
+    archive_path = _write_evidence_zip(
+        tmp_path / "evidence.zip",
+        summary=summary,
+        server_events=_remote_events("redis"),
+        after_restart_log="LMCache INFO: Connected to remote storage at redis://127.0.0.1:6379\n",
+    )
+
+    metrics = load_modal_lmcache_freshness_evidence_metrics(
+        evidence_path=archive_path,
+    )
+
+    assert metrics["summary_member"] == "runs/modal_lmcache_unit/summary.json"
+    assert metrics["schema"] == "locality-modal-vllm-lmcache-freshness-traffic-v1"
+    assert metrics["storage_backend"] == "redis"
+    assert metrics["fresh_requests"] == 96
+    assert metrics["stale_requests"] == 96
+    assert metrics["concurrency"] == 24
+    assert metrics["fresh_hit_tokens"] == 294912
+    assert metrics["stale_hit_tokens"] == 0
+    assert metrics["storage_artifacts"]["kv_bytes_keys"] == 12
+    assert metrics["storage_artifacts"]["metadata_keys"] == 12
 
 
 def test_modal_lmcache_evidence_check_rejects_stale_hits(tmp_path: Path) -> None:
@@ -297,6 +331,24 @@ def _server_events() -> list[dict[str, Any]]:
             "observed": True,
             "data_files": 12,
             "metadata_files": 12,
+        },
+        {"event_type": "vllm_stop", "boundary": "after_warm", "pid": 4},
+        {"event_type": "vllm_start", "boundary": "after_restart", "pid": 215},
+        {"event_type": "vllm_stop", "boundary": "final", "pid": 215},
+    ]
+
+
+def _remote_events(storage_backend: str) -> list[dict[str, Any]]:
+    return [
+        {"event_type": "redis_start", "backend": storage_backend, "pid": 3},
+        {"event_type": "vllm_start", "boundary": "warm", "pid": 4},
+        {
+            "event_type": "lmcache_storage_flush_observed",
+            "storage_backend": storage_backend,
+            "boundary": "after_warm",
+            "observed": True,
+            "key_count": 24,
+            "capability_tags": {"kvc-v1-modal-fresh": 24},
         },
         {"event_type": "vllm_stop", "boundary": "after_warm", "pid": 4},
         {"event_type": "vllm_start", "boundary": "after_restart", "pid": 215},
