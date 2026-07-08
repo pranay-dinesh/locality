@@ -153,9 +153,34 @@ Current Modal vLLM/LMCache GPU restart evidence:
   all under `locality_capability%kvc-v1-modal-fresh`; no stale-capability disk
   artifact was created.
 
-These are the first GPU-backed vLLM/LMCache traffic and restart evidence for the
-patch. They are still bounded Modal L4 runs, not statistically repeated
-throughput benchmarks or production-scale multi-GPU claims.
+Current Modal vLLM/LMCache GPU restart stress evidence:
+
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-iFigQbShcZp9rY7uB61OqQ`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783537516.zip`.
+- Workload: same `--restart-after-warm` path, but with 96 post-restart fresh
+  requests, 96 post-restart stale requests, and concurrency `24`.
+- Restart boundary: warm vLLM PID `4` stored `3072` tokens, LMCache disk flush
+  was observed with `12` data files and `12` metadata sidecars, warm vLLM PID
+  `4` was stopped, and post-restart vLLM PID `215` was started.
+- LMCache reload evidence: the post-restart vLLM log again reports
+  `Loaded 12 local disk cache metadata sidecars` before the fresh burst.
+- Post-restart fresh stress burst: `96/96` succeeded, `294912` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT p50/p95
+  `400.20/619.04` ms, latency p50/p95 `1181.73/1372.29` ms.
+- Post-restart stale stress burst with skip-save: `96/96` succeeded, `0` total
+  LMCache hit tokens, p50/p95 hit tokens per lookup `0/0`, TTFT p50/p95
+  `873.55/3979.99` ms, latency p50/p95 `5377.12/8479.05` ms.
+- Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`.
+- Disk artifacts after the stress run: `12` data files and `12` sidecar metadata
+  files, all under `locality_capability%kvc-v1-modal-fresh`; no
+  stale-capability disk artifact was created.
+
+These are the first GPU-backed vLLM/LMCache traffic, restart, and stress
+evidence for the patch. They are still bounded Modal L4 runs, not statistically
+repeated throughput benchmarks or production-scale multi-GPU claims.
 
 Supported-Python upstream test validation:
 
