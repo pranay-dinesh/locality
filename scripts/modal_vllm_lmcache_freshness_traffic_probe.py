@@ -113,13 +113,17 @@ def run_cloud_lmcache_freshness_probe(
     run_root = repo_dir / "runs" / f"modal_vllm_lmcache_freshness_{timestamp}"
     run_root.mkdir(parents=True, exist_ok=True)
     storage_backend = storage_backend.lower()
-    if storage_backend not in {"disk", "resp"}:
-        raise ValueError("storage_backend must be 'disk' or 'resp'")
+    if storage_backend not in {"disk", "redis", "resp"}:
+        raise ValueError("storage_backend must be 'disk', 'redis', or 'resp'")
 
     hook_path = run_root / "locality_lmcache_modal_hook.py"
     hook_path.write_text(_hook_source(), encoding="utf-8")
     config_path = run_root / "lmcache_config.yaml"
-    redis_url = f"resp://127.0.0.1:{redis_port}"
+    redis_url = (
+        f"{storage_backend}://127.0.0.1:{redis_port}"
+        if storage_backend in {"redis", "resp"}
+        else f"resp://127.0.0.1:{redis_port}"
+    )
     config_path.write_text(
         yaml.safe_dump(
             _lmcache_config(storage_backend, run_root, redis_url),
@@ -131,7 +135,7 @@ def run_cloud_lmcache_freshness_probe(
     vllm_logs: list[Path] = []
     server_events: list[dict[str, object]] = []
     redis_process = None
-    if storage_backend == "resp":
+    if storage_backend in {"redis", "resp"}:
         redis_log = run_root / "redis.log"
         redis_process = _start_redis_server(
             log_path=redis_log,
@@ -141,7 +145,7 @@ def run_cloud_lmcache_freshness_probe(
         server_events.append(
             {
                 "event_type": "redis_start",
-                "backend": "resp",
+                "backend": storage_backend,
                 "pid": getattr(redis_process, "pid", None),
                 "port": redis_port,
                 "log_file": redis_log.name,
@@ -214,7 +218,7 @@ def run_cloud_lmcache_freshness_probe(
             )
             if flush_observation.get("observed") is not True:
                 raise RuntimeError(
-                    "LMCache disk metadata was not observed before restart: "
+                    "LMCache storage artifacts were not observed before restart: "
                     f"{flush_observation}"
                 )
             _stop_process(process)
@@ -305,7 +309,7 @@ def run_cloud_lmcache_freshness_probe(
         server_events.append(
             {
                 "event_type": "redis_stop",
-                "backend": "resp",
+                "backend": storage_backend,
                 "pid": redis_pid,
             }
         )
@@ -334,7 +338,7 @@ def run_cloud_lmcache_freshness_probe(
         "lmcache_disk_artifacts": disk_artifacts,
         "lmcache_storage_artifacts": storage_artifacts,
         "lmcache_redis_artifacts": (
-            storage_artifacts if storage_backend == "resp" else {}
+            storage_artifacts if storage_backend in {"redis", "resp"} else {}
         ),
         "lmcache_metric_deltas": _metric_deltas(metrics),
         "lmcache_metric_snapshots": metrics,
@@ -410,8 +414,8 @@ def _lmcache_config(storage_backend: str, run_root: Path, redis_url: str) -> dic
             "local_disk": str(run_root / "lmcache-disk"),
             "max_local_disk_size": 16,
         }
-    if storage_backend == "resp":
-        return {
+    if storage_backend in {"redis", "resp"}:
+        config: dict[str, object] = {
             "chunk_size": 256,
             "local_cpu": True,
             "max_local_cpu_size": 16,
@@ -420,12 +424,14 @@ def _lmcache_config(storage_backend: str, run_root: Path, redis_url: str) -> dic
             "retrieve_locations": ["RemoteBackend"],
             "store_location": "RemoteBackend",
             "save_unfull_chunk": False,
-            "extra_config": {
+        }
+        if storage_backend == "resp":
+            config["extra_config"] = {
                 "save_chunk_meta": False,
                 "resp_num_threads": 8,
-            },
-        }
-    raise ValueError("storage_backend must be 'disk' or 'resp'")
+            }
+        return config
+    raise ValueError("storage_backend must be 'disk', 'redis', or 'resp'")
 
 
 def _start_redis_server(*, log_path: Path, port: int, working_dir: Path):
@@ -446,7 +452,7 @@ def _start_redis_server(*, log_path: Path, port: int, working_dir: Path):
         "--dir",
         str(working_dir),
     ]
-    print("Starting Redis-compatible RESP backend:", " ".join(cmd))
+    print("Starting Redis server:", " ".join(cmd))
     log_handle = log_path.open("w", encoding="utf-8")
     process = subprocess.Popen(
         cmd,
@@ -474,7 +480,7 @@ def _wait_for_redis(*, process: object, log_path: Path, port: int) -> None:
             timeout=5,
         )
         if ping.returncode == 0 and "PONG" in ping.stdout:
-            print("Redis-compatible RESP backend ping passed.")
+            print("Redis server ping passed.")
             return
         time.sleep(1)
     raise TimeoutError(f"Timed out waiting for redis-server.\n{_log_tail(log_path)}")
@@ -683,8 +689,12 @@ def _wait_for_storage_artifacts(
     redis_port: int,
     timeout_sec: int,
 ) -> dict[str, object]:
-    if storage_backend == "resp":
-        return _wait_for_redis_artifacts(redis_port=redis_port, timeout_sec=timeout_sec)
+    if storage_backend in {"redis", "resp"}:
+        return _wait_for_redis_artifacts(
+            redis_port=redis_port,
+            storage_backend=storage_backend,
+            timeout_sec=timeout_sec,
+        )
     return _wait_for_disk_artifacts(run_root / "lmcache-disk", timeout_sec=timeout_sec)
 
 
@@ -707,11 +717,22 @@ def _wait_for_disk_artifacts(path: Path, *, timeout_sec: int) -> dict[str, objec
     }
 
 
-def _wait_for_redis_artifacts(*, redis_port: int, timeout_sec: int) -> dict[str, object]:
+def _wait_for_redis_artifacts(
+    *,
+    redis_port: int,
+    storage_backend: str,
+    timeout_sec: int,
+) -> dict[str, object]:
     deadline = time.monotonic() + timeout_sec
-    last_summary = _summarize_redis_artifacts(redis_port)
+    last_summary = _summarize_redis_artifacts(
+        redis_port,
+        storage_backend=storage_backend,
+    )
     while time.monotonic() < deadline:
-        last_summary = _summarize_redis_artifacts(redis_port)
+        last_summary = _summarize_redis_artifacts(
+            redis_port,
+            storage_backend=storage_backend,
+        )
         if int(last_summary.get("key_count", 0)) > 0:
             return {
                 "observed": True,
@@ -867,12 +888,16 @@ def _summarize_storage_artifacts(
     run_root: Path,
     redis_port: int,
 ) -> dict[str, object]:
-    if storage_backend == "resp":
-        return _summarize_redis_artifacts(redis_port)
+    if storage_backend in {"redis", "resp"}:
+        return _summarize_redis_artifacts(redis_port, storage_backend=storage_backend)
     return _summarize_disk_artifacts(run_root / "lmcache-disk")
 
 
-def _summarize_redis_artifacts(redis_port: int) -> dict[str, object]:
+def _summarize_redis_artifacts(
+    redis_port: int,
+    *,
+    storage_backend: str = "resp",
+) -> dict[str, object]:
     import subprocess
 
     keys = subprocess.run(
@@ -883,7 +908,7 @@ def _summarize_redis_artifacts(redis_port: int) -> dict[str, object]:
     )
     if keys.returncode != 0:
         return {
-            "backend": "resp",
+            "backend": storage_backend,
             "key_count": 0,
             "kv_bytes_keys": 0,
             "metadata_keys": 0,
@@ -904,7 +929,7 @@ def _summarize_redis_artifacts(redis_port: int) -> dict[str, object]:
         if tag:
             capability_tags[tag] = capability_tags.get(tag, 0) + 1
     return {
-        "backend": "resp",
+        "backend": storage_backend,
         "key_count": len(raw_keys),
         "kv_bytes_keys": kv_bytes_keys,
         "metadata_keys": metadata_keys,

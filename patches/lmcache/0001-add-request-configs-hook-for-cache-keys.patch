@@ -1,15 +1,37 @@
-From 37bd14b10904f7fc2aeb8f7785601abc3a6ad29f Mon Sep 17 00:00:00 2001
+From 40b7b6ab95bfaad6ec5c2162b4f08d670c5552ee Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
 
 ---
+ .../connector/redis_connector.py              |  10 +
  .../v1/storage_backend/local_disk_backend.py  | 135 +++-
  lmcache/v1/token_database.py                  |  92 ++-
- tests/v1/test_request_configs_hook.py         | 611 ++++++++++++++++++
- 3 files changed, 829 insertions(+), 9 deletions(-)
+ tests/v1/test_request_configs_hook.py         | 682 ++++++++++++++++++
+ 4 files changed, 910 insertions(+), 9 deletions(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
+diff --git a/lmcache/v1/storage_backend/connector/redis_connector.py b/lmcache/v1/storage_backend/connector/redis_connector.py
+index e0c2c94c..ed6c673c 100644
+--- a/lmcache/v1/storage_backend/connector/redis_connector.py
++++ b/lmcache/v1/storage_backend/connector/redis_connector.py
+@@ -393,6 +393,16 @@ class RedisConnector(RemoteConnector):
+         await self.connection.close()
+         logger.info("Closed the redis connection")
+ 
++    def support_batched_contains(self) -> bool:
++        return True
++
++    def batched_contains(self, keys: List[CacheEngineKey]) -> int:
++        future = asyncio.run_coroutine_threadsafe(
++            self._batched_async_contains("sync_batched_contains", keys),
++            self.loop,
++        )
++        return int(future.result())
++
+     def support_batched_async_contains(self) -> bool:
+         return True
+ 
 diff --git a/lmcache/v1/storage_backend/local_disk_backend.py b/lmcache/v1/storage_backend/local_disk_backend.py
 index d89cd333..1c045529 100644
 --- a/lmcache/v1/storage_backend/local_disk_backend.py
@@ -391,18 +413,20 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..b9ae3130
+index 00000000..5735ecf9
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,611 @@
+@@ -0,0 +1,682 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
 +# Standard
++import asyncio
 +from typing import Any
 +import importlib.util
 +import os
 +import sys
++import threading
 +import time
 +import types
 +
@@ -439,6 +463,7 @@ index 00000000..b9ae3130
 +from lmcache.v1.config import LMCacheEngineConfig  # noqa: E402
 +from lmcache.v1.gpu_connector.mock_gpu_connector import MockGPUConnector  # noqa: E402
 +from lmcache.v1.metadata import LMCacheMetadata  # noqa: E402
++from lmcache.v1.storage_backend.connector.redis_connector import RedisConnector  # noqa: E402
 +from lmcache.v1.storage_backend.storage_manager import StorageManager  # noqa: E402
 +from lmcache.v1.token_database import ChunkedTokenDatabase  # noqa: E402
 +from lmcache.v1 import token_database  # noqa: E402
@@ -768,6 +793,52 @@ index 00000000..b9ae3130
 +        token_database._REQUEST_CONFIGS_HOOK_LOADED = False
 +
 +
++def test_redis_connector_exposes_sync_batched_contains_prefix_path() -> None:
++    loop = asyncio.new_event_loop()
++    ready = threading.Event()
++
++    def run_loop() -> None:
++        asyncio.set_event_loop(loop)
++        ready.set()
++        loop.run_forever()
++
++    thread = threading.Thread(target=run_loop, daemon=True)
++    thread.start()
++    assert ready.wait(timeout=5.0)
++
++    connector = object.__new__(RedisConnector)
++    connector.loop = loop
++    connector.connection = _FakeRedisConnection(
++        {
++            "fresh-0-metadata",
++            "fresh-1-metadata",
++        }
++    )
++    connector.sem = asyncio.run_coroutine_threadsafe(
++        _make_asyncio_semaphore(),
++        loop,
++    ).result(timeout=5.0)
++
++    try:
++        assert connector.support_batched_contains() is True
++        assert connector.batched_contains(
++            [
++                _FakeRedisKey("fresh-0-"),
++                _FakeRedisKey("fresh-1-"),
++                _FakeRedisKey("stale-2-"),
++            ],
++        ) == 2
++        assert connector.connection.checked == [
++            "fresh-0-metadata",
++            "fresh-1-metadata",
++            "stale-2-metadata",
++        ]
++    finally:
++        loop.call_soon_threadsafe(loop.stop)
++        thread.join(timeout=5.0)
++        loop.close()
++
++
 +def _key_for(metadata: LMCacheMetadata, request_configs: dict | None):
 +    db = ChunkedTokenDatabase(None, metadata)
 +    return list(
@@ -784,6 +855,28 @@ index 00000000..b9ae3130
 +    return isinstance(tags, tuple) and any(
 +        isinstance(item, tuple) and item[0] == "locality_capability" for item in tags
 +    )
++
++
++async def _make_asyncio_semaphore() -> asyncio.Semaphore:
++    return asyncio.Semaphore(1)
++
++
++class _FakeRedisKey:
++    def __init__(self, value: str) -> None:
++        self.value = value
++
++    def to_string(self) -> str:
++        return self.value
++
++
++class _FakeRedisConnection:
++    def __init__(self, existing: set[str]) -> None:
++        self.existing = existing
++        self.checked: list[str] = []
++
++    async def exists(self, key: str) -> bool:
++        self.checked.append(key)
++        return key in self.existing
 +
 +
 +class _Backend:

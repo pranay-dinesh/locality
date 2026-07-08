@@ -69,6 +69,9 @@ def test_lmcache_pr_patch_applies_to_upstream_checkout(tmp_path: Path) -> None:
     assert "LocalDiskBackend" in patch_text
     assert "_LOCAL_DISK_METADATA_SCHEMA" in patch_text
     assert "_load_metadata_sidecars" in patch_text
+    assert "RedisConnector" in patch_text
+    assert "test_redis_connector_exposes_sync_batched_contains_prefix_path" in patch_text
+    assert "sync_batched_contains" in patch_text
 
 
 def test_lmcache_patch_candidate_report_writes_repeatable_evidence(tmp_path: Path) -> None:
@@ -178,6 +181,7 @@ def _assert_patch_applies_to_lmcache_base(
             base_ref,
             "lmcache/v1/token_database.py",
             "lmcache/v1/storage_backend/local_disk_backend.py",
+            "lmcache/v1/storage_backend/connector/redis_connector.py",
         ],
         check=True,
         capture_output=True,

@@ -6,7 +6,7 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook` at commit `37bd14b1`.
+  `codex/locality-request-configs-hook` at commit `40b7b6ab`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
 `lmcache.v1.token_database.ChunkedTokenDatabase.process_tokens`, the shared
@@ -31,6 +31,7 @@ Current correctness metrics:
 - Restart stale lookup from local disk: `0` tokens reused.
 - Restart fresh retrieve from local disk: `256` tokens reused.
 - Restart stale retrieve from local disk: `0` tokens reused.
+- RedisConnector sync batched-prefix contains: supported and exercised.
 - `LMCacheEngine.lookup` monkeypatching in the patch-candidate proof: `False`.
 - `LMCacheEngine.store` monkeypatching in the patch-candidate proof: `False`.
 - `LMCacheEngine.retrieve` monkeypatching in the patch-candidate proof: `False`.
@@ -70,19 +71,31 @@ Current upstream-native local disk restart evidence:
   bandwidth logging that could raise `ZeroDivisionError` after a tiny `.pt`
   write but before the cache key was indexed.
 
+Current upstream-native Redis connector evidence:
+
+- The PR-shaped patch now includes
+  `tests/v1/test_request_configs_hook.py::test_redis_connector_exposes_sync_batched_contains_prefix_path`.
+- That test exercises `RedisConnector.support_batched_contains()` and
+  `RedisConnector.batched_contains()` without a live Redis server by binding the
+  connector to a running asyncio loop and a fake async Redis connection.
+- The sync contains path checks the same `key.to_string() + "metadata"` suffix
+  used by the existing async Redis lookup path.
+- Prefix-hit behavior is preserved: two consecutive fresh metadata hits followed
+  by a stale miss returns hit count `2`.
+
 Important boundary nuance: the capability must be injected as `lmcache.tag.*`.
 Plain `cache_salt` is not folded into `CacheEngineKey.tags` on the single-process
 local CPU storage path, so it does not isolate fresh and stale entries there.
 
 Current local key-boundary overhead sample, measured by
 `locality stale-kv-lmcache-patch-candidate-check` against upstream LMCache
-commit `2ef005d9` on this Windows host:
+checkout `40b7b6ab` on this Windows host:
 
 - Benchmark iterations: `2000`.
-- Baseline key construction: `1.5163` us/key.
-- Hooked capability key construction: `3.32685` us/key.
-- Added hook overhead: `1.81055` us/key.
-- Relative hook overhead at this synthetic one-chunk boundary: `119.40579%`.
+- Baseline key construction: `1.015` us/key.
+- Hooked capability key construction: `1.767` us/key.
+- Added hook overhead: `0.752` us/key.
+- Relative hook overhead at this synthetic one-chunk boundary: `74.12%`.
 
 These are microbenchmarks for `ChunkedTokenDatabase.process_tokens` key
 construction only. They are useful because this is the exact boundary touched by
@@ -208,13 +221,44 @@ Current Modal vLLM/LMCache RESP remote-backend restart evidence:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability RESP key was
   created.
 
-Remote-backend nuance: upstream LMCache at `2ef005d9` also has a Python
-`redis://` connector, but its lookup path is weaker for this proof because
-`RedisConnector` does not expose the synchronous `support_batched_contains`
-method that `RemoteBackend.batched_contains` calls at this commit. The RESP
-connector does expose that method and is backed by the same Redis server, so the
-remote proof uses `resp://127.0.0.1:6379` as the stable Redis-compatible
-RemoteBackend path.
+Current Modal vLLM/LMCache direct Redis remote-backend restart evidence:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --storage-backend redis
+  --restart-after-warm`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-8wn7BZPx5Ee3vlNjhO01Qt`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783540432.zip`.
+- Workload: Redis server inside the Modal container, LMCache configured with
+  `remote_url: redis://127.0.0.1:6379`, `store_location: RemoteBackend`, and
+  `retrieve_locations: [RemoteBackend]`; warm one fresh request, observe Redis
+  keys, stop vLLM, restart vLLM while Redis remains up, then send 24 fresh
+  requests, 24 stale requests with `lmcache.skip_save=true`, and 4
+  fresh-after-stale requests at concurrency `8`.
+- Remote-backend boundary: post-restart logs show the remote Redis connection
+  line for `redis://127.0.0.1:6379`, and the machine checker accepted the
+  restart boundary with `reload_log=True`.
+- Post-restart fresh Redis burst: `24/24` succeeded, `73728` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT p50/p95
+  `2851.37/3592.36` ms, latency p50/p95 `3347.76/4099.02` ms.
+- Post-restart stale Redis burst with skip-save: `24/24` succeeded, `0` total
+  LMCache hit tokens, p50/p95 hit tokens per lookup `0/0`, TTFT p50/p95
+  `669.06/1479.39` ms, latency p50/p95 `2047.11/2850.84` ms.
+- Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`.
+- Redis artifacts after the run: `24` remote keys, split into `12` `kv_bytes`
+  keys and `12` `metadata` keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
+  created.
+
+Remote-backend nuance: upstream LMCache at `2ef005d9` had a Python `redis://`
+connector, but its lookup path was weaker for this proof because
+`RedisConnector` did not expose the synchronous `support_batched_contains`
+method that `RemoteBackend.batched_contains` calls at this commit. The current
+patch now adds that sync prefix-existence surface, and the direct Redis Modal
+run above proves stale capability misses after a vLLM restart against
+`redis://127.0.0.1:6379`.
 
 These are the first GPU-backed vLLM/LMCache traffic, restart, stress, and
 remote-backend evidence for the patch. They are still bounded Modal L4 runs, not
@@ -250,16 +294,25 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-stale-requests 24 `
   --min-concurrency 8 `
   --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783540432.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis `
+  --require-restart `
+  --min-fresh-requests 24 `
+  --min-stale-requests 24 `
+  --min-concurrency 8 `
+  --strict
 ```
 
-All three checks passed on July 8, 2026. The verifier reads `summary.json`,
+All four checks passed on July 8, 2026. The verifier reads `summary.json`,
 `server_events.jsonl`, and the post-restart vLLM logs from each archive and
 fails unless fresh traffic hits LMCache, stale traffic hits `0` tokens, stale
 traffic performs no retrieve/store, fresh-after-stale still hits, storage
 artifacts carry only the fresh Locality capability tag, and the restart evidence
 includes LMCache storage flush plus vLLM stop/start. Disk runs additionally
-check the `Loaded 12 local disk cache metadata sidecars` reload line; RESP runs
-check the post-restart remote-storage connection line.
+check the `Loaded 12 local disk cache metadata sidecars` reload line; remote
+runs check the post-restart remote-storage connection line.
 
 Supported-Python upstream test validation:
 
@@ -274,7 +327,7 @@ $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
 } finally { $env:PYTHONPATH=$old }
 ```
 
-Result on July 7, 2026:
+Result on July 8, 2026:
 
 ```text
 Python 3.12.13
@@ -282,7 +335,8 @@ numba 0.66.0
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_cpu_storage PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart PASSED
-3 passed in 5.67s
+tests/v1/test_request_configs_hook.py::test_redis_connector_exposes_sync_batched_contains_prefix_path PASSED
+4 passed in 7.70s
 ```
 
 The local CPU storage test emitted this single synthetic-chunk timing sample from
