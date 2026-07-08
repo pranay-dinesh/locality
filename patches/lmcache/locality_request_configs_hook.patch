@@ -400,10 +400,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..d1fea500
+index 00000000..06e2470a
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,768 @@
+@@ -0,0 +1,775 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -1025,6 +1025,13 @@ index 00000000..d1fea500
 +
 +    def get_size(self) -> int:
 +        return self.size
++
++    @property
++    def is_pinned(self) -> bool:
++        return False
++
++    def unpin(self) -> None:
++        pass
 +
 +    def ref_count_down(self) -> None:
 +        self.ref_count_down_calls += 1

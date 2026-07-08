@@ -6,7 +6,7 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook` at commit `93935f39`.
+  `codex/locality-request-configs-hook` at commit `c999e08c`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
 `lmcache.v1.token_database.ChunkedTokenDatabase.process_tokens`, the shared
@@ -95,7 +95,7 @@ local CPU storage path, so it does not isolate fresh and stale entries there.
 
 Current local key-boundary overhead sample, measured by
 `locality stale-kv-lmcache-patch-candidate-check` against upstream LMCache
-checkout `93935f39` on this Windows host:
+checkout `c999e08c` on this Windows host:
 
 - Benchmark iterations: `2000`.
 - Baseline key construction: `1.015` us/key.
@@ -443,8 +443,23 @@ tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lo
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_exposes_sync_batched_contains_prefix_path PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_sync_batched_contains_after_put PASSED
-5 passed in 5.54s
+5 passed in 7.27s
 ```
+
+Current upstream `origin/dev` compatibility:
+
+- Primary source: `https://github.com/LMCache/LMCache.git`.
+- Fetched upstream `origin/dev` at commit `495cc9a8` on July 8, 2026.
+- `git apply --check patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`
+  passed against that commit.
+- `ruff check tests/v1/test_request_configs_hook.py` passed in the patched
+  latest-upstream worktree.
+- `python -m pytest tests/v1/test_request_configs_hook.py -q --tb=short`
+  passed: `5 passed in 5.51s`.
+- Compatibility note: current LMCache `retrieve` cleanup reads
+  `memory_obj.is_pinned`, so the synthetic memory object in the test now exposes
+  `is_pinned=False` and `unpin()`. The production hook/metadata code path did
+  not require a latest-upstream change for this check.
 
 The local CPU storage test emitted this single synthetic-chunk timing sample from
 LMCache logs:

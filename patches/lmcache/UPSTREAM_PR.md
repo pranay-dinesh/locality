@@ -46,8 +46,16 @@ $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
 Result:
 
 ```text
-5 passed in 5.54s
+5 passed in 7.27s
 ```
+
+Latest upstream compatibility:
+
+- Fetched `LMCache/LMCache` `origin/dev` at `495cc9a8` on July 8, 2026.
+- This patch applies cleanly to that commit with `git apply --check`.
+- The same request-config hook test file passes there: `5 passed in 5.51s`.
+- The test shim includes `is_pinned=False` and `unpin()` on its synthetic memory
+  object to match the current LMCache retrieve cleanup interface.
 
 The Locality patch-candidate proof also applies this patch to a temporary
 archive of upstream LMCache and verifies fresh-vs-stale behavior without

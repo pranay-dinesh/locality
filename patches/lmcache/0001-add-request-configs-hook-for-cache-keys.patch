@@ -1,4 +1,4 @@
-From 93935f39fe45467c85ba94e3b2b3481f7991b5db Mon Sep 17 00:00:00 2001
+From c999e08c60ca3f25651ccb08e8d6aef2bbbb4370 Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
@@ -7,8 +7,8 @@ Subject: [PATCH] Add request configs hook for cache keys
  .../connector/redis_connector.py              |  10 +
  .../v1/storage_backend/local_disk_backend.py  | 135 ++-
  lmcache/v1/token_database.py                  |  92 ++-
- tests/v1/test_request_configs_hook.py         | 768 ++++++++++++++++++
- 4 files changed, 996 insertions(+), 9 deletions(-)
+ tests/v1/test_request_configs_hook.py         | 775 ++++++++++++++++++
+ 4 files changed, 1003 insertions(+), 9 deletions(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
 diff --git a/lmcache/v1/storage_backend/connector/redis_connector.py b/lmcache/v1/storage_backend/connector/redis_connector.py
@@ -413,10 +413,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..d1fea500
+index 00000000..06e2470a
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,768 @@
+@@ -0,0 +1,775 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -1038,6 +1038,13 @@ index 00000000..d1fea500
 +
 +    def get_size(self) -> int:
 +        return self.size
++
++    @property
++    def is_pinned(self) -> bool:
++        return False
++
++    def unpin(self) -> None:
++        pass
 +
 +    def ref_count_down(self) -> None:
 +        self.ref_count_down_calls += 1
