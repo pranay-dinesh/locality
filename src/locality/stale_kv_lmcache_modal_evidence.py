@@ -6,10 +6,13 @@ import zipfile
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any, Literal, Sequence
 
 STALE_KV_LMCACHE_MODAL_EVIDENCE_SCHEMA = (
     "locality-stale-kv-lmcache-modal-evidence-check-v1"
+)
+STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_SCHEMA = (
+    "locality-stale-kv-lmcache-modal-evidence-matrix-v1"
 )
 MODAL_LMCACHE_FRESHNESS_SUMMARY_SCHEMA = (
     "locality-modal-vllm-lmcache-freshness-traffic-v1"
@@ -39,6 +42,19 @@ class ModalLmcacheEvidenceReport:
     min_concurrency: int
     checks: tuple[ModalLmcacheEvidenceCheck, ...]
     metrics: dict[str, Any]
+    outputs: dict[str, Path]
+
+
+@dataclass(frozen=True)
+class ModalLmcacheEvidenceMatrixReport:
+    generated_at_utc: str
+    schema: str
+    status: Status
+    require_restart: bool
+    min_fresh_requests: int
+    min_stale_requests: int
+    min_concurrency: int
+    rows: tuple[dict[str, Any], ...]
     outputs: dict[str, Path]
 
 
@@ -120,9 +136,61 @@ def validate_modal_lmcache_freshness_evidence(
     return report
 
 
+def build_modal_lmcache_evidence_matrix(
+    *,
+    evidence_paths: Sequence[Path],
+    out_dir: Path,
+    require_restart: bool = False,
+    min_fresh_requests: int = 1,
+    min_stale_requests: int = 1,
+    min_concurrency: int = 1,
+) -> ModalLmcacheEvidenceMatrixReport:
+    """Validate multiple Modal LMCache evidence artifacts and emit a comparison matrix."""
+
+    if not evidence_paths:
+        raise ValueError("At least one Modal LMCache evidence path is required")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rows: list[dict[str, Any]] = []
+    for index, evidence_path in enumerate(evidence_paths, start=1):
+        evidence_report = validate_modal_lmcache_freshness_evidence(
+            evidence_path=evidence_path,
+            out_dir=out_dir / "checks" / f"{index:02d}_{evidence_path.stem}",
+            require_restart=require_restart,
+            min_fresh_requests=min_fresh_requests,
+            min_stale_requests=min_stale_requests,
+            min_concurrency=min_concurrency,
+        )
+        rows.append(_matrix_row(evidence_report))
+    status = _rollup_matrix_status(rows)
+    matrix_report = ModalLmcacheEvidenceMatrixReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        schema=STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_SCHEMA,
+        status=status,
+        require_restart=require_restart,
+        min_fresh_requests=min_fresh_requests,
+        min_stale_requests=min_stale_requests,
+        min_concurrency=min_concurrency,
+        rows=tuple(rows),
+        outputs={
+            "json": out_dir / "stale_kv_lmcache_modal_evidence_matrix.json",
+            "markdown": out_dir / "stale_kv_lmcache_modal_evidence_matrix.md",
+        },
+    )
+    _write_matrix_report(matrix_report)
+    return matrix_report
+
+
 def modal_lmcache_evidence_report_to_dict(report: ModalLmcacheEvidenceReport) -> dict[str, Any]:
     payload = asdict(report)
     payload["evidence_path"] = str(report.evidence_path)
+    payload["outputs"] = {key: str(value) for key, value in report.outputs.items()}
+    return payload
+
+
+def modal_lmcache_evidence_matrix_report_to_dict(
+    report: ModalLmcacheEvidenceMatrixReport,
+) -> dict[str, Any]:
+    payload = asdict(report)
     payload["outputs"] = {key: str(value) for key, value in report.outputs.items()}
     return payload
 
@@ -161,6 +229,44 @@ def render_modal_lmcache_evidence_markdown(report: ModalLmcacheEvidenceReport) -
     return "\n".join(lines)
 
 
+def render_modal_lmcache_evidence_matrix_markdown(
+    report: ModalLmcacheEvidenceMatrixReport,
+) -> str:
+    lines = [
+        "# Modal LMCache Freshness Evidence Matrix",
+        "",
+        f"Status: `{report.status}`",
+        f"Require restart: `{report.require_restart}`",
+        "",
+        "| Evidence | Status | Backend | Fresh req | Stale req | Concurrency | Fresh hit tokens | Stale hit tokens | Fresh-after-stale hit tokens | Restarts |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in report.rows:
+        lines.append(
+            "| {evidence} | `{status}` | `{storage_backend}` | {fresh_requests} | "
+            "{stale_requests} | {concurrency} | {fresh_hit_tokens} | "
+            "{stale_hit_tokens} | {fresh_after_stale_hit_tokens} | "
+            "{server_restart_count} |".format(
+                evidence=_escape_markdown_table(str(row.get("evidence", ""))),
+                status=_escape_markdown_table(str(row.get("status", ""))),
+                storage_backend=_escape_markdown_table(
+                    str(row.get("storage_backend", ""))
+                ),
+                fresh_requests=_format_metric(row.get("fresh_requests")),
+                stale_requests=_format_metric(row.get("stale_requests")),
+                concurrency=_format_metric(row.get("concurrency")),
+                fresh_hit_tokens=_format_metric(row.get("fresh_hit_tokens")),
+                stale_hit_tokens=_format_metric(row.get("stale_hit_tokens")),
+                fresh_after_stale_hit_tokens=_format_metric(
+                    row.get("fresh_after_stale_hit_tokens")
+                ),
+                server_restart_count=_format_metric(row.get("server_restart_count")),
+            )
+        )
+    lines.append("")
+    return "\n".join(lines)
+
+
 def _write_report(report: ModalLmcacheEvidenceReport) -> None:
     report.outputs["json"].parent.mkdir(parents=True, exist_ok=True)
     report.outputs["json"].write_text(
@@ -171,6 +277,49 @@ def _write_report(report: ModalLmcacheEvidenceReport) -> None:
         render_modal_lmcache_evidence_markdown(report),
         encoding="utf-8",
     )
+
+
+def _write_matrix_report(report: ModalLmcacheEvidenceMatrixReport) -> None:
+    report.outputs["json"].parent.mkdir(parents=True, exist_ok=True)
+    report.outputs["json"].write_text(
+        json.dumps(modal_lmcache_evidence_matrix_report_to_dict(report), indent=2, sort_keys=True)
+        + "\n",
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_modal_lmcache_evidence_matrix_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def _matrix_row(report: ModalLmcacheEvidenceReport) -> dict[str, Any]:
+    metrics = report.metrics
+    return {
+        "evidence": str(report.evidence_path),
+        "summary_member": report.summary_member,
+        "status": report.status,
+        "storage_backend": metrics.get("storage_backend"),
+        "model": metrics.get("model"),
+        "gpu": metrics.get("gpu"),
+        "fresh_requests": metrics.get("fresh_requests"),
+        "stale_requests": metrics.get("stale_requests"),
+        "concurrency": metrics.get("concurrency"),
+        "fresh_hit_tokens": metrics.get("fresh_hit_tokens"),
+        "stale_hit_tokens": metrics.get("stale_hit_tokens"),
+        "fresh_after_stale_hit_tokens": metrics.get("fresh_after_stale_hit_tokens"),
+        "restart_after_warm": metrics.get("restart_after_warm"),
+        "server_restart_count": metrics.get("server_restart_count"),
+        "check_report": str(report.outputs["json"]),
+    }
+
+
+def _rollup_matrix_status(rows: list[dict[str, Any]]) -> Status:
+    statuses = {str(row.get("status")) for row in rows}
+    if "fail" in statuses:
+        return "fail"
+    if "warn" in statuses:
+        return "warn"
+    return "pass"
 
 
 def _read_directory_summary(path: Path) -> tuple[dict[str, Any], str]:
@@ -552,3 +701,7 @@ def _format_metric(value: Any) -> str:
     if value is None:
         return "<missing>"
     return str(value)
+
+
+def _escape_markdown_table(value: str) -> str:
+    return value.replace("|", r"\|").replace("\n", " ")

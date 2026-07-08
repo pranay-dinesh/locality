@@ -159,7 +159,10 @@ from locality.stale_kv_lmcache_patch_candidate import (
     stale_kv_lmcache_patch_candidate_report_to_dict,
 )
 from locality.stale_kv_lmcache_modal_evidence import (
+    ModalLmcacheEvidenceMatrixReport,
     ModalLmcacheEvidenceReport,
+    build_modal_lmcache_evidence_matrix,
+    modal_lmcache_evidence_matrix_report_to_dict,
     modal_lmcache_evidence_report_to_dict,
     validate_modal_lmcache_freshness_evidence,
 )
@@ -462,6 +465,9 @@ DEFAULT_STALE_KV_LMCACHE_PATCH_CANDIDATE_OUT = (
 )
 DEFAULT_STALE_KV_LMCACHE_MODAL_EVIDENCE_OUT = (
     Path("reports") / "stale_kv_lmcache_modal_evidence"
+)
+DEFAULT_STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_OUT = (
+    Path("reports") / "stale_kv_lmcache_modal_evidence_matrix"
 )
 DEFAULT_STALE_KV_LMCACHE_FIXTURE = (
     Path("data") / "stale_kv_lmcache_examples" / "fresh_then_stale_requests.jsonl"
@@ -2132,6 +2138,74 @@ def stale_kv_lmcache_modal_evidence_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_lmcache_modal_evidence_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-lmcache-modal-evidence-matrix")
+def stale_kv_lmcache_modal_evidence_matrix_cmd(
+    evidence: Optional[list[Path]] = typer.Option(
+        None,
+        "--evidence",
+        help="Modal vLLM/LMCache freshness evidence zip or extracted run directory. Repeatable.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_OUT,
+        "--out",
+        help="Output directory for the Modal LMCache evidence matrix.",
+    ),
+    require_restart: bool = typer.Option(
+        False,
+        "--require-restart",
+        help="Require vLLM restart and LMCache reload/reconnect evidence for every artifact.",
+    ),
+    min_fresh_requests: int = typer.Option(
+        1,
+        "--min-fresh-requests",
+        min=0,
+        help="Minimum fresh burst requests required for every artifact.",
+    ),
+    min_stale_requests: int = typer.Option(
+        1,
+        "--min-stale-requests",
+        min=0,
+        help="Minimum stale burst requests required for every artifact.",
+    ),
+    min_concurrency: int = typer.Option(
+        1,
+        "--min-concurrency",
+        min=0,
+        help="Minimum burst concurrency required for every artifact.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless every Modal LMCache evidence artifact passes.",
+    ),
+) -> None:
+    """Build a matrix over multiple Modal vLLM/LMCache freshness artifacts."""
+
+    evidence_paths = tuple(evidence or ())
+    if not evidence_paths:
+        console.print("[red]At least one --evidence path is required.[/red]")
+        raise typer.Exit(code=2)
+    try:
+        report = build_modal_lmcache_evidence_matrix(
+            evidence_paths=evidence_paths,
+            out_dir=out,
+            require_restart=require_restart,
+            min_fresh_requests=min_fresh_requests,
+            min_stale_requests=min_stale_requests,
+            min_concurrency=min_concurrency,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Modal LMCache evidence matrix failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Modal LMCache evidence matrix failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_lmcache_modal_evidence_matrix_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -4320,6 +4394,37 @@ def _print_stale_kv_lmcache_modal_evidence_report(
         )
     console.print(checks_table)
     console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_lmcache_modal_evidence_matrix_report(
+    report: ModalLmcacheEvidenceMatrixReport,
+) -> None:
+    payload = modal_lmcache_evidence_matrix_report_to_dict(report)
+    table = Table(title="Modal LMCache Evidence Matrix")
+    table.add_column("Status", no_wrap=True)
+    table.add_column("Backend", no_wrap=True)
+    table.add_column("Fresh", justify="right")
+    table.add_column("Stale", justify="right")
+    table.add_column("Conc", justify="right")
+    table.add_column("Fresh Hits", justify="right")
+    table.add_column("Stale Hits", justify="right")
+    table.add_column("Restarts", justify="right")
+    for row in payload.get("rows", []):
+        if not isinstance(row, dict):
+            continue
+        table.add_row(
+            str(row.get("status", "")),
+            str(row.get("storage_backend", "")),
+            str(row.get("fresh_requests", "")),
+            str(row.get("stale_requests", "")),
+            str(row.get("concurrency", "")),
+            str(row.get("fresh_hit_tokens", "")),
+            str(row.get("stale_hit_tokens", "")),
+            str(row.get("server_restart_count", "")),
+        )
+    console.print(table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Matrix JSON: {report.outputs['json']}")
 
 
 def _print_stale_kv_lmcache_dossier_report(

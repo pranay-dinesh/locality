@@ -348,6 +348,33 @@ includes LMCache storage flush plus vLLM stop/start. Disk runs additionally
 check the `Loaded 12 local disk cache metadata sidecars` reload line; remote
 runs check the post-restart remote-storage connection line.
 
+Machine-checkable Modal evidence matrix:
+
+```powershell
+locality stale-kv-lmcache-modal-evidence-matrix `
+  --evidence runs\modal_vllm_lmcache_freshness_1783536981.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783537516.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783539077.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783540432.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_matrix `
+  --require-restart `
+  --min-fresh-requests 24 `
+  --min-stale-requests 24 `
+  --min-concurrency 8 `
+  --strict
+```
+
+Result:
+
+```text
+disk  fresh=48 stale=48 concurrency=12 fresh_hit_tokens=147456 stale_hit_tokens=0
+disk  fresh=96 stale=96 concurrency=24 fresh_hit_tokens=294912 stale_hit_tokens=0
+resp  fresh=24 stale=24 concurrency=8  fresh_hit_tokens=73728  stale_hit_tokens=0
+redis fresh=24 stale=24 concurrency=8  fresh_hit_tokens=73728  stale_hit_tokens=0
+redis fresh=96 stale=96 concurrency=24 fresh_hit_tokens=294912 stale_hit_tokens=0
+```
+
 Supported-Python upstream test validation:
 
 ```powershell

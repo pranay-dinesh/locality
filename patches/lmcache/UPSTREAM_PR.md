@@ -94,6 +94,26 @@ locality stale-kv-lmcache-modal-evidence-check `
   --strict
 ```
 
+Cross-backend evidence matrix:
+
+```powershell
+locality stale-kv-lmcache-modal-evidence-matrix `
+  --evidence runs\modal_vllm_lmcache_freshness_1783536981.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783537516.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783539077.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783540432.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_matrix `
+  --require-restart `
+  --min-fresh-requests 24 `
+  --min-stale-requests 24 `
+  --min-concurrency 8 `
+  --strict
+```
+
+Matrix result: all five restart artifacts pass; disk, RESP, and direct Redis
+all show fresh LMCache hits and `0` stale hit tokens.
+
 ## Non-Claims
 
 - This is not merged upstream.
@@ -101,4 +121,3 @@ locality stale-kv-lmcache-modal-evidence-check `
 - The Modal runs are bounded correctness evidence, not statistically repeated
   throughput studies.
 - The hook is opt-in; unset deployments keep existing key-construction behavior.
-
