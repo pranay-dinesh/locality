@@ -452,6 +452,18 @@ Current upstream `origin/dev` compatibility:
 - Fetched upstream `origin/dev` at commit `495cc9a8` on July 8, 2026.
 - `git apply --check patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`
   passed against that commit.
+- Locality's repeatable patch-candidate checker can now target that ref:
+
+  ```powershell
+  locality stale-kv-lmcache-patch-candidate-check `
+    --lmcache-path ..\external\LMCache `
+    --lmcache-ref origin/dev `
+    --out reports\stale_kv_lmcache_patch_candidate_origin_dev `
+    --strict
+  ```
+
+- The ref-targeted checker passed with `LMCache@495cc9a8`, patched fresh/stale
+  lookup tokens `256/0`, and patched fresh/stale retrieve tokens `256/0`.
 - `ruff check tests/v1/test_request_configs_hook.py` passed in the patched
   latest-upstream worktree.
 - `python -m pytest tests/v1/test_request_configs_hook.py -q --tb=short`

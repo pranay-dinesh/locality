@@ -32,6 +32,7 @@ class StaleKvLmcachePatchCandidateReport:
     generated_at_utc: str
     status: LmcachePatchCandidateStatus
     lmcache_path: Path
+    lmcache_ref: str | None
     lmcache_commit: str | None
     patch_path: Path
     patch_sha256: str
@@ -55,6 +56,7 @@ def run_stale_kv_lmcache_patch_candidate_check(
     lmcache_path: Path,
     out_dir: Path,
     patch_path: Path | None = None,
+    lmcache_ref: str | None = None,
 ) -> StaleKvLmcachePatchCandidateReport:
     """Apply the LMCache patch candidate and prove store/lookup/retrieve behavior."""
 
@@ -62,6 +64,7 @@ def run_stale_kv_lmcache_patch_candidate_check(
         lmcache_path=lmcache_path,
         out_dir=out_dir,
         patch_path=patch_path,
+        lmcache_ref=lmcache_ref,
     )
     write_stale_kv_lmcache_patch_candidate_report(report)
     _assert_lmcache_patch_candidate_artifacts_safe(report)
@@ -73,6 +76,7 @@ def profile_stale_kv_lmcache_patch_candidate_check(
     lmcache_path: Path,
     out_dir: Path,
     patch_path: Path | None = None,
+    lmcache_ref: str | None = None,
 ) -> StaleKvLmcachePatchCandidateReport:
     resolved_lmcache = lmcache_path.expanduser().resolve()
     resolved_patch = (patch_path or default_lmcache_patch_candidate_path()).expanduser().resolve()
@@ -83,18 +87,24 @@ def profile_stale_kv_lmcache_patch_candidate_check(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     generated_at = datetime.now(UTC).replace(microsecond=0).isoformat()
-    lmcache_commit = _git_commit(resolved_lmcache)
+    lmcache_commit = _git_commit(resolved_lmcache, lmcache_ref or "HEAD")
     patch_sha = hashlib.sha256(resolved_patch.read_bytes()).hexdigest()
-    _check_patch_applies(lmcache_path=resolved_lmcache, patch_path=resolved_patch)
+    _check_patch_applies(
+        lmcache_path=resolved_lmcache,
+        patch_path=resolved_patch,
+        lmcache_ref=lmcache_ref,
+    )
     probe_results = _run_patched_lmcache_probe(
         lmcache_path=resolved_lmcache,
         patch_path=resolved_patch,
+        lmcache_ref=lmcache_ref,
     )
     status: LmcachePatchCandidateStatus = "pass" if _patch_probe_passed(probe_results) else "fail"
     return StaleKvLmcachePatchCandidateReport(
         generated_at_utc=generated_at,
         status=status,
         lmcache_path=resolved_lmcache,
+        lmcache_ref=lmcache_ref,
         lmcache_commit=lmcache_commit,
         patch_path=resolved_patch,
         patch_sha256=patch_sha,
@@ -104,6 +114,7 @@ def profile_stale_kv_lmcache_patch_candidate_check(
             "uses_model_kv_tensors": False,
             "uses_gpu": False,
             "applies_patch_to_temporary_lmcache_archive": True,
+            "requested_lmcache_ref": lmcache_ref,
             "modifies_source_checkout": False,
             "host_python": _host_python(),
         },
@@ -165,6 +176,7 @@ def stale_kv_lmcache_patch_candidate_report_to_dict(
                     if report.lmcache_commit is not None
                     else "LMCache"
                 ),
+                "ref": report.lmcache_ref,
                 "commit": report.lmcache_commit,
                 "path": _shareable_path_label(report.lmcache_path),
             },
@@ -241,6 +253,7 @@ def render_stale_kv_lmcache_patch_candidate_markdown(
         "",
         f"Status: `{report.status}`",
         f"LMCache: `LMCache@{report.lmcache_commit or 'unknown'}`",
+        f"LMCache ref: `{report.lmcache_ref or 'auto'}`",
         f"Patch SHA-256: `{report.patch_sha256}`",
         "",
         "## Summary",
@@ -286,8 +299,17 @@ def render_stale_kv_lmcache_patch_candidate_markdown(
     return "\n".join(lines)
 
 
-def _check_patch_applies(*, lmcache_path: Path, patch_path: Path) -> None:
-    base_ref = _lmcache_patch_base_ref(lmcache_path=lmcache_path, patch_path=patch_path)
+def _check_patch_applies(
+    *,
+    lmcache_path: Path,
+    patch_path: Path,
+    lmcache_ref: str | None = None,
+) -> None:
+    base_ref = _lmcache_patch_base_ref(
+        lmcache_path=lmcache_path,
+        patch_path=patch_path,
+        lmcache_ref=lmcache_ref,
+    )
     if base_ref == "HEAD":
         return
 
@@ -305,7 +327,16 @@ def _check_patch_applies(*, lmcache_path: Path, patch_path: Path) -> None:
         )
 
 
-def _lmcache_patch_base_ref(*, lmcache_path: Path, patch_path: Path) -> str:
+def _lmcache_patch_base_ref(
+    *,
+    lmcache_path: Path,
+    patch_path: Path,
+    lmcache_ref: str | None = None,
+) -> str:
+    if lmcache_ref:
+        _git_commit(lmcache_path, lmcache_ref, strict=True)
+        return lmcache_ref
+
     direct = subprocess.run(
         ["git", "-C", str(lmcache_path), "apply", "--check", str(patch_path)],
         capture_output=True,
@@ -351,11 +382,20 @@ def _export_lmcache_archive(*, lmcache_path: Path, ref: str, destination: Path) 
         tar.extractall(destination, filter="data")
 
 
-def _run_patched_lmcache_probe(*, lmcache_path: Path, patch_path: Path) -> dict[str, Any]:
+def _run_patched_lmcache_probe(
+    *,
+    lmcache_path: Path,
+    patch_path: Path,
+    lmcache_ref: str | None = None,
+) -> dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix="locality-lmcache-patch-") as tmp:
         patched_root = Path(tmp) / "lmcache-patched"
         patched_root.mkdir()
-        base_ref = _lmcache_patch_base_ref(lmcache_path=lmcache_path, patch_path=patch_path)
+        base_ref = _lmcache_patch_base_ref(
+            lmcache_path=lmcache_path,
+            patch_path=patch_path,
+            lmcache_ref=lmcache_ref,
+        )
         _export_lmcache_archive(lmcache_path=lmcache_path, ref=base_ref, destination=patched_root)
         subprocess.run(
             ["git", "apply", str(patch_path)],
@@ -428,6 +468,7 @@ def _manifest_payload(report: StaleKvLmcachePatchCandidateReport) -> dict[str, A
         "schema": STALE_KV_LMCACHE_PATCH_CANDIDATE_MANIFEST_SCHEMA,
         "generated_at_utc": report.generated_at_utc,
         "lmcache": {
+            "ref": report.lmcache_ref,
             "commit": report.lmcache_commit,
         },
         "patch": {
@@ -456,16 +497,22 @@ def _artifact_metadata(path: Path) -> dict[str, Any]:
     }
 
 
-def _git_commit(path: Path) -> str | None:
+def _git_commit(path: Path, ref: str = "HEAD", *, strict: bool = False) -> str | None:
     try:
         result = subprocess.run(
-            ["git", "-C", str(path), "rev-parse", "--short", "HEAD"],
+            ["git", "-C", str(path), "rev-parse", "--short", "--verify", ref],
             check=True,
             capture_output=True,
             text=True,
             timeout=5,
         )
+    except subprocess.CalledProcessError:
+        if strict:
+            raise
+        return None
     except Exception:
+        if strict:
+            raise
         return None
     commit = result.stdout.strip()
     return commit or None
@@ -634,6 +681,13 @@ class SyntheticMemory:
 
     def get_size(self):
         return self.size
+
+    @property
+    def is_pinned(self):
+        return False
+
+    def unpin(self):
+        pass
 
     def ref_count_down(self):
         self.ref_count_down_calls += 1

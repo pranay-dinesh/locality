@@ -2050,6 +2050,11 @@ def stale_kv_lmcache_patch_candidate_check_cmd(
         "--patch",
         help="Path to the LMCache request-config hook patch candidate.",
     ),
+    lmcache_ref: Optional[str] = typer.Option(
+        None,
+        "--lmcache-ref",
+        help="Optional LMCache git ref to archive and patch, such as origin/dev.",
+    ),
     out: Path = typer.Option(
         DEFAULT_STALE_KV_LMCACHE_PATCH_CANDIDATE_OUT,
         "--out",
@@ -2067,6 +2072,7 @@ def stale_kv_lmcache_patch_candidate_check_cmd(
         report = run_stale_kv_lmcache_patch_candidate_check(
             lmcache_path=lmcache_path,
             patch_path=patch_path or default_lmcache_patch_candidate_path(),
+            lmcache_ref=lmcache_ref,
             out_dir=out,
         )
     except ValueError as exc:
@@ -4287,6 +4293,7 @@ def _print_stale_kv_lmcache_patch_candidate_report(
         patch = source.get("patch", {})
         if isinstance(lmcache, dict):
             table.add_row("LMCache Source", str(lmcache.get("source_label", "")))
+            table.add_row("LMCache Ref", str(lmcache.get("ref") or "auto"))
         if isinstance(patch, dict):
             table.add_row("Patch SHA-256", str(patch.get("sha256", ""))[:16] + "...")
     summary = payload.get("summary", {})

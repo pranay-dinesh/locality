@@ -53,6 +53,10 @@ Latest upstream compatibility:
 
 - Fetched `LMCache/LMCache` `origin/dev` at `495cc9a8` on July 8, 2026.
 - This patch applies cleanly to that commit with `git apply --check`.
+- Locality's checker now supports ref-targeted validation:
+  `locality stale-kv-lmcache-patch-candidate-check --lmcache-path ..\external\LMCache --lmcache-ref origin/dev --strict`.
+- That ref-targeted check passed with `LMCache@495cc9a8`, patched fresh/stale
+  lookup tokens `256/0`, and patched fresh/stale retrieve tokens `256/0`.
 - The same request-config hook test file passes there: `5 passed in 5.51s`.
 - The test shim includes `is_pinned=False` and `unpin()` on its synthetic memory
   object to match the current LMCache retrieve cleanup interface.
