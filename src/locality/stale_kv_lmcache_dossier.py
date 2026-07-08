@@ -34,8 +34,8 @@ LMCACHE_PR_PATCH_PATH = (
 )
 LMCACHE_SOURCE_PATCH_PATH = Path("patches") / "lmcache" / "locality_request_configs_hook.patch"
 LMCACHE_VALIDATION_PATH = Path("patches") / "lmcache" / "VALIDATION.md"
-MODAL_REDIS_STRESS_ARTIFACT_PATH = Path("runs") / "modal_vllm_lmcache_freshness_1783550758.zip"
-MODAL_REDIS_STRESS_RUN_URL = "https://modal.com/apps/lootcopper/main/ap-hw7FiAKvdKZO4xhk7Ic4o1"
+MODAL_REDIS_STRESS_ARTIFACT_PATH = Path("runs") / "modal_vllm_lmcache_freshness_1783553265.zip"
+MODAL_REDIS_STRESS_RUN_URL = "https://modal.com/apps/lootcopper/main/ap-mmoU14bYc3uxGJ9A8KJBCl"
 MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
     {
         "storage_backend": "disk",
@@ -75,6 +75,14 @@ MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
         "stale_requests": 96,
         "concurrency": 24,
         "fresh_hit_tokens": 294912,
+        "stale_hit_tokens": 0,
+    },
+    {
+        "storage_backend": "redis",
+        "fresh_requests": 256,
+        "stale_requests": 256,
+        "concurrency": 32,
+        "fresh_hit_tokens": 786432,
         "stale_hit_tokens": 0,
     },
 )
@@ -533,10 +541,10 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
         "artifact": stress_artifact,
         "storage_backend": "redis",
         "restart_after_warm": True,
-        "fresh_requests": 96,
-        "stale_requests": 96,
-        "concurrency": 24,
-        "fresh_hit_tokens": 294912,
+        "fresh_requests": 256,
+        "stale_requests": 256,
+        "concurrency": 32,
+        "fresh_hit_tokens": 786432,
         "stale_hit_tokens": 0,
         "fresh_after_stale_hit_tokens": 12288,
         "kv_bytes_keys": 12,
@@ -584,10 +592,10 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
             "modal_redis_stress": {
                 "run_url": MODAL_REDIS_STRESS_RUN_URL,
                 "artifact": stress_artifact,
-                "fresh_requests": 96,
-                "stale_requests": 96,
-                "concurrency": 24,
-                "fresh_hit_tokens": 294912,
+                "fresh_requests": 256,
+                "stale_requests": 256,
+                "concurrency": 32,
+                "fresh_hit_tokens": 786432,
                 "stale_hit_tokens": 0,
             },
             "modal_evidence_matrix": modal_evidence_matrix,

@@ -283,15 +283,40 @@ Current Modal vLLM/LMCache direct Redis remote-backend stress evidence:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
   created.
 
+Current Modal vLLM/LMCache direct Redis remote-backend heavy restart evidence:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --storage-backend redis
+  --restart-after-warm`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-mmoU14bYc3uxGJ9A8KJBCl`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783553265.zip`.
+- Workload: same direct `redis://127.0.0.1:6379` RemoteBackend restart setup,
+  but with 256 fresh requests, 256 stale requests with `lmcache.skip_save=true`,
+  and concurrency `32`.
+- Post-restart fresh Redis heavy burst: `256/256` succeeded, `786432` total
+  LMCache hit tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT p50/p95
+  `5106.36/5526.59` ms, latency p50/p95 `6112.11/6482.39` ms.
+- Post-restart stale Redis heavy burst with skip-save: `256/256` succeeded, `0`
+  total LMCache hit tokens, p50/p95 hit tokens per lookup `0/0`, TTFT p50/p95
+  `2638.69/4006.56` ms, latency p50/p95 `7166.61/8500.52` ms.
+- Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`.
+- Redis artifacts after the heavy run: `24` remote keys, split into `12`
+  `kv_bytes` keys and `12` `metadata` keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
+  created.
+
 Remote-backend nuance: upstream LMCache at `2ef005d9` had a Python `redis://`
 connector, but its lookup path was weaker for this proof because
 `RedisConnector` did not expose the synchronous `support_batched_contains`
 method that `RemoteBackend.batched_contains` calls at this commit. The current
 patch now adds that sync prefix-existence surface, and the direct Redis Modal
-run above proves stale capability misses after a vLLM restart against
+heavy run above proves stale capability misses after a vLLM restart against
 `redis://127.0.0.1:6379`.
 
-These are the first GPU-backed vLLM/LMCache traffic, restart, stress, and
+These are the first GPU-backed vLLM/LMCache traffic, restart, stress, heavy, and
 remote-backend evidence for the patch. They are still bounded Modal L4 runs, not
 statistically repeated throughput benchmarks or production-scale multi-GPU
 claims.
@@ -343,9 +368,18 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-stale-requests 96 `
   --min-concurrency 24 `
   --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783553265.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis_heavy `
+  --require-restart `
+  --min-fresh-requests 256 `
+  --min-stale-requests 256 `
+  --min-concurrency 32 `
+  --strict
 ```
 
-All five checks passed on July 8, 2026. The verifier reads `summary.json`,
+All six checks passed on July 8, 2026. The verifier reads `summary.json`,
 `server_events.jsonl`, and the post-restart vLLM logs from each archive and
 fails unless fresh traffic hits LMCache, stale traffic hits `0` tokens, stale
 traffic performs no retrieve/store, fresh-after-stale still hits, storage
@@ -363,6 +397,7 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --evidence runs\modal_vllm_lmcache_freshness_1783539077.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783540432.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783553265.zip `
   --out reports\stale_kv_lmcache_modal_evidence_matrix `
   --require-restart `
   --min-fresh-requests 24 `
@@ -379,7 +414,11 @@ disk  fresh=96 stale=96 concurrency=24 fresh_hit_tokens=294912 stale_hit_tokens=
 resp  fresh=24 stale=24 concurrency=8  fresh_hit_tokens=73728  stale_hit_tokens=0
 redis fresh=24 stale=24 concurrency=8  fresh_hit_tokens=73728  stale_hit_tokens=0
 redis fresh=96 stale=96 concurrency=24 fresh_hit_tokens=294912 stale_hit_tokens=0
+redis fresh=256 stale=256 concurrency=32 fresh_hit_tokens=786432 stale_hit_tokens=0
 ```
+
+Aggregate matrix result: `1671168` fresh LMCache hit tokens and `0` stale
+LMCache hit tokens across six restart artifacts.
 
 Supported-Python upstream test validation:
 

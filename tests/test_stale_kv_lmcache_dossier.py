@@ -47,11 +47,12 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert claim["scope"]["checked_trace_only"] is False
     assert claim["summary"]["stale_denied_after_restart_count"] == 1
     assert claim["summary"]["unsafe_restored_read_count"] == 0
-    assert claim["summary"]["modal_redis_stress_fresh_hit_tokens"] == 294912
+    assert claim["summary"]["modal_redis_stress_fresh_hit_tokens"] == 786432
     assert claim["summary"]["modal_redis_stress_stale_hit_tokens"] == 0
-    assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 5
+    assert claim["summary"]["modal_redis_stress_concurrency"] == 32
+    assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 6
     assert claim["summary"]["modal_evidence_matrix_backends"] == ["disk", "redis", "resp"]
-    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 884736
+    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 1671168
     assert claim["summary"]["modal_evidence_matrix_total_stale_hit_tokens"] == 0
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "patch_candidate_present"
@@ -59,8 +60,11 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "modal_redis_stress_stale_hit_tokens"
     ] == 0
-    assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_hit_tokens"] == 294912
-    assert manifest["upstream_evidence"]["modal_evidence_matrix"]["artifact_count"] == 5
+    assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_hit_tokens"] == 786432
+    assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_requests"] == 256
+    assert manifest["upstream_evidence"]["modal_redis_stress"]["stale_requests"] == 256
+    assert manifest["upstream_evidence"]["modal_redis_stress"]["concurrency"] == 32
+    assert manifest["upstream_evidence"]["modal_evidence_matrix"]["artifact_count"] == 6
     assert (tmp_path / "dossier-out" / "patch_kit" / "runtime_hook_interface.py").exists()
     assert (tmp_path / "dossier-out" / "lmcache_shim" / "acceptance" / "native_bridge").exists()
     assert (tmp_path / "dossier-out" / "lmcache_persistence" / "lmcache_persistent_store_snapshot.json").exists()
