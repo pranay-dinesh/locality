@@ -75,6 +75,58 @@ def test_modal_lmcache_evidence_check_requires_restart_boundary(tmp_path: Path) 
     assert "restart_after_warm=False" in restart_check.evidence
 
 
+def test_modal_lmcache_evidence_check_accepts_resp_remote_storage(
+    tmp_path: Path,
+) -> None:
+    summary = _summary()
+    summary["storage_backend"] = "resp"
+    summary["lmcache_storage_artifacts"] = {
+        "backend": "resp",
+        "key_count": 12,
+        "kv_bytes_keys": 0,
+        "metadata_keys": 0,
+        "capability_tags": {"kvc-v1-modal-fresh": 12},
+    }
+    summary["lmcache_disk_artifacts"] = {
+        "data_files": 0,
+        "metadata_files": 0,
+        "capability_tags": {},
+    }
+    archive_path = _write_evidence_zip(
+        tmp_path / "resp.zip",
+        summary=summary,
+        server_events=[
+            {"event_type": "redis_start", "backend": "resp", "pid": 4},
+            {"event_type": "vllm_start", "boundary": "warm", "pid": 11},
+            {
+                "event_type": "lmcache_storage_flush_observed",
+                "storage_backend": "resp",
+                "boundary": "after_warm",
+                "observed": True,
+                "key_count": 12,
+                "capability_tags": {"kvc-v1-modal-fresh": 12},
+            },
+            {"event_type": "vllm_stop", "boundary": "after_warm", "pid": 11},
+            {"event_type": "vllm_start", "boundary": "after_restart", "pid": 229},
+        ],
+        after_restart_log="LMCache INFO: Connected to remote storage at resp://127.0.0.1:6379\n",
+    )
+
+    report = validate_modal_lmcache_freshness_evidence(
+        evidence_path=archive_path,
+        out_dir=tmp_path / "check",
+        require_restart=True,
+    )
+
+    assert report.status == "pass"
+    assert report.metrics["storage_backend"] == "resp"
+    storage_check = {check.name: check for check in report.checks}[
+        "storage-artifacts-fresh-only"
+    ]
+    assert storage_check.status == "pass"
+    assert "storage_backend=resp" in storage_check.evidence
+
+
 def test_modal_lmcache_evidence_cli_strict_accepts_zip(tmp_path: Path) -> None:
     archive_path = _write_evidence_zip(tmp_path / "evidence.zip")
     out_dir = tmp_path / "cli-check"

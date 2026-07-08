@@ -4302,6 +4302,7 @@ def _print_stale_kv_lmcache_modal_evidence_report(
             "Fresh After Stale Hit Tokens",
             str(metrics.get("fresh_after_stale_hit_tokens", 0)),
         )
+        table.add_row("Storage Backend", str(metrics.get("storage_backend", "")))
         table.add_row("Server Restarts", str(metrics.get("server_restart_count", 0)))
     console.print(table)
 

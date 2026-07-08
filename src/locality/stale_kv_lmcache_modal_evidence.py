@@ -94,7 +94,7 @@ def validate_modal_lmcache_freshness_evidence(
         _check_fresh_hits(summary_dict),
         _check_stale_blocks_reuse(summary_dict),
         _check_fresh_after_stale(summary_dict),
-        _check_disk_artifacts(summary_dict),
+        _check_storage_artifacts(summary_dict),
         _check_restart_boundary(summary_dict, server_events, vllm_text, require_restart),
     ]
     status = _rollup_status(checks)
@@ -147,6 +147,7 @@ def render_modal_lmcache_evidence_markdown(report: ModalLmcacheEvidenceReport) -
         f"- Fresh hit tokens: `{_format_metric(metrics.get('fresh_hit_tokens'))}`",
         f"- Stale hit tokens: `{_format_metric(metrics.get('stale_hit_tokens'))}`",
         f"- Fresh-after-stale hit tokens: `{_format_metric(metrics.get('fresh_after_stale_hit_tokens'))}`",
+        f"- Storage backend: `{_format_metric(metrics.get('storage_backend'))}`",
         f"- Server restart count: `{_format_metric(metrics.get('server_restart_count'))}`",
         "",
         "## Checks",
@@ -384,17 +385,26 @@ def _check_fresh_after_stale(summary: dict[str, Any]) -> ModalLmcacheEvidenceChe
     )
 
 
-def _check_disk_artifacts(summary: dict[str, Any]) -> ModalLmcacheEvidenceCheck:
-    artifacts = _dict(summary.get("lmcache_disk_artifacts"))
+def _check_storage_artifacts(summary: dict[str, Any]) -> ModalLmcacheEvidenceCheck:
+    storage_backend = _storage_backend(summary)
+    artifacts = _storage_artifacts(summary)
     capability_tags = _dict(artifacts.get("capability_tags"))
     fresh_capability = _dict(summary.get("capability_checks")).get("fresh_capability")
     stale_capability = _dict(summary.get("capability_checks")).get("stale_capability")
-    data_files = _int(artifacts.get("data_files"))
-    metadata_files = _int(artifacts.get("metadata_files"))
+    data_units = _int(
+        artifacts.get("data_files")
+        if storage_backend == "disk"
+        else artifacts.get("key_count")
+    )
+    metadata_units = _int(
+        artifacts.get("metadata_files")
+        if storage_backend == "disk"
+        else artifacts.get("key_count")
+    )
     tags = {str(key): _int(value) for key, value in capability_tags.items()}
     ok = (
-        data_files > 0
-        and metadata_files > 0
+        data_units > 0
+        and metadata_units > 0
         and isinstance(fresh_capability, str)
         and tags.get(fresh_capability, 0) > 0
         and (not isinstance(stale_capability, str) or tags.get(stale_capability, 0) == 0)
@@ -402,10 +412,13 @@ def _check_disk_artifacts(summary: dict[str, Any]) -> ModalLmcacheEvidenceCheck:
     )
     status: Status = "pass" if ok else "fail"
     return ModalLmcacheEvidenceCheck(
-        "disk-artifacts-fresh-only",
+        "storage-artifacts-fresh-only",
         status,
-        f"data_files={data_files}, metadata_files={metadata_files}, capability_tags={tags}",
-        "The disk cache should contain only the fresh Locality capability tag.",
+        (
+            f"storage_backend={storage_backend}, data_units={data_units}, "
+            f"metadata_units={metadata_units}, capability_tags={tags}"
+        ),
+        "The LMCache storage backend should contain only the fresh Locality capability tag.",
     )
 
 
@@ -424,10 +437,12 @@ def _check_restart_boundary(
         )
     restart_after_warm = summary.get("restart_after_warm") is True
     restart_count = _int(summary.get("server_restart_count"))
+    storage_backend = _storage_backend(summary)
     has_flush = any(
-        event.get("event_type") == "lmcache_disk_flush_observed"
+        event.get("event_type")
+        in {"lmcache_disk_flush_observed", "lmcache_storage_flush_observed"}
         and event.get("observed") is True
-        and _int(event.get("metadata_files")) > 0
+        and (_int(event.get("metadata_files")) > 0 or _int(event.get("key_count")) > 0)
         for event in server_events
     )
     has_stop = any(
@@ -438,8 +453,19 @@ def _check_restart_boundary(
         event.get("event_type") == "vllm_start" and event.get("boundary") == "after_restart"
         for event in server_events
     )
-    reload_match = re.search(r"Loaded \d+ local disk cache metadata sidecars", vllm_text)
-    ok = restart_after_warm and restart_count >= 1 and has_flush and has_stop and has_start and reload_match
+    disk_reload_match = re.search(r"Loaded \d+ local disk cache metadata sidecars", vllm_text)
+    remote_reload_match = (
+        "Connected to remote storage" in vllm_text or "Creating RESP connector" in vllm_text
+    )
+    reload_evidence = disk_reload_match if storage_backend == "disk" else remote_reload_match
+    ok = (
+        restart_after_warm
+        and restart_count >= 1
+        and has_flush
+        and has_stop
+        and has_start
+        and reload_evidence
+    )
     status: Status = "pass" if ok else "fail"
     return ModalLmcacheEvidenceCheck(
         "restart-boundary",
@@ -447,7 +473,7 @@ def _check_restart_boundary(
         (
             f"restart_after_warm={restart_after_warm}, restart_count={restart_count}, "
             f"flush={has_flush}, stop={has_stop}, start={has_start}, "
-            f"reload_log={bool(reload_match)}"
+            f"storage_backend={storage_backend}, reload_log={bool(reload_evidence)}"
         ),
         "Run the Modal probe with --restart-after-warm and include vLLM restart logs.",
     )
@@ -460,6 +486,7 @@ def _extract_metrics(summary: dict[str, Any]) -> dict[str, Any]:
         "concurrency": summary.get("concurrency"),
         "fresh_requests": summary.get("fresh_requests"),
         "stale_requests": summary.get("stale_requests"),
+        "storage_backend": _storage_backend(summary),
         "restart_after_warm": summary.get("restart_after_warm"),
         "server_restart_count": summary.get("server_restart_count"),
         "fresh_hit_tokens": _phase_log(summary, "fresh_burst").get("total_lmcache_hit_tokens"),
@@ -467,7 +494,7 @@ def _extract_metrics(summary: dict[str, Any]) -> dict[str, Any]:
         "fresh_after_stale_hit_tokens": _phase_log(summary, "fresh_after_stale").get(
             "total_lmcache_hit_tokens"
         ),
-        "disk_artifacts": summary.get("lmcache_disk_artifacts"),
+        "storage_artifacts": _storage_artifacts(summary),
     }
 
 
@@ -477,6 +504,21 @@ def _phase_log(summary: dict[str, Any], phase: str) -> dict[str, Any]:
 
 def _phase_summary(summary: dict[str, Any], phase: str) -> dict[str, Any]:
     return _dict(_dict(summary.get("phase_summaries")).get(phase))
+
+
+def _storage_backend(summary: dict[str, Any]) -> str:
+    storage_backend = summary.get("storage_backend")
+    return str(storage_backend) if isinstance(storage_backend, str) else "disk"
+
+
+def _storage_artifacts(summary: dict[str, Any]) -> dict[str, Any]:
+    storage_artifacts = _dict(summary.get("lmcache_storage_artifacts"))
+    if storage_artifacts:
+        return storage_artifacts
+    redis_artifacts = _dict(summary.get("lmcache_redis_artifacts"))
+    if redis_artifacts:
+        return redis_artifacts
+    return _dict(summary.get("lmcache_disk_artifacts"))
 
 
 def _dict(value: Any) -> dict[str, Any]:

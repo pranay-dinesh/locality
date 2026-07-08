@@ -178,9 +178,48 @@ Current Modal vLLM/LMCache GPU restart stress evidence:
   files, all under `locality_capability%kvc-v1-modal-fresh`; no
   stale-capability disk artifact was created.
 
-These are the first GPU-backed vLLM/LMCache traffic, restart, and stress
-evidence for the patch. They are still bounded Modal L4 runs, not statistically
-repeated throughput benchmarks or production-scale multi-GPU claims.
+Current Modal vLLM/LMCache RESP remote-backend restart evidence:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --storage-backend resp
+  --restart-after-warm`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-RJWsmcighBDPAJlL9Uugbc`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783539077.zip`.
+- Workload: Redis server inside the Modal container, LMCache configured with
+  `remote_url: resp://127.0.0.1:6379`, `store_location: RemoteBackend`, and
+  `retrieve_locations: [RemoteBackend]`; warm one fresh request, observe remote
+  RESP keys, stop vLLM, restart vLLM while Redis remains up, then send 24 fresh
+  requests, 24 stale requests with `lmcache.skip_save=true`, and 4
+  fresh-after-stale requests at concurrency `8`.
+- Remote-backend boundary: post-restart logs show `Creating RESP connector for
+  127.0.0.1:6379`, `Connected to remote storage at resp://127.0.0.1:6379`, and
+  `Created backend: RemoteBackend (RemoteBackend)`.
+- Post-restart fresh RESP burst: `24/24` succeeded, `73728` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT p50/p95
+  `1063.52/1097.69` ms, latency p50/p95 `1558.70/1611.04` ms.
+- Post-restart stale RESP burst with skip-save: `24/24` succeeded, `0` total
+  LMCache hit tokens, p50/p95 hit tokens per lookup `0/0`, TTFT p50/p95
+  `650.52/1467.97` ms, latency p50/p95 `2010.09/2870.60` ms.
+- Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`.
+- RESP artifacts after the run: `12` remote keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability RESP key was
+  created.
+
+Remote-backend nuance: upstream LMCache at `2ef005d9` also has a Python
+`redis://` connector, but its lookup path is weaker for this proof because
+`RedisConnector` does not expose the synchronous `support_batched_contains`
+method that `RemoteBackend.batched_contains` calls at this commit. The RESP
+connector does expose that method and is backed by the same Redis server, so the
+remote proof uses `resp://127.0.0.1:6379` as the stable Redis-compatible
+RemoteBackend path.
+
+These are the first GPU-backed vLLM/LMCache traffic, restart, stress, and
+remote-backend evidence for the patch. They are still bounded Modal L4 runs, not
+statistically repeated throughput benchmarks or production-scale multi-GPU
+claims.
 
 Machine-checkable Modal evidence validation:
 
@@ -202,15 +241,25 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-stale-requests 96 `
   --min-concurrency 24 `
   --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783539077.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_resp `
+  --require-restart `
+  --min-fresh-requests 24 `
+  --min-stale-requests 24 `
+  --min-concurrency 8 `
+  --strict
 ```
 
-Both checks passed on July 8, 2026. The verifier reads `summary.json`,
+All three checks passed on July 8, 2026. The verifier reads `summary.json`,
 `server_events.jsonl`, and the post-restart vLLM logs from each archive and
 fails unless fresh traffic hits LMCache, stale traffic hits `0` tokens, stale
-traffic performs no retrieve/store, fresh-after-stale still hits, disk artifacts
-carry only the fresh Locality capability tag, and the restart evidence includes
-LMCache disk flush, vLLM stop/start, and `Loaded 12 local disk cache metadata
-sidecars`.
+traffic performs no retrieve/store, fresh-after-stale still hits, storage
+artifacts carry only the fresh Locality capability tag, and the restart evidence
+includes LMCache storage flush plus vLLM stop/start. Disk runs additionally
+check the `Loaded 12 local disk cache metadata sidecars` reload line; RESP runs
+check the post-restart remote-storage connection line.
 
 Supported-Python upstream test validation:
 
