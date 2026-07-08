@@ -1,0 +1,104 @@
+# Add request-configs hook support for freshness-tagged cache keys
+
+## Summary
+
+This patch adds an optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable`
+extension point at LMCache cache-key construction time. The hook receives
+per-request `request_configs` plus key-construction context and returns updated
+configs before LMCache converts `lmcache.tag.*` entries into `CacheEngineKey`
+tags.
+
+The motivating use case is source-freshness metadata for KV cache reuse:
+applications can attach a freshness capability to a request, have that
+capability become part of the LMCache key identity, and prevent stale source
+data from reusing persisted KV blocks.
+
+## Patch Contents
+
+- Adds request-config hook loading and invocation in
+  `lmcache.v1.token_database.ChunkedTokenDatabase.process_tokens`.
+- Preserves existing key behavior when the hook env var is unset.
+- Persists and reloads local disk key metadata sidecars so tagged cache keys
+  survive LMCache restart/reload boundaries.
+- Adds a sync `RedisConnector.batched_contains()` surface matching
+  `RemoteBackend.batched_contains()` expectations, implemented on the existing
+  async Redis metadata-prefix path.
+- Adds upstream-shaped tests covering:
+  - no engine monkeypatching for lookup/store/retrieve,
+  - real `LocalCPUBackend`,
+  - real `LocalDiskBackend` restart/reload,
+  - Redis connector sync batched-prefix contains behavior.
+
+## Local Validation
+
+```powershell
+$old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
+  python -m uv run --no-project --python 3.12 `
+    --with pytest --with torch --with numba --with redis --with requests `
+    --with prometheus-client --with py-cpuinfo --with sortedcontainers `
+    --with aiohttp --with aiofile --with aiofiles --with pyzmq --with msgspec `
+    --with transformers --with pyyaml --with numpy --with psutil `
+    python -m pytest tests\v1\test_request_configs_hook.py -q
+} finally { $env:PYTHONPATH=$old }
+```
+
+Result:
+
+```text
+4 passed in 7.70s
+```
+
+The Locality patch-candidate proof also applies this patch to a temporary
+archive of upstream LMCache and verifies fresh-vs-stale behavior without
+monkeypatching `LMCacheEngine.lookup`, `LMCacheEngine.store`,
+`LMCacheEngine.retrieve`, or `StorageManager.batched_contains`.
+
+Current synthetic key-boundary sample:
+
+- Baseline key construction: `1.015` us/key.
+- Hooked capability key construction: `1.767` us/key.
+- Added hook overhead: `0.752` us/key.
+
+These are key-construction microbenchmarks only, not serving throughput claims.
+
+## Modal vLLM/LMCache Evidence
+
+The patch has also been exercised under real vLLM + LMCache traffic on Modal L4
+with `Qwen/Qwen2.5-1.5B-Instruct`.
+
+Direct Redis restart stress run:
+
+- Modal run: `https://modal.com/apps/lootcopper/main/ap-hw7FiAKvdKZO4xhk7Ic4o1`
+- Storage backend: `redis://127.0.0.1:6379`
+- Restart boundary: stop vLLM after warm store, keep Redis alive, restart vLLM
+- Fresh requests: `96/96` OK
+- Stale requests with `lmcache.skip_save=true`: `96/96` OK
+- Concurrency: `24`
+- Fresh LMCache hit tokens: `294912`
+- Stale LMCache hit tokens: `0`
+- Fresh-after-stale hit tokens: `12288`
+- Redis artifacts: `12` `kv_bytes` keys and `12` `metadata` keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key
+  created.
+
+Machine-check command:
+
+```powershell
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis_stress `
+  --require-restart `
+  --min-fresh-requests 96 `
+  --min-stale-requests 96 `
+  --min-concurrency 24 `
+  --strict
+```
+
+## Non-Claims
+
+- This is not merged upstream.
+- This is not a production-scale multi-GPU benchmark.
+- The Modal runs are bounded correctness evidence, not statistically repeated
+  throughput studies.
+- The hook is opt-in; unset deployments keep existing key-construction behavior.
+

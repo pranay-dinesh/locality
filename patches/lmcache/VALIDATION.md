@@ -252,6 +252,31 @@ Current Modal vLLM/LMCache direct Redis remote-backend restart evidence:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
   created.
 
+Current Modal vLLM/LMCache direct Redis remote-backend stress evidence:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --storage-backend redis
+  --restart-after-warm`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-hw7FiAKvdKZO4xhk7Ic4o1`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783550758.zip`.
+- Workload: same direct `redis://127.0.0.1:6379` RemoteBackend restart setup,
+  but with 96 fresh requests, 96 stale requests with `lmcache.skip_save=true`,
+  and concurrency `24`.
+- Post-restart fresh Redis stress burst: `96/96` succeeded, `294912` total
+  LMCache hit tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT p50/p95
+  `6584.04/6944.51` ms, latency p50/p95 `7286.44/7630.75` ms.
+- Post-restart stale Redis stress burst with skip-save: `96/96` succeeded, `0`
+  total LMCache hit tokens, p50/p95 hit tokens per lookup `0/0`, TTFT p50/p95
+  `892.90/4102.95` ms, latency p50/p95 `5492.84/8687.05` ms.
+- Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`.
+- Redis artifacts after the stress run: `24` remote keys, split into `12`
+  `kv_bytes` keys and `12` `metadata` keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
+  created.
+
 Remote-backend nuance: upstream LMCache at `2ef005d9` had a Python `redis://`
 connector, but its lookup path was weaker for this proof because
 `RedisConnector` did not expose the synchronous `support_batched_contains`
@@ -303,9 +328,18 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-stale-requests 24 `
   --min-concurrency 8 `
   --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis_stress `
+  --require-restart `
+  --min-fresh-requests 96 `
+  --min-stale-requests 96 `
+  --min-concurrency 24 `
+  --strict
 ```
 
-All four checks passed on July 8, 2026. The verifier reads `summary.json`,
+All five checks passed on July 8, 2026. The verifier reads `summary.json`,
 `server_events.jsonl`, and the post-restart vLLM logs from each archive and
 fails unless fresh traffic hits LMCache, stale traffic hits `0` tokens, stale
 traffic performs no retrieve/store, fresh-after-stale still hits, storage

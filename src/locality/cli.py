@@ -4340,6 +4340,10 @@ def _print_stale_kv_lmcache_dossier_report(
             "Persistence Acceptance",
             str(component_status.get("lmcache_persistence_acceptance", "")),
         )
+        table.add_row(
+            "Upstream Patch Candidate",
+            str(component_status.get("lmcache_upstream_patch_candidate", "")),
+        )
     claim = payload.get("claim", {})
     if isinstance(claim, dict):
         summary = claim.get("summary", {})
@@ -4349,6 +4353,14 @@ def _print_stale_kv_lmcache_dossier_report(
             table.add_row(
                 "Stale Denied After Restart",
                 str(summary.get("stale_denied_after_restart_count", 0)),
+            )
+            table.add_row(
+                "Modal Redis Stress Fresh Hits",
+                str(summary.get("modal_redis_stress_fresh_hit_tokens", 0)),
+            )
+            table.add_row(
+                "Modal Redis Stress Stale Hits",
+                str(summary.get("modal_redis_stress_stale_hit_tokens", 0)),
             )
             table.add_row("Unsafe Restored Reads", str(summary.get("unsafe_restored_read_count", 0)))
     console.print(table)

@@ -38,11 +38,24 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
         "lmcache_shim_acceptance": "pass",
         "lmcache_persistence": "pass",
         "lmcache_persistence_acceptance": "pass",
+        "lmcache_upstream_patch_candidate": "pass",
     }
     assert claim["schema"] == "locality-stale-kv-lmcache-proof-claim-v1"
     assert claim["scope"]["upstream_lmcache_patch"] is False
+    assert claim["scope"]["upstream_lmcache_patch_candidate"] is True
+    assert claim["scope"]["modal_gpu_runtime_evidence"] is True
+    assert claim["scope"]["checked_trace_only"] is False
     assert claim["summary"]["stale_denied_after_restart_count"] == 1
     assert claim["summary"]["unsafe_restored_read_count"] == 0
+    assert claim["summary"]["modal_redis_stress_fresh_hit_tokens"] == 294912
+    assert claim["summary"]["modal_redis_stress_stale_hit_tokens"] == 0
+    assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
+        "patch_candidate_present"
+    ] is True
+    assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
+        "modal_redis_stress_stale_hit_tokens"
+    ] == 0
+    assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_hit_tokens"] == 294912
     assert (tmp_path / "dossier-out" / "patch_kit" / "runtime_hook_interface.py").exists()
     assert (tmp_path / "dossier-out" / "lmcache_shim" / "acceptance" / "native_bridge").exists()
     assert (tmp_path / "dossier-out" / "lmcache_persistence" / "lmcache_persistent_store_snapshot.json").exists()

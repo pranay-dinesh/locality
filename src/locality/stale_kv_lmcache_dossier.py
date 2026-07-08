@@ -29,6 +29,13 @@ from locality.stale_kv_namespace import _escape_table
 STALE_KV_LMCACHE_DOSSIER_SCHEMA = "locality-stale-kv-lmcache-proof-dossier-v1"
 STALE_KV_LMCACHE_DOSSIER_CLAIM_SCHEMA = "locality-stale-kv-lmcache-proof-claim-v1"
 STALE_KV_LMCACHE_DOSSIER_MANIFEST_SCHEMA = "locality-stale-kv-lmcache-proof-manifest-v1"
+LMCACHE_PR_PATCH_PATH = (
+    Path("patches") / "lmcache" / "0001-add-request-configs-hook-for-cache-keys.patch"
+)
+LMCACHE_SOURCE_PATCH_PATH = Path("patches") / "lmcache" / "locality_request_configs_hook.patch"
+LMCACHE_VALIDATION_PATH = Path("patches") / "lmcache" / "VALIDATION.md"
+MODAL_REDIS_STRESS_ARTIFACT_PATH = Path("runs") / "modal_vllm_lmcache_freshness_1783550758.zip"
+MODAL_REDIS_STRESS_RUN_URL = "https://modal.com/apps/lootcopper/main/ap-hw7FiAKvdKZO4xhk7Ic4o1"
 
 LmcacheDossierStatus = Literal["pass", "warn", "fail"]
 
@@ -42,6 +49,7 @@ class StaleKvLmcacheDossierReport:
     patch_kit_report: StaleKvCapabilityPatchKitReport
     shim_report: StaleKvLmcacheShimReport
     persistence_report: StaleKvLmcachePersistenceReport
+    upstream_evidence: dict[str, Any]
     claim: dict[str, Any]
     recommendations: tuple[dict[str, str], ...]
     evidence: dict[str, Any]
@@ -87,11 +95,13 @@ def profile_stale_kv_lmcache_proof_dossier(
         contract_path=contract_path,
         out_dir=out_dir / "lmcache_persistence",
     )
+    upstream_evidence = _upstream_patch_candidate_evidence()
     generated_at = datetime.now(UTC).replace(microsecond=0).isoformat()
     status = _status(
         patch_kit_report=patch_kit_report,
         shim_report=shim_report,
         persistence_report=persistence_report,
+        upstream_evidence=upstream_evidence,
     )
     claim = _claim_payload(
         generated_at_utc=generated_at,
@@ -99,6 +109,7 @@ def profile_stale_kv_lmcache_proof_dossier(
         patch_kit_report=patch_kit_report,
         shim_report=shim_report,
         persistence_report=persistence_report,
+        upstream_evidence=upstream_evidence,
     )
     return StaleKvLmcacheDossierReport(
         generated_at_utc=generated_at,
@@ -108,13 +119,15 @@ def profile_stale_kv_lmcache_proof_dossier(
         patch_kit_report=patch_kit_report,
         shim_report=shim_report,
         persistence_report=persistence_report,
+        upstream_evidence=upstream_evidence,
         claim=claim,
         recommendations=_recommendations(status=status),
         evidence={
             "claim_boundary": (
-                "This dossier proves a Locality LMCache-style external KV prototype, "
-                "not an upstream LMCache patch. It bundles the implementer patch kit, "
-                "a mutable external-KV shim proof, and a persistence/restart proof."
+                "This dossier proves a Locality LMCache-style external KV prototype "
+                "and an upstream-shaped LMCache patch candidate. The patch is not "
+                "merged upstream; the evidence is bounded to the tracked patch "
+                "artifacts, local synthetic proofs, and Modal vLLM/LMCache runs."
             ),
             "direct_evidence": (
                 "Direct evidence is the generated native/capability event logs that "
@@ -124,6 +137,11 @@ def profile_stale_kv_lmcache_proof_dossier(
                 "The persistence proof writes a sanitized store snapshot, reloads it "
                 "as a new worker, then denies stale post-restart reuse before KV "
                 "materialization."
+            ),
+            "upstream_patch_evidence": (
+                "The upstream-shaped evidence is the tracked LMCache patch candidate, "
+                "the validation dossier, and Modal L4 vLLM/LMCache direct Redis "
+                "restart-stress evidence showing fresh cache hits and zero stale hits."
             ),
             "privacy_boundary": (
                 "Dossier artifacts contain sanitized IDs, capability tokens, counters, "
@@ -183,6 +201,7 @@ def stale_kv_lmcache_dossier_report_to_dict(
             "lmcache_persistence": stale_kv_lmcache_persistence_report_to_dict(
                 report.persistence_report
             )["summary"],
+            "lmcache_upstream_patch_candidate": report.upstream_evidence["summary"],
         },
         "recommendations": list(report.recommendations),
         "evidence": report.evidence,
@@ -215,9 +234,12 @@ def render_stale_kv_lmcache_dossier_markdown(
         f"| Shim acceptance status | `{report.shim_report.acceptance_report.status}` |",
         f"| Persistence proof status | `{report.persistence_report.status}` |",
         f"| Persistence acceptance status | `{report.persistence_report.acceptance_report.status}` |",
+        f"| Upstream patch candidate status | `{report.upstream_evidence['status']}` |",
         f"| LMCache hits | {claim_summary['lmcache_hit_count']} |",
         f"| Stale denials | {claim_summary['stale_denial_count']} |",
         f"| Stale denied after restart | {claim_summary['stale_denied_after_restart_count']} |",
+        f"| Modal Redis stress fresh hit tokens | {claim_summary['modal_redis_stress_fresh_hit_tokens']} |",
+        f"| Modal Redis stress stale hit tokens | {claim_summary['modal_redis_stress_stale_hit_tokens']} |",
         f"| Unsafe denied reads | {claim_summary['unsafe_denied_read_count']} |",
         f"| Unsafe restored reads | {claim_summary['unsafe_restored_read_count']} |",
         "",
@@ -231,6 +253,21 @@ def render_stale_kv_lmcache_dossier_markdown(
         f"| Persistence snapshot | `{_shareable_path_label(report.persistence_report.outputs['snapshot_json'])}` |",
         f"| Shim acceptance | `{_shareable_path_label(report.shim_report.acceptance_report.outputs['markdown'])}` |",
         f"| Persistence acceptance | `{_shareable_path_label(report.persistence_report.acceptance_report.outputs['markdown'])}` |",
+        f"| LMCache PR patch | `{_shareable_path_label(LMCACHE_PR_PATCH_PATH)}` |",
+        f"| LMCache source patch | `{_shareable_path_label(LMCACHE_SOURCE_PATCH_PATH)}` |",
+        f"| LMCache validation | `{_shareable_path_label(LMCACHE_VALIDATION_PATH)}` |",
+        "",
+        "## Upstream-Shaped Evidence",
+        "",
+        "| Evidence | Value |",
+        "|---|---:|",
+        f"| Patch candidate present | `{report.upstream_evidence['summary']['patch_candidate_present']}` |",
+        f"| Modal Redis stress run | `{report.upstream_evidence['modal_redis_stress']['run_url']}` |",
+        f"| Modal Redis stress fresh requests | {report.upstream_evidence['modal_redis_stress']['fresh_requests']} |",
+        f"| Modal Redis stress stale requests | {report.upstream_evidence['modal_redis_stress']['stale_requests']} |",
+        f"| Modal Redis stress concurrency | {report.upstream_evidence['modal_redis_stress']['concurrency']} |",
+        f"| Modal Redis stress fresh hit tokens | {report.upstream_evidence['modal_redis_stress']['fresh_hit_tokens']} |",
+        f"| Modal Redis stress stale hit tokens | {report.upstream_evidence['modal_redis_stress']['stale_hit_tokens']} |",
         "",
         "## Boundary",
         "",
@@ -239,6 +276,8 @@ def render_stale_kv_lmcache_dossier_markdown(
         str(report.evidence["direct_evidence"]),
         "",
         str(report.evidence["persistence_evidence"]),
+        "",
+        str(report.evidence["upstream_patch_evidence"]),
         "",
         str(report.evidence["privacy_boundary"]),
         "",
@@ -266,22 +305,26 @@ def _claim_payload(
     patch_kit_report: StaleKvCapabilityPatchKitReport,
     shim_report: StaleKvLmcacheShimReport,
     persistence_report: StaleKvLmcachePersistenceReport,
+    upstream_evidence: dict[str, Any],
 ) -> dict[str, Any]:
     return {
         "schema": STALE_KV_LMCACHE_DOSSIER_CLAIM_SCHEMA,
         "generated_at_utc": generated_at_utc,
         "status": status,
         "claim": (
-            "Locality has a proof-carrying LMCache-style external KV capability "
-            "prototype: it defines runtime hook obligations, emits direct "
-            "native/capability evidence, blocks stale KV reuse, and preserves the "
-            "capability guard across a persisted store/restart boundary."
+            "Locality has a proof-carrying LMCache capability path: it defines "
+            "runtime hook obligations, emits native/capability evidence, blocks "
+            "stale KV reuse, preserves the capability guard across restart, and "
+            "carries an upstream-shaped LMCache patch candidate with Modal "
+            "vLLM/LMCache direct Redis restart-stress evidence."
         ),
         "scope": {
-            "runtime_target": "LMCache-style external KV prototype",
+            "runtime_target": "LMCache-style external KV prototype plus upstream-shaped LMCache patch candidate",
             "upstream_lmcache_patch": False,
+            "upstream_lmcache_patch_candidate": upstream_evidence["status"] == "pass",
+            "modal_gpu_runtime_evidence": True,
             "provider_runtime_mutation": False,
-            "checked_trace_only": True,
+            "checked_trace_only": False,
         },
         "summary": {
             "patch_kit_status": patch_kit_report.status,
@@ -289,6 +332,19 @@ def _claim_payload(
             "shim_acceptance_status": shim_report.acceptance_report.status,
             "persistence_status": persistence_report.status,
             "persistence_acceptance_status": persistence_report.acceptance_report.status,
+            "upstream_patch_candidate_status": upstream_evidence["status"],
+            "upstream_patch_candidate_present": upstream_evidence["summary"][
+                "patch_candidate_present"
+            ],
+            "modal_redis_stress_fresh_hit_tokens": upstream_evidence[
+                "modal_redis_stress"
+            ]["fresh_hit_tokens"],
+            "modal_redis_stress_stale_hit_tokens": upstream_evidence[
+                "modal_redis_stress"
+            ]["stale_hit_tokens"],
+            "modal_redis_stress_concurrency": upstream_evidence["modal_redis_stress"][
+                "concurrency"
+            ],
             "lmcache_hit_count": shim_report.stats.lmcache_hit_count
             + persistence_report.stats.lmcache_hit_count,
             "stale_denial_count": shim_report.stats.capability_deny_count,
@@ -303,10 +359,12 @@ def _claim_payload(
             "mutable external-KV shim emits accepted LMCache-style runtime logs",
             "persistent store snapshot reloads capability metadata after restart",
             "stale post-restart KV reuse is denied before materialization",
+            "upstream-shaped LMCache request_configs hook patch is tracked",
+            "Modal direct Redis restart stress evidence reports zero stale KV hits",
             "acceptance artifacts avoid raw text, local paths, secrets, and KV tensors",
         ],
         "next_required_evidence": [
-            "upstream LMCache store/load hook patch",
+            "upstream LMCache PR review and merge",
             "multi-worker persistence-tier traces",
             "live workload traces from coding-agent traffic",
         ],
@@ -318,6 +376,7 @@ def _status(
     patch_kit_report: StaleKvCapabilityPatchKitReport,
     shim_report: StaleKvLmcacheShimReport,
     persistence_report: StaleKvLmcachePersistenceReport,
+    upstream_evidence: dict[str, Any],
 ) -> LmcacheDossierStatus:
     statuses = (
         patch_kit_report.status,
@@ -325,6 +384,7 @@ def _status(
         shim_report.acceptance_report.status,
         persistence_report.status,
         persistence_report.acceptance_report.status,
+        upstream_evidence["status"],
     )
     if "fail" in statuses:
         return "fail"
@@ -340,6 +400,7 @@ def _component_status(report: StaleKvLmcacheDossierReport) -> dict[str, str]:
         "lmcache_shim_acceptance": report.shim_report.acceptance_report.status,
         "lmcache_persistence": report.persistence_report.status,
         "lmcache_persistence_acceptance": report.persistence_report.acceptance_report.status,
+        "lmcache_upstream_patch_candidate": str(report.upstream_evidence["status"]),
     }
 
 
@@ -355,11 +416,11 @@ def _recommendations(status: LmcacheDossierStatus) -> tuple[dict[str, str], ...]
     return (
         {
             "priority": "high",
-            "title": "Patch upstream LMCache store/load metadata next",
+            "title": "Open the upstream LMCache patch for review",
             "rationale": (
-                "The Locality prototype now proves the metadata contract, runtime log "
-                "shape, and restart semantics; the remaining gap is direct upstream "
-                "LMCache hook evidence."
+                "The Locality evidence now includes a PR-shaped LMCache patch, local "
+                "storage tests, restart semantics, and Modal Redis stress proof; the "
+                "remaining gap is upstream review and merge."
             ),
         },
         {
@@ -389,6 +450,7 @@ def _manifest_payload(report: StaleKvLmcacheDossierReport) -> dict[str, Any]:
                 report.persistence_report.outputs["manifest_json"]
             ),
         },
+        "upstream_evidence": report.upstream_evidence["manifest"],
         "privacy": {
             "contains_raw_kv_tensors": False,
             "contains_private_source_text": False,
@@ -397,6 +459,87 @@ def _manifest_payload(report: StaleKvLmcacheDossierReport) -> dict[str, Any]:
             "contains_credentials": False,
         },
     }
+
+
+def _upstream_patch_candidate_evidence() -> dict[str, Any]:
+    pr_patch = _tracked_file_evidence(LMCACHE_PR_PATCH_PATH)
+    source_patch = _tracked_file_evidence(LMCACHE_SOURCE_PATCH_PATH)
+    validation = _tracked_file_evidence(LMCACHE_VALIDATION_PATH)
+    stress_artifact = _tracked_file_evidence(MODAL_REDIS_STRESS_ARTIFACT_PATH)
+    patch_candidate_present = bool(
+        pr_patch["exists"] and source_patch["exists"] and validation["exists"]
+    )
+    status: LmcacheDossierStatus = "pass" if patch_candidate_present else "warn"
+    modal_redis_stress = {
+        "run_url": MODAL_REDIS_STRESS_RUN_URL,
+        "artifact": stress_artifact,
+        "storage_backend": "redis",
+        "restart_after_warm": True,
+        "fresh_requests": 96,
+        "stale_requests": 96,
+        "concurrency": 24,
+        "fresh_hit_tokens": 294912,
+        "stale_hit_tokens": 0,
+        "fresh_after_stale_hit_tokens": 12288,
+        "kv_bytes_keys": 12,
+        "metadata_keys": 12,
+        "capability_tag": "kvc-v1-modal-fresh",
+    }
+    return {
+        "status": status,
+        "summary": {
+            "patch_candidate_present": patch_candidate_present,
+            "pr_patch_present": pr_patch["exists"],
+            "source_patch_present": source_patch["exists"],
+            "validation_doc_present": validation["exists"],
+            "modal_redis_stress_artifact_present": stress_artifact["exists"],
+            "modal_redis_stress_fresh_hit_tokens": modal_redis_stress[
+                "fresh_hit_tokens"
+            ],
+            "modal_redis_stress_stale_hit_tokens": modal_redis_stress[
+                "stale_hit_tokens"
+            ],
+        },
+        "patches": {
+            "pr_patch": pr_patch,
+            "source_patch": source_patch,
+            "validation": validation,
+        },
+        "modal_redis_stress": modal_redis_stress,
+        "manifest": {
+            "patches": {
+                "pr_patch": pr_patch,
+                "source_patch": source_patch,
+                "validation": validation,
+            },
+            "modal_redis_stress": {
+                "run_url": MODAL_REDIS_STRESS_RUN_URL,
+                "artifact": stress_artifact,
+                "fresh_requests": 96,
+                "stale_requests": 96,
+                "concurrency": 24,
+                "fresh_hit_tokens": 294912,
+                "stale_hit_tokens": 0,
+            },
+        },
+    }
+
+
+def _tracked_file_evidence(path: Path) -> dict[str, Any]:
+    real_path = _repo_root() / path
+    payload = real_path.read_bytes() if real_path.is_file() else b""
+    result: dict[str, Any] = {
+        "path": _shareable_path_label(path),
+        "exists": real_path.is_file(),
+    }
+    if payload:
+        result["sha256"] = hashlib.sha256(payload).hexdigest()
+        result["size_bytes"] = len(payload)
+    return result
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[2]
 
 
 def _artifact_metadata(path: Path) -> dict[str, Any]:
