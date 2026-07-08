@@ -121,9 +121,41 @@ Current Modal vLLM/LMCache GPU traffic evidence:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability disk artifact
   was created.
 
-This is the first GPU-backed vLLM/LMCache traffic evidence for the patch. It is
-still a single bounded Modal L4 run, not a statistically repeated throughput
-benchmark or production-scale multi-GPU claim.
+Current Modal vLLM/LMCache GPU restart evidence:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --restart-after-warm`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-wj99PAd7lK5xufbBth7dW4`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783536981.zip`.
+- Workload: warm one fresh request, observe disk metadata, stop vLLM, restart
+  vLLM over the same LMCache disk directory, then send 48 fresh requests, 48
+  stale requests with `lmcache.skip_save=true`, and 4 fresh-after-stale
+  requests. The post-restart heavy phases used concurrency `12`, model
+  `Qwen/Qwen2.5-1.5B-Instruct`, and a repeated prefix producing `3072`
+  reusable LMCache hit tokens per fresh request.
+- Restart boundary: warm vLLM PID `4` stored `3072` tokens, LMCache disk flush
+  was observed with `12` data files and `12` metadata sidecars, warm vLLM PID
+  `4` was stopped, and post-restart vLLM PID `216` was started.
+- LMCache reload evidence: the post-restart vLLM log reports
+  `Loaded 12 local disk cache metadata sidecars` before the fresh burst.
+- Post-restart fresh burst: `48/48` succeeded, `147456` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT p50/p95
+  `179.04/325.60` ms, latency p50/p95 `758.63/875.94` ms.
+- Post-restart stale burst with skip-save: `48/48` succeeded, `0` total LMCache
+  hit tokens, p50/p95 hit tokens per lookup `0/0`, TTFT p50/p95
+  `664.80/2000.11` ms, latency p50/p95 `2813.02/4107.70` ms.
+- Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `3072/3072`, showing stale traffic did
+  not poison or evict the persisted fresh-capability cache path.
+- Disk artifacts after the run: `12` data files and `12` sidecar metadata files,
+  all under `locality_capability%kvc-v1-modal-fresh`; no stale-capability disk
+  artifact was created.
+
+These are the first GPU-backed vLLM/LMCache traffic and restart evidence for the
+patch. They are still bounded Modal L4 runs, not statistically repeated
+throughput benchmarks or production-scale multi-GPU claims.
 
 Supported-Python upstream test validation:
 

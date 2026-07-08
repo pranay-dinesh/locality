@@ -95,6 +95,8 @@ def run_cloud_lmcache_freshness_probe(
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.72,
     startup_timeout_sec: int = 1200,
+    restart_after_warm: bool = False,
+    disk_flush_timeout_sec: int = 120,
 ) -> bytes:
     import io
     import json
@@ -126,7 +128,10 @@ def run_cloud_lmcache_freshness_probe(
         encoding="utf-8",
     )
 
-    vllm_log = run_root / "vllm.log"
+    vllm_logs: list[Path] = []
+    server_events: list[dict[str, object]] = []
+    first_vllm_log = run_root / ("vllm_warm.log" if restart_after_warm else "vllm.log")
+    vllm_logs.append(first_vllm_log)
     env = {
         **__import__("os").environ,
         "PYTHONPATH": (
@@ -141,9 +146,17 @@ def run_cloud_lmcache_freshness_probe(
         model=model,
         max_model_len=max_model_len,
         gpu_memory_utilization=gpu_memory_utilization,
-        log_path=vllm_log,
+        log_path=first_vllm_log,
         env=env,
         startup_timeout_sec=startup_timeout_sec,
+    )
+    server_events.append(
+        {
+            "event_type": "vllm_start",
+            "boundary": "warm",
+            "pid": getattr(process, "pid", None),
+            "log_file": first_vllm_log.name,
+        }
     )
 
     base_url = f"http://127.0.0.1:{VLLM_PORT}"
@@ -167,6 +180,50 @@ def run_cloud_lmcache_freshness_probe(
             skip_save=False,
         )
         metrics["after_warm"] = _metrics_snapshot(base_url)
+        if restart_after_warm:
+            flush_observation = _wait_for_disk_artifacts(
+                run_root / "lmcache-disk",
+                timeout_sec=disk_flush_timeout_sec,
+            )
+            server_events.append(
+                {
+                    "event_type": "lmcache_disk_flush_observed",
+                    "boundary": "after_warm",
+                    **flush_observation,
+                }
+            )
+            if flush_observation.get("observed") is not True:
+                raise RuntimeError(
+                    "LMCache disk metadata was not observed before restart: "
+                    f"{flush_observation}"
+                )
+            _stop_process(process)
+            server_events.append(
+                {
+                    "event_type": "vllm_stop",
+                    "boundary": "after_warm",
+                    "pid": getattr(process, "pid", None),
+                }
+            )
+            restart_vllm_log = run_root / "vllm_after_restart.log"
+            vllm_logs.append(restart_vllm_log)
+            process = _start_vllm(
+                model=model,
+                max_model_len=max_model_len,
+                gpu_memory_utilization=gpu_memory_utilization,
+                log_path=restart_vllm_log,
+                env=env,
+                startup_timeout_sec=startup_timeout_sec,
+            )
+            server_events.append(
+                {
+                    "event_type": "vllm_start",
+                    "boundary": "after_restart",
+                    "pid": getattr(process, "pid", None),
+                    "log_file": restart_vllm_log.name,
+                }
+            )
+            metrics["after_restart_before_fresh_burst"] = _metrics_snapshot(base_url)
         phase_results["fresh_burst"] = _run_phase(
             base_url=base_url,
             model=model,
@@ -204,9 +261,18 @@ def run_cloud_lmcache_freshness_probe(
         )
         metrics["after_fresh_after_stale"] = _metrics_snapshot(base_url)
     finally:
+        final_pid = getattr(process, "pid", None)
         _stop_process(process)
+        server_events.append(
+            {
+                "event_type": "vllm_stop",
+                "boundary": "final",
+                "pid": final_pid,
+            }
+        )
 
-    log_events = _parse_lmcache_log_events(vllm_log)
+    combined_vllm_log = _write_combined_vllm_log(run_root, vllm_logs)
+    log_events = _parse_lmcache_log_events(combined_vllm_log)
     disk_artifacts = _summarize_disk_artifacts(run_root / "lmcache-disk")
     summary = {
         "schema": "locality-modal-vllm-lmcache-freshness-traffic-v1",
@@ -221,6 +287,10 @@ def run_cloud_lmcache_freshness_probe(
         "max_tokens": max_tokens,
         "max_model_len": max_model_len,
         "gpu_memory_utilization": gpu_memory_utilization,
+        "restart_after_warm": restart_after_warm,
+        "server_restart_count": 1 if restart_after_warm else 0,
+        "server_events": server_events,
+        "vllm_log_files": [path.name for path in vllm_logs if path.exists()],
         "phase_summaries": {
             phase: _summarize_phase(rows) for phase, rows in phase_results.items()
         },
@@ -258,9 +328,13 @@ def run_cloud_lmcache_freshness_probe(
         "".join(json.dumps(row, sort_keys=True) + "\n" for row in log_events),
         encoding="utf-8",
     )
+    (run_root / "server_events.jsonl").write_text(
+        "".join(json.dumps(row, sort_keys=True) + "\n" for row in server_events),
+        encoding="utf-8",
+    )
     (run_root / "prompt.txt").write_text(prompt, encoding="utf-8")
-    if vllm_log.exists():
-        shutil.copy2(vllm_log, run_root / "vllm_final.log")
+    if combined_vllm_log.exists():
+        shutil.copy2(combined_vllm_log, run_root / "vllm_final.log")
 
     zip_buffer = io.BytesIO()
     with zipfile.ZipFile(zip_buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -481,6 +555,37 @@ def _metric_deltas(snapshots: dict[str, dict[str, float]]) -> dict[str, dict[str
             if key.startswith("lmcache")
         }
     return deltas
+
+
+def _wait_for_disk_artifacts(path: Path, *, timeout_sec: int) -> dict[str, object]:
+    deadline = time.monotonic() + timeout_sec
+    last_summary = _summarize_disk_artifacts(path)
+    while time.monotonic() < deadline:
+        last_summary = _summarize_disk_artifacts(path)
+        if int(last_summary.get("metadata_files", 0)) > 0:
+            return {
+                "observed": True,
+                "timeout_sec": timeout_sec,
+                **last_summary,
+            }
+        time.sleep(1)
+    return {
+        "observed": False,
+        "timeout_sec": timeout_sec,
+        **last_summary,
+    }
+
+
+def _write_combined_vllm_log(run_root: Path, log_paths: list[Path]) -> Path:
+    combined_path = run_root / "vllm_combined.log"
+    parts: list[str] = []
+    for log_path in log_paths:
+        if not log_path.exists():
+            continue
+        parts.append(f"\n===== {log_path.name} =====\n")
+        parts.append(log_path.read_text(encoding="utf-8", errors="replace"))
+    combined_path.write_text("".join(parts), encoding="utf-8")
+    return combined_path
 
 
 def _parse_lmcache_log_events(log_path: Path) -> list[dict[str, object]]:
@@ -704,6 +809,7 @@ def main(
     max_tokens: int = 32,
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.72,
+    restart_after_warm: bool = False,
 ) -> None:
     zip_bytes = run_cloud_lmcache_freshness_probe.remote(
         model=model,
@@ -714,6 +820,7 @@ def main(
         max_tokens=max_tokens,
         max_model_len=max_model_len,
         gpu_memory_utilization=gpu_memory_utilization,
+        restart_after_warm=restart_after_warm,
     )
     output_dir = Path("runs")
     output_dir.mkdir(parents=True, exist_ok=True)
