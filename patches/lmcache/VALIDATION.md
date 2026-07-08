@@ -182,6 +182,36 @@ These are the first GPU-backed vLLM/LMCache traffic, restart, and stress
 evidence for the patch. They are still bounded Modal L4 runs, not statistically
 repeated throughput benchmarks or production-scale multi-GPU claims.
 
+Machine-checkable Modal evidence validation:
+
+```powershell
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783536981.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_restart `
+  --require-restart `
+  --min-fresh-requests 48 `
+  --min-stale-requests 48 `
+  --min-concurrency 12 `
+  --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783537516.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_stress `
+  --require-restart `
+  --min-fresh-requests 96 `
+  --min-stale-requests 96 `
+  --min-concurrency 24 `
+  --strict
+```
+
+Both checks passed on July 8, 2026. The verifier reads `summary.json`,
+`server_events.jsonl`, and the post-restart vLLM logs from each archive and
+fails unless fresh traffic hits LMCache, stale traffic hits `0` tokens, stale
+traffic performs no retrieve/store, fresh-after-stale still hits, disk artifacts
+carry only the fresh Locality capability tag, and the restart evidence includes
+LMCache disk flush, vLLM stop/start, and `Loaded 12 local disk cache metadata
+sidecars`.
+
 Supported-Python upstream test validation:
 
 ```powershell

@@ -1,0 +1,198 @@
+from __future__ import annotations
+
+import json
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from typer.testing import CliRunner
+
+from locality.cli import app
+from locality.stale_kv_lmcache_modal_evidence import (
+    validate_modal_lmcache_freshness_evidence,
+)
+
+
+def test_modal_lmcache_evidence_check_accepts_restart_zip(tmp_path: Path) -> None:
+    archive_path = _write_evidence_zip(tmp_path / "evidence.zip")
+
+    report = validate_modal_lmcache_freshness_evidence(
+        evidence_path=archive_path,
+        out_dir=tmp_path / "check",
+        require_restart=True,
+        min_fresh_requests=96,
+        min_stale_requests=96,
+        min_concurrency=24,
+    )
+
+    assert report.status == "pass"
+    assert report.summary_member == "runs/modal_lmcache_unit/summary.json"
+    assert report.metrics["fresh_hit_tokens"] == 294912
+    assert report.metrics["stale_hit_tokens"] == 0
+    assert (tmp_path / "check" / "stale_kv_lmcache_modal_evidence_check.json").exists()
+
+
+def test_modal_lmcache_evidence_check_rejects_stale_hits(tmp_path: Path) -> None:
+    summary = _summary()
+    summary["lmcache_log_summary"]["stale_burst_skip_save"]["total_lmcache_hit_tokens"] = 3072
+    archive_path = _write_evidence_zip(tmp_path / "bad.zip", summary=summary)
+
+    report = validate_modal_lmcache_freshness_evidence(
+        evidence_path=archive_path,
+        out_dir=tmp_path / "check",
+        require_restart=True,
+        min_fresh_requests=96,
+        min_stale_requests=96,
+        min_concurrency=24,
+    )
+
+    assert report.status == "fail"
+    stale_check = {check.name: check for check in report.checks}["stale-cache-blocked"]
+    assert stale_check.status == "fail"
+    assert "hit_tokens=3072" in stale_check.evidence
+
+
+def test_modal_lmcache_evidence_check_requires_restart_boundary(tmp_path: Path) -> None:
+    summary = _summary()
+    summary["restart_after_warm"] = False
+    summary["server_restart_count"] = 0
+    archive_path = _write_evidence_zip(
+        tmp_path / "no-restart.zip",
+        summary=summary,
+        server_events=[],
+        after_restart_log="",
+    )
+
+    report = validate_modal_lmcache_freshness_evidence(
+        evidence_path=archive_path,
+        out_dir=tmp_path / "check",
+        require_restart=True,
+    )
+
+    assert report.status == "fail"
+    restart_check = {check.name: check for check in report.checks}["restart-boundary"]
+    assert restart_check.status == "fail"
+    assert "restart_after_warm=False" in restart_check.evidence
+
+
+def test_modal_lmcache_evidence_cli_strict_accepts_zip(tmp_path: Path) -> None:
+    archive_path = _write_evidence_zip(tmp_path / "evidence.zip")
+    out_dir = tmp_path / "cli-check"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "stale-kv-lmcache-modal-evidence-check",
+            "--evidence",
+            str(archive_path),
+            "--out",
+            str(out_dir),
+            "--require-restart",
+            "--min-fresh-requests",
+            "96",
+            "--min-stale-requests",
+            "96",
+            "--min-concurrency",
+            "24",
+            "--strict",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Modal LMCache Freshness Evidence" in result.output
+    assert "Fresh Hit Tokens" in result.output
+    assert (out_dir / "stale_kv_lmcache_modal_evidence_check.md").exists()
+
+
+def _write_evidence_zip(
+    path: Path,
+    *,
+    summary: dict[str, Any] | None = None,
+    server_events: list[dict[str, Any]] | None = None,
+    after_restart_log: str | None = None,
+) -> Path:
+    root = "runs/modal_lmcache_unit"
+    events = server_events if server_events is not None else _server_events()
+    log_text = (
+        after_restart_log
+        if after_restart_log is not None
+        else "LMCache INFO: Loaded 12 local disk cache metadata sidecars\n"
+    )
+    with zipfile.ZipFile(path, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"{root}/summary.json", json.dumps(summary or _summary()))
+        archive.writestr(
+            f"{root}/server_events.jsonl",
+            "".join(json.dumps(event) + "\n" for event in events),
+        )
+        archive.writestr(f"{root}/vllm_after_restart.log", log_text)
+    return path
+
+
+def _summary() -> dict[str, Any]:
+    return {
+        "schema": "locality-modal-vllm-lmcache-freshness-traffic-v1",
+        "model": "Qwen/Qwen2.5-1.5B-Instruct",
+        "gpu": "L4",
+        "concurrency": 24,
+        "fresh_requests": 96,
+        "stale_requests": 96,
+        "restart_after_warm": True,
+        "server_restart_count": 1,
+        "capability_checks": {
+            "fresh_capability": "kvc-v1-modal-fresh",
+            "stale_capability": "kvc-v1-modal-stale",
+            "stale_requests_used_skip_save": True,
+        },
+        "lmcache_disk_artifacts": {
+            "data_files": 12,
+            "metadata_files": 12,
+            "capability_tags": {"kvc-v1-modal-fresh": 24},
+        },
+        "phase_summaries": {
+            "fresh_burst": {"ok": 96, "failed": 0},
+            "stale_burst_skip_save": {"ok": 96, "failed": 0},
+            "fresh_after_stale": {"ok": 4, "failed": 0},
+        },
+        "lmcache_log_summary": {
+            "fresh_burst": {
+                "lookup_events": 96,
+                "retrieve_events": 96,
+                "store_events": 0,
+                "total_lmcache_hit_tokens": 294912,
+                "total_retrieved_tokens": 294912,
+                "total_stored_tokens": 0,
+            },
+            "stale_burst_skip_save": {
+                "lookup_events": 96,
+                "retrieve_events": 0,
+                "store_events": 0,
+                "total_lmcache_hit_tokens": 0,
+                "total_retrieved_tokens": 0,
+                "total_stored_tokens": 0,
+            },
+            "fresh_after_stale": {
+                "lookup_events": 4,
+                "retrieve_events": 4,
+                "store_events": 0,
+                "total_lmcache_hit_tokens": 12288,
+                "total_retrieved_tokens": 12288,
+                "total_stored_tokens": 0,
+            },
+        },
+    }
+
+
+def _server_events() -> list[dict[str, Any]]:
+    return [
+        {"event_type": "vllm_start", "boundary": "warm", "pid": 4},
+        {
+            "event_type": "lmcache_disk_flush_observed",
+            "boundary": "after_warm",
+            "observed": True,
+            "data_files": 12,
+            "metadata_files": 12,
+        },
+        {"event_type": "vllm_stop", "boundary": "after_warm", "pid": 4},
+        {"event_type": "vllm_start", "boundary": "after_restart", "pid": 215},
+        {"event_type": "vllm_stop", "boundary": "final", "pid": 215},
+    ]
