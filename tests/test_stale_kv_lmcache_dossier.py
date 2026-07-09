@@ -50,9 +50,9 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert claim["summary"]["modal_redis_stress_fresh_hit_tokens"] == 786432
     assert claim["summary"]["modal_redis_stress_stale_hit_tokens"] == 0
     assert claim["summary"]["modal_redis_stress_concurrency"] == 32
-    assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 6
+    assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 7
     assert claim["summary"]["modal_evidence_matrix_backends"] == ["disk", "redis", "resp"]
-    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 1671168
+    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 2064384
     assert claim["summary"]["modal_evidence_matrix_total_stale_hit_tokens"] == 0
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "patch_candidate_present"
@@ -74,7 +74,24 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_requests"] == 256
     assert manifest["upstream_evidence"]["modal_redis_stress"]["stale_requests"] == 256
     assert manifest["upstream_evidence"]["modal_redis_stress"]["concurrency"] == 32
-    assert manifest["upstream_evidence"]["modal_evidence_matrix"]["artifact_count"] == 6
+    assert manifest["upstream_evidence"]["modal_evidence_matrix"]["artifact_count"] == 7
+    long_context_rows = [
+        row
+        for row in manifest["upstream_evidence"]["modal_evidence_matrix"]["rows"]
+        if row.get("static_context_repetitions") == 160
+    ]
+    assert long_context_rows == [
+        {
+            "concurrency": 16,
+            "fresh_hit_tokens": 393216,
+            "fresh_requests": 64,
+            "max_model_len": 8192,
+            "stale_hit_tokens": 0,
+            "stale_requests": 64,
+            "static_context_repetitions": 160,
+            "storage_backend": "redis",
+        }
+    ]
     assert (tmp_path / "dossier-out" / "patch_kit" / "runtime_hook_interface.py").exists()
     assert (tmp_path / "dossier-out" / "lmcache_shim" / "acceptance" / "native_bridge").exists()
     assert (tmp_path / "dossier-out" / "lmcache_persistence" / "lmcache_persistent_store_snapshot.json").exists()

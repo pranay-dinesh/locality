@@ -94,6 +94,23 @@ Direct Redis restart heavy run:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key
   created.
 
+Direct Redis restart long-context run:
+
+- Modal run: `https://modal.com/apps/lootcopper/main/ap-tkXsUx0MNnHFBF4qLBvDEc`
+- Storage backend: `redis://127.0.0.1:6379`
+- Restart boundary: stop vLLM after warm store, keep Redis alive, restart vLLM
+- Static context repetitions: `160`
+- Max model length: `8192`
+- Fresh requests: `64/64` OK
+- Stale requests with `lmcache.skip_save=true`: `64/64` OK
+- Concurrency: `16`
+- Fresh LMCache hit tokens: `393216`
+- Stale LMCache hit tokens: `0`
+- Fresh-after-stale hit tokens: `24576`
+- Redis artifacts: `24` `kv_bytes` keys and `24` `metadata` keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key
+  created.
+
 Machine-check command:
 
 ```powershell
@@ -104,6 +121,15 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-fresh-requests 256 `
   --min-stale-requests 256 `
   --min-concurrency 32 `
+  --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783555556.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis_long_context `
+  --require-restart `
+  --min-fresh-requests 64 `
+  --min-stale-requests 64 `
+  --min-concurrency 16 `
   --strict
 ```
 
@@ -117,6 +143,7 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --evidence runs\modal_vllm_lmcache_freshness_1783540432.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783553265.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783555556.zip `
   --out reports\stale_kv_lmcache_modal_evidence_matrix `
   --require-restart `
   --min-fresh-requests 24 `
@@ -125,9 +152,9 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --strict
 ```
 
-Matrix result: all six restart artifacts pass; disk, RESP, and direct Redis
+Matrix result: all seven restart artifacts pass; disk, RESP, and direct Redis
 all show fresh LMCache hits and `0` stale hit tokens. Aggregate matrix total:
-`1671168` fresh hit tokens, `0` stale hit tokens.
+`2064384` fresh hit tokens, `0` stale hit tokens.
 
 ## Non-Claims
 
