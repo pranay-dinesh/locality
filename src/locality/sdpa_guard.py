@@ -14,6 +14,7 @@ This is an upstream bug-fix prototype, not a generic autotuner.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any
 
 
@@ -27,6 +28,23 @@ def _torch() -> Any:
     except ImportError as exc:  # pragma: no cover - only when torch extra is absent
         raise RuntimeError("SDPA guard requires the optional 'torch' dependency") from exc
     return torch
+
+
+@lru_cache(maxsize=None)
+def _cuda_compute_capability(device_index: int) -> tuple[int, int]:
+    """Cache immutable device metadata outside per-token dispatch."""
+
+    torch = _torch()
+    major, minor = torch.cuda.get_device_capability(device_index)
+    return int(major), int(minor)
+
+
+@lru_cache(maxsize=1)
+def _runtime_cudnn_version() -> int | None:
+    """Cache the process-wide cuDNN runtime version."""
+
+    version = _torch().backends.cudnn.version()
+    return int(version) if version is not None else None
 
 
 @dataclass(frozen=True)
@@ -155,9 +173,12 @@ def metadata_from_tensors(
 
     torch = _torch()
     device_type = query.device.type
+    device_index = query.device.index
+    if device_type == "cuda" and device_index is None:
+        device_index = torch.cuda.current_device()
     capability = (
-        tuple(torch.cuda.get_device_capability(query.device))
-        if device_type == "cuda" and torch.cuda.is_available()
+        _cuda_compute_capability(device_index)
+        if device_type == "cuda" and device_index is not None and torch.cuda.is_available()
         else None
     )
     dtype = str(query.dtype).removeprefix("torch.")
@@ -165,7 +186,7 @@ def metadata_from_tensors(
     return SDPAMetadata(
         device_type=device_type,
         compute_capability=capability,
-        cudnn_version=torch.backends.cudnn.version(),
+        cudnn_version=_runtime_cudnn_version(),
         dtype=dtype,
         query_shape=tuple(query.shape),
         key_shape=tuple(key.shape),
@@ -245,6 +266,18 @@ def guarded_scaled_dot_product_attention(
         or key.shape[-2] != value.shape[-2]
     )
     if obvious_rejection and not return_decision:
+        return torch.nn.functional.scaled_dot_product_attention(
+            query, key, value, **kwargs
+        )
+
+    query_device_index = query.device.index
+    if query.device.type == "cuda" and query_device_index is None:
+        query_device_index = torch.cuda.current_device()
+    if (
+        query_device_index is not None
+        and _cuda_compute_capability(query_device_index) != (12, 0)
+        and not return_decision
+    ):
         return torch.nn.functional.scaled_dot_product_attention(
             query, key, value, **kwargs
         )
