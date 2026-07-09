@@ -733,7 +733,11 @@ def run_parent(args: argparse.Namespace) -> None:
         "output_dir": str(output_dir.resolve()),
         "raw_files": [path.name for path in raw_paths],
         "summary_file": "summary.json",
-        "estimated_gpu_cost_usd": 0.0,
+        "external_gpu_cost_usd": 0.0,
+        "cost_scope": (
+            "The benchmark process runs on a user-supplied GPU. A hosting wrapper must "
+            "record provider cost separately."
+        ),
         "randomized_arm_order": True,
         "process_starts": args.starts,
         "samples_per_arm_per_start": args.samples,

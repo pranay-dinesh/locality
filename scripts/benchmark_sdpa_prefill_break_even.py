@@ -338,7 +338,7 @@ def _execute_child(args: argparse.Namespace) -> dict[str, Any]:
         dropout_p=0.0,
         enable_gqa=True,
         is_causal=True,
-        plan_is_warm=True,
+        plan_is_warm=prewarm_performed,
     )
     decision = decide_sm120_gqa_cudnn(metadata)
     correctness = {
