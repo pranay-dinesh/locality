@@ -367,8 +367,8 @@ one capability-tagged key, fresh lookup/retrieve both return 256 tokens, and
 stale lookup/retrieve both return 0 tokens. The same proof emits a key-boundary
 microbenchmark for
 `ChunkedTokenDatabase.process_tokens`; the current local sample is 2,000
-iterations, 1.5163 us/key baseline, 3.32685 us/key with the capability hook, and
-1.81055 us/key added overhead. This is key-construction overhead only, not an
+iterations, 1.02885 us/key baseline, 1.7977 us/key with the capability hook, and
+0.76885 us/key added overhead. This is key-construction overhead only, not an
 end-to-end serving throughput metric.
 
 To emit that patch-candidate proof as a repeatable artifact:
@@ -378,16 +378,17 @@ To emit that patch-candidate proof as a repeatable artifact:
 ```
 
 The external LMCache checkout also has a PR-shaped branch,
-`codex/locality-request-configs-hook`, with commit `a433f057`. That commit adds
-the hook plus an upstream regression test at
-`tests/v1/test_request_configs_hook.py`; the exported `0001-...patch` file is
-the format-patch version of that branch commit. The upstream test was validated
-under Python 3.12.13 with real `numba` 0.66.0 installed using
-`uv run --no-project`: `1 passed in 0.87s`. A native editable LMCache install
-was not used on this Windows host because the current LMCache storage extension
-build fails on POSIX/GCC-specific C/C++ symbols (`unistd.h`, `__builtin_*`);
-the hook proof exercises the pure-Python key, store, lookup, and retrieve
-boundaries without GPU or KV tensors.
+`codex/locality-request-configs-hook-origin-dev`, with commit `889823a8` based
+on upstream `origin/dev` commit `495cc9a8`. That commit adds the hook plus
+upstream regression tests at `tests/v1/test_request_configs_hook.py`; the
+exported `0001-...patch` file is the format-patch version of that branch commit.
+The upstream test file was validated under Python 3.12.13 with LMCache's
+`requirements/common.txt` and `requirements/test.txt` via `uv run --no-project`:
+`5 passed in 6.64s`. A native editable LMCache install was not used on this
+Windows host because the current LMCache storage extension build fails on
+POSIX/GCC-specific C/C++ symbols (`unistd.h`, `__builtin_*`); the hook proof
+exercises the pure-Python key, store, lookup, and retrieve boundaries without
+GPU or raw KV tensor artifacts in Locality reports.
 
 To bundle the patch kit, LMCache shim proof, and persistence proof into one
 shareable claim packet:

@@ -35,10 +35,8 @@ data from reusing persisted KV blocks.
 ```powershell
 $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
   python -m uv run --no-project --python 3.12 `
-    --with pytest --with torch --with numba --with redis --with requests `
-    --with prometheus-client --with py-cpuinfo --with sortedcontainers `
-    --with aiohttp --with aiofile --with aiofiles --with pyzmq --with msgspec `
-    --with transformers --with pyyaml --with numpy --with psutil `
+    --with-requirements requirements\common.txt `
+    --with-requirements requirements\test.txt `
     python -m pytest tests\v1\test_request_configs_hook.py -q
 } finally { $env:PYTHONPATH=$old }
 ```
@@ -46,18 +44,23 @@ $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
 Result:
 
 ```text
-5 passed in 7.27s
+5 passed in 6.64s
 ```
 
 Latest upstream compatibility:
 
 - Fetched `LMCache/LMCache` `origin/dev` at `495cc9a8` on July 8, 2026.
-- This patch applies cleanly to that commit with `git apply --check`.
+- Re-exported this patch from external LMCache branch
+  `codex/locality-request-configs-hook-origin-dev` at commit `889823a8`, whose
+  parent is `495cc9a8`.
+- This patch applies cleanly to that commit through Locality's ref-targeted
+  archive checker.
 - Locality's checker now supports ref-targeted validation:
   `locality stale-kv-lmcache-patch-candidate-check --lmcache-path ..\external\LMCache --lmcache-ref origin/dev --strict`.
 - That ref-targeted check passed with `LMCache@495cc9a8`, patched fresh/stale
-  lookup tokens `256/0`, and patched fresh/stale retrieve tokens `256/0`.
-- The same request-config hook test file passes there: `5 passed in 5.51s`.
+  lookup tokens `256/0`, patched fresh/stale retrieve tokens `256/0`, and
+  store-path fresh/stale retrieve tokens `256/0`.
+- The same request-config hook test file passes there: `5 passed in 6.64s`.
 - The test shim includes `is_pinned=False` and `unpin()` on its synthetic memory
   object to match the current LMCache retrieve cleanup interface.
 
@@ -68,9 +71,9 @@ monkeypatching `LMCacheEngine.lookup`, `LMCacheEngine.store`,
 
 Current synthetic key-boundary sample:
 
-- Baseline key construction: `1.015` us/key.
-- Hooked capability key construction: `1.767` us/key.
-- Added hook overhead: `0.752` us/key.
+- Baseline key construction: `1.02885` us/key.
+- Hooked capability key construction: `1.7977` us/key.
+- Added hook overhead: `0.76885` us/key.
 
 These are key-construction microbenchmarks only, not serving throughput claims.
 

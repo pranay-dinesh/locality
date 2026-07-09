@@ -6,7 +6,8 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook` at commit `c999e08c`.
+  `codex/locality-request-configs-hook-origin-dev` at commit `889823a`, based
+  on upstream `origin/dev` commit `495cc9a8`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
 `lmcache.v1.token_database.ChunkedTokenDatabase.process_tokens`, the shared
@@ -95,13 +96,13 @@ local CPU storage path, so it does not isolate fresh and stale entries there.
 
 Current local key-boundary overhead sample, measured by
 `locality stale-kv-lmcache-patch-candidate-check` against upstream LMCache
-checkout `c999e08c` on this Windows host:
+`origin/dev` commit `495cc9a8` on this Windows host:
 
 - Benchmark iterations: `2000`.
-- Baseline key construction: `1.015` us/key.
-- Hooked capability key construction: `1.767` us/key.
-- Added hook overhead: `0.752` us/key.
-- Relative hook overhead at this synthetic one-chunk boundary: `74.12%`.
+- Baseline key construction: `1.02885` us/key.
+- Hooked capability key construction: `1.7977` us/key.
+- Added hook overhead: `0.76885` us/key.
+- Relative hook overhead at this synthetic one-chunk boundary: `74.73%`.
 
 These are microbenchmarks for `ChunkedTokenDatabase.process_tokens` key
 construction only. They are useful because this is the exact boundary touched by
@@ -462,10 +463,8 @@ Supported-Python upstream test validation:
 ```powershell
 $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
   python -m uv run --no-project --python 3.12 `
-    --with pytest --with torch --with numba --with redis --with requests `
-    --with prometheus-client --with py-cpuinfo --with sortedcontainers `
-    --with aiohttp --with aiofile --with aiofiles --with pyzmq --with msgspec `
-    --with transformers --with pyyaml --with numpy --with psutil `
+    --with-requirements requirements\common.txt `
+    --with-requirements requirements\test.txt `
     python -m pytest tests\v1\test_request_configs_hook.py -q
 } finally { $env:PYTHONPATH=$old }
 ```
@@ -480,15 +479,18 @@ tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lo
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_exposes_sync_batched_contains_prefix_path PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_sync_batched_contains_after_put PASSED
-5 passed in 7.27s
+5 passed in 6.64s
 ```
 
 Current upstream `origin/dev` compatibility:
 
 - Primary source: `https://github.com/LMCache/LMCache.git`.
 - Fetched upstream `origin/dev` at commit `495cc9a8` on July 8, 2026.
+- Re-exported the PR-shaped patch from external LMCache branch
+  `codex/locality-request-configs-hook-origin-dev` at commit `889823a8`, whose
+  parent is `495cc9a8`.
 - `git apply --check patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`
-  passed against that commit.
+  passed against that commit via Locality's ref-targeted archive checker.
 - Locality's repeatable patch-candidate checker can now target that ref:
 
   ```powershell
@@ -499,12 +501,16 @@ Current upstream `origin/dev` compatibility:
     --strict
   ```
 
-- The ref-targeted checker passed with `LMCache@495cc9a8`, patched fresh/stale
-  lookup tokens `256/0`, and patched fresh/stale retrieve tokens `256/0`.
+- The ref-targeted checker passed with `LMCache@495cc9a8`, patch SHA256
+  `c65e66ed4ffb76045b98b476470d9196ffb50aa1f934efff2d20b6d73c413d0b`,
+  patched fresh/stale lookup tokens `256/0`, patched fresh/stale retrieve
+  tokens `256/0`, and store-path fresh/stale retrieve tokens `256/0`.
 - `ruff check tests/v1/test_request_configs_hook.py` passed in the patched
   latest-upstream worktree.
-- `python -m pytest tests/v1/test_request_configs_hook.py -q --tb=short`
-  passed: `5 passed in 5.51s`.
+- `python -m uv run --no-project --python 3.12 --with-requirements
+  requirements\common.txt --with-requirements requirements\test.txt python -m
+  pytest tests\v1\test_request_configs_hook.py -q` passed in the
+  latest-upstream worktree: `5 passed in 6.64s`.
 - Compatibility note: current LMCache `retrieve` cleanup reads
   `memory_obj.is_pinned`, so the synthetic memory object in the test now exposes
   `is_pinned=False` and `unpin()`. The production hook/metadata code path did

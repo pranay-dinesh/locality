@@ -1,4 +1,4 @@
-From c999e08c60ca3f25651ccb08e8d6aef2bbbb4370 Mon Sep 17 00:00:00 2001
+From 889823a8c50578f2e53afc692d77de72df3d33d0 Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
