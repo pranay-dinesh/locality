@@ -397,6 +397,36 @@ long-context evidence:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
   created.
 
+Hook-disabled Modal vLLM/LMCache negative control:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --storage-backend redis
+  --restart-after-warm --fresh-requests 16 --stale-requests 16 --concurrency 8
+  --static-context-repetitions 80 --max-model-len 4096
+  --no-enable-request-configs-hook`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-LvzE7M7P0O8HqucffALLoB`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783562493.zip`.
+- LMCache source: upstream `origin/dev` commit `495cc9a8`, with the
+  PR-shaped patch re-exported from `41acdd0a85e59022bde3ebbdacb39fbc9f1fd585`.
+- Workload: direct `redis://127.0.0.1:6379` RemoteBackend restart setup,
+  hook disabled, 16 fresh requests, 16 stale requests with
+  `lmcache.skip_save=true`, and concurrency `8`.
+- Post-restart fresh Redis control burst: `16/16` succeeded, `49152` total
+  LMCache hit tokens, p50/p95 hit tokens per lookup `3072/3072`.
+- Post-restart stale Redis control burst with skip-save: `16/16` succeeded,
+  `49152` total LMCache hit tokens, p50/p95 hit tokens per lookup
+  `3072/3072`. This is the expected unsafe reuse when the request-config hook
+  is disabled.
+- Redis artifacts after the control run: `24` remote keys, split into `12`
+  `kv_bytes` keys and `12` `metadata` keys, with no
+  `locality_capability%...` tag in the Redis keys.
+- The normal freshness verifier intentionally fails this artifact on
+  `stale-cache-blocked` and `storage-artifacts-fresh-only`. The proof dossier
+  checks it as a negative control: stale reuse must appear when the hook is
+  disabled.
+
 Remote-backend nuance: upstream LMCache at `2ef005d9` had a Python `redis://`
 connector, but its lookup path was weaker for this proof because
 `RedisConnector` did not expose the synchronous `support_batched_contains`

@@ -662,6 +662,7 @@ def _extract_metrics(summary: dict[str, Any]) -> dict[str, Any]:
         "storage_backend": _storage_backend(summary),
         "restart_after_warm": summary.get("restart_after_warm"),
         "server_restart_count": summary.get("server_restart_count"),
+        "request_configs_hook_enabled": summary.get("request_configs_hook_enabled"),
         "lmcache_base_commit": summary.get("lmcache_base_commit"),
         "lmcache_patch_source_commit": summary.get("lmcache_patch_source_commit"),
         "fresh_hit_tokens": _phase_log(summary, "fresh_burst").get("total_lmcache_hit_tokens"),

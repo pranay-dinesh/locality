@@ -150,6 +150,27 @@ Direct Redis restart current-upstream long-context run:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key
   created.
 
+Hook-disabled negative control:
+
+- Modal run: `https://modal.com/apps/lootcopper/main/ap-LvzE7M7P0O8HqucffALLoB`
+- LMCache base: upstream `origin/dev` commit `495cc9a8`
+- Patch source: `41acdd0a85e59022bde3ebbdacb39fbc9f1fd585`
+- Storage backend: `redis://127.0.0.1:6379`
+- Restart boundary: stop vLLM after warm store, keep Redis alive, restart vLLM
+- Request-config hook: disabled
+- Fresh requests: `16/16` OK
+- Stale requests with `lmcache.skip_save=true`: `16/16` OK
+- Concurrency: `8`
+- Fresh LMCache hit tokens: `49152`
+- Stale LMCache hit tokens: `49152`
+- Redis artifacts: `12` `kv_bytes` keys and `12` `metadata` keys, with no
+  `locality_capability%...` tag in the Redis keys.
+
+The hook-disabled control intentionally reproduces unsafe stale reuse. The
+normal freshness verifier fails that artifact on stale blocking; the Locality
+dossier treats it as a negative control proving the hook is carrying the safety
+condition.
+
 Machine-check command:
 
 ```powershell

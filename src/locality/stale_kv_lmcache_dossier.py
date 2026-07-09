@@ -68,6 +68,16 @@ MODAL_REDIS_CURRENT_DEV_LONG_CONTEXT_MIN_CONCURRENCY = 16
 MODAL_REDIS_CURRENT_DEV_LONG_CONTEXT_MIN_FRESH_HIT_TOKENS = 786432
 MODAL_REDIS_CURRENT_DEV_LONG_CONTEXT_MIN_STATIC_REPETITIONS = 160
 MODAL_REDIS_CURRENT_DEV_LONG_CONTEXT_MIN_MODEL_LEN = 8192
+MODAL_REDIS_HOOK_DISABLED_CONTROL_ARTIFACT_PATH = (
+    Path("runs") / "modal_vllm_lmcache_freshness_1783562493.zip"
+)
+MODAL_REDIS_HOOK_DISABLED_CONTROL_RUN_URL = (
+    "https://modal.com/apps/lootcopper/main/ap-LvzE7M7P0O8HqucffALLoB"
+)
+MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_FRESH_REQUESTS = 16
+MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_STALE_REQUESTS = 16
+MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_CONCURRENCY = 8
+MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_STALE_HIT_TOKENS = 49152
 MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
     {
         "storage_backend": "disk",
@@ -372,6 +382,7 @@ def render_stale_kv_lmcache_dossier_markdown(
         f"| Modal Redis current-dev stale hit tokens | {claim_summary['modal_redis_current_dev_stale_hit_tokens']} |",
         f"| Modal Redis current-dev long-context fresh hit tokens | {claim_summary['modal_redis_current_dev_long_context_fresh_hit_tokens']} |",
         f"| Modal Redis current-dev long-context stale hit tokens | {claim_summary['modal_redis_current_dev_long_context_stale_hit_tokens']} |",
+        f"| Modal Redis hook-disabled control stale hit tokens | {claim_summary['modal_redis_hook_disabled_control_stale_hit_tokens']} |",
         f"| Unsafe denied reads | {claim_summary['unsafe_denied_read_count']} |",
         f"| Unsafe restored reads | {claim_summary['unsafe_restored_read_count']} |",
         "",
@@ -408,6 +419,8 @@ def render_stale_kv_lmcache_dossier_markdown(
         f"| Modal Redis current-dev long-context run | `{report.upstream_evidence['modal_redis_current_dev_long_context']['run_url']}` |",
         f"| Modal Redis current-dev long-context fresh hit tokens | {report.upstream_evidence['modal_redis_current_dev_long_context']['fresh_hit_tokens']} |",
         f"| Modal Redis current-dev long-context stale hit tokens | {report.upstream_evidence['modal_redis_current_dev_long_context']['stale_hit_tokens']} |",
+        f"| Modal Redis hook-disabled control run | `{report.upstream_evidence['modal_redis_hook_disabled_control']['run_url']}` |",
+        f"| Modal Redis hook-disabled control stale hit tokens | {report.upstream_evidence['modal_redis_hook_disabled_control']['stale_hit_tokens']} |",
         f"| Modal matrix artifacts | {report.upstream_evidence['modal_evidence_matrix']['artifact_count']} |",
         f"| Modal matrix backends | `{', '.join(report.upstream_evidence['modal_evidence_matrix']['backends'])}` |",
         f"| Modal matrix total fresh hit tokens | {report.upstream_evidence['modal_evidence_matrix']['total_fresh_hit_tokens']} |",
@@ -507,6 +520,12 @@ def _claim_payload(
             "modal_redis_current_dev_long_context_stale_hit_tokens": upstream_evidence[
                 "modal_redis_current_dev_long_context"
             ]["stale_hit_tokens"],
+            "modal_redis_hook_disabled_control_fresh_hit_tokens": upstream_evidence[
+                "modal_redis_hook_disabled_control"
+            ]["fresh_hit_tokens"],
+            "modal_redis_hook_disabled_control_stale_hit_tokens": upstream_evidence[
+                "modal_redis_hook_disabled_control"
+            ]["stale_hit_tokens"],
             "modal_evidence_matrix_artifact_count": upstream_evidence[
                 "modal_evidence_matrix"
             ]["artifact_count"],
@@ -536,6 +555,7 @@ def _claim_payload(
             "upstream-shaped LMCache request_configs hook patch is tracked",
             "Modal direct Redis restart stress evidence reports zero stale KV hits",
             "Modal current-dev long-context Redis restart evidence reports zero stale KV hits",
+            "Modal hook-disabled negative control reproduces stale KV reuse",
             "acceptance artifacts avoid raw text, local paths, secrets, and KV tensors",
         ],
         "next_required_evidence": [
@@ -650,6 +670,12 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
     current_dev_long_context_metrics = _load_tracked_modal_metrics(
         MODAL_REDIS_CURRENT_DEV_LONG_CONTEXT_ARTIFACT_PATH
     )
+    hook_disabled_control_artifact = _tracked_file_evidence(
+        MODAL_REDIS_HOOK_DISABLED_CONTROL_ARTIFACT_PATH
+    )
+    hook_disabled_control_metrics = _load_tracked_modal_metrics(
+        MODAL_REDIS_HOOK_DISABLED_CONTROL_ARTIFACT_PATH
+    )
     patch_candidate_present = bool(
         pr_patch["exists"] and source_patch["exists"] and validation["exists"]
     )
@@ -676,12 +702,22 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
             modal_redis_current_dev_long_context
         )
     )
+    modal_redis_hook_disabled_control = _modal_redis_hook_disabled_control_evidence(
+        artifact=hook_disabled_control_artifact,
+        metrics=hook_disabled_control_metrics,
+    )
+    modal_redis_hook_disabled_control_pass = (
+        _modal_redis_hook_disabled_control_evidence_passes(
+            modal_redis_hook_disabled_control
+        )
+    )
     status: LmcacheDossierStatus = (
         "pass"
         if patch_candidate_present
         and modal_redis_stress_pass
         and modal_redis_current_dev_pass
         and modal_redis_current_dev_long_context_pass
+        and modal_redis_hook_disabled_control_pass
         else "warn"
     )
     modal_evidence_matrix = _modal_evidence_matrix_summary()
@@ -724,6 +760,18 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
             "modal_redis_current_dev_long_context_stale_hit_tokens": (
                 modal_redis_current_dev_long_context["stale_hit_tokens"]
             ),
+            "modal_redis_hook_disabled_control_artifact_present": hook_disabled_control_artifact[
+                "exists"
+            ],
+            "modal_redis_hook_disabled_control_metrics_source": (
+                modal_redis_hook_disabled_control["metrics_source"]
+            ),
+            "modal_redis_hook_disabled_control_fresh_hit_tokens": (
+                modal_redis_hook_disabled_control["fresh_hit_tokens"]
+            ),
+            "modal_redis_hook_disabled_control_stale_hit_tokens": (
+                modal_redis_hook_disabled_control["stale_hit_tokens"]
+            ),
             "modal_evidence_matrix_artifact_count": modal_evidence_matrix[
                 "artifact_count"
             ],
@@ -742,6 +790,7 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
         "modal_redis_stress": modal_redis_stress,
         "modal_redis_current_dev": modal_redis_current_dev,
         "modal_redis_current_dev_long_context": modal_redis_current_dev_long_context,
+        "modal_redis_hook_disabled_control": modal_redis_hook_disabled_control,
         "modal_evidence_matrix": modal_evidence_matrix,
         "manifest": {
             "patches": {
@@ -822,6 +871,47 @@ def _upstream_patch_candidate_evidence() -> dict[str, Any]:
                     "fresh_after_stale_hit_tokens"
                 ],
             },
+            "modal_redis_hook_disabled_control": {
+                "run_url": MODAL_REDIS_HOOK_DISABLED_CONTROL_RUN_URL,
+                "artifact": hook_disabled_control_artifact,
+                "summary_member": modal_redis_hook_disabled_control.get(
+                    "summary_member"
+                ),
+                "storage_backend": modal_redis_hook_disabled_control[
+                    "storage_backend"
+                ],
+                "restart_after_warm": modal_redis_hook_disabled_control[
+                    "restart_after_warm"
+                ],
+                "request_configs_hook_enabled": modal_redis_hook_disabled_control[
+                    "request_configs_hook_enabled"
+                ],
+                "fresh_requests": modal_redis_hook_disabled_control[
+                    "fresh_requests"
+                ],
+                "stale_requests": modal_redis_hook_disabled_control[
+                    "stale_requests"
+                ],
+                "concurrency": modal_redis_hook_disabled_control["concurrency"],
+                "lmcache_base_commit": modal_redis_hook_disabled_control[
+                    "lmcache_base_commit"
+                ],
+                "lmcache_patch_source_commit": modal_redis_hook_disabled_control[
+                    "lmcache_patch_source_commit"
+                ],
+                "fresh_hit_tokens": modal_redis_hook_disabled_control[
+                    "fresh_hit_tokens"
+                ],
+                "stale_hit_tokens": modal_redis_hook_disabled_control[
+                    "stale_hit_tokens"
+                ],
+                "fresh_after_stale_hit_tokens": modal_redis_hook_disabled_control[
+                    "fresh_after_stale_hit_tokens"
+                ],
+                "kv_bytes_keys": modal_redis_hook_disabled_control["kv_bytes_keys"],
+                "metadata_keys": modal_redis_hook_disabled_control["metadata_keys"],
+                "capability_tag": modal_redis_hook_disabled_control["capability_tag"],
+            },
             "modal_evidence_matrix": modal_evidence_matrix,
         },
     }
@@ -859,6 +949,7 @@ def _modal_redis_stress_evidence(
         "metrics_error": metrics.get("metrics_error"),
         "storage_backend": str(metrics.get("storage_backend") or ""),
         "restart_after_warm": metrics.get("restart_after_warm") is True,
+        "request_configs_hook_enabled": metrics.get("request_configs_hook_enabled"),
         "lmcache_base_commit": str(metrics.get("lmcache_base_commit") or ""),
         "lmcache_patch_source_commit": str(
             metrics.get("lmcache_patch_source_commit") or ""
@@ -987,6 +1078,50 @@ def _modal_redis_current_dev_long_context_evidence_passes(
         and _matrix_int(evidence.get("kv_bytes_keys")) > 0
         and _matrix_int(evidence.get("metadata_keys")) > 0
         and evidence.get("capability_tag") == "kvc-v1-modal-fresh"
+    )
+
+
+def _modal_redis_hook_disabled_control_evidence(
+    *,
+    artifact: dict[str, Any],
+    metrics: dict[str, Any],
+) -> dict[str, Any]:
+    evidence = _modal_redis_stress_evidence(artifact=artifact, metrics=metrics)
+    evidence["run_url"] = MODAL_REDIS_HOOK_DISABLED_CONTROL_RUN_URL
+    evidence["metrics_source"] = (
+        _shareable_path_label(MODAL_REDIS_HOOK_DISABLED_CONTROL_ARTIFACT_PATH)
+        if "metrics_error" not in metrics
+        else "unavailable"
+    )
+    return evidence
+
+
+def _modal_redis_hook_disabled_control_evidence_passes(
+    evidence: dict[str, Any],
+) -> bool:
+    return (
+        _dict(evidence.get("artifact")).get("exists") is True
+        and evidence.get("metrics_error") is None
+        and evidence.get("storage_backend") == "redis"
+        and evidence.get("restart_after_warm") is True
+        and evidence.get("request_configs_hook_enabled") is False
+        and evidence.get("lmcache_base_commit")
+        == MODAL_REDIS_CURRENT_DEV_LMCACHE_BASE_COMMIT
+        and evidence.get("lmcache_patch_source_commit")
+        == MODAL_REDIS_CURRENT_DEV_PATCH_SOURCE_COMMIT
+        and _matrix_int(evidence.get("fresh_requests"))
+        >= MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_FRESH_REQUESTS
+        and _matrix_int(evidence.get("stale_requests"))
+        >= MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_STALE_REQUESTS
+        and _matrix_int(evidence.get("concurrency"))
+        >= MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_CONCURRENCY
+        and _matrix_int(evidence.get("fresh_hit_tokens")) > 0
+        and _matrix_int(evidence.get("stale_hit_tokens"))
+        >= MODAL_REDIS_HOOK_DISABLED_CONTROL_MIN_STALE_HIT_TOKENS
+        and _matrix_int(evidence.get("fresh_after_stale_hit_tokens")) > 0
+        and _matrix_int(evidence.get("kv_bytes_keys")) > 0
+        and _matrix_int(evidence.get("metadata_keys")) > 0
+        and evidence.get("capability_tag") == ""
     )
 
 

@@ -100,6 +100,7 @@ def run_cloud_lmcache_freshness_probe(
     disk_flush_timeout_sec: int = 120,
     storage_backend: str = "disk",
     redis_port: int = 6379,
+    enable_request_configs_hook: bool = True,
 ) -> bytes:
     import io
     import json
@@ -161,9 +162,10 @@ def run_cloud_lmcache_freshness_probe(
             + __import__("os").environ.get("PYTHONPATH", "")
         ),
         "LMCACHE_CONFIG_FILE": str(config_path),
-        "LMCACHE_REQUEST_CONFIGS_HOOK": "locality_lmcache_modal_hook:inject",
         "LMCACHE_TRACK_USAGE": "false",
     }
+    if enable_request_configs_hook:
+        env["LMCACHE_REQUEST_CONFIGS_HOOK"] = "locality_lmcache_modal_hook:inject"
     process = _start_vllm(
         model=model,
         max_model_len=max_model_len,
@@ -331,6 +333,7 @@ def run_cloud_lmcache_freshness_probe(
         "storage_backend": storage_backend,
         "restart_after_warm": restart_after_warm,
         "server_restart_count": 1 if restart_after_warm else 0,
+        "request_configs_hook_enabled": enable_request_configs_hook,
         "server_events": server_events,
         "vllm_log_files": [path.name for path in vllm_logs if path.exists()],
         "phase_summaries": {
@@ -1043,6 +1046,7 @@ def main(
     gpu_memory_utilization: float = 0.72,
     restart_after_warm: bool = False,
     storage_backend: str = "disk",
+    enable_request_configs_hook: bool = True,
 ) -> None:
     zip_bytes = run_cloud_lmcache_freshness_probe.remote(
         model=model,
@@ -1055,6 +1059,7 @@ def main(
         gpu_memory_utilization=gpu_memory_utilization,
         restart_after_warm=restart_after_warm,
         storage_backend=storage_backend,
+        enable_request_configs_hook=enable_request_configs_hook,
     )
     output_dir = Path("runs")
     output_dir.mkdir(parents=True, exist_ok=True)
