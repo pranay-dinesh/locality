@@ -17,6 +17,9 @@ STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_SCHEMA = (
 STALE_KV_LMCACHE_MODAL_NEGATIVE_CONTROL_SCHEMA = (
     "locality-stale-kv-lmcache-modal-negative-control-check-v1"
 )
+STALE_KV_LMCACHE_MODAL_HOOK_EFFECT_SCHEMA = (
+    "locality-stale-kv-lmcache-modal-hook-effect-check-v1"
+)
 MODAL_LMCACHE_FRESHNESS_SUMMARY_SCHEMA = (
     "locality-modal-vllm-lmcache-freshness-traffic-v1"
 )
@@ -58,6 +61,17 @@ class ModalLmcacheEvidenceMatrixReport:
     min_stale_requests: int
     min_concurrency: int
     rows: tuple[dict[str, Any], ...]
+    outputs: dict[str, Path]
+
+
+@dataclass(frozen=True)
+class ModalLmcacheHookEffectReport:
+    generated_at_utc: str
+    schema: str
+    status: Status
+    hook_enabled_report: ModalLmcacheEvidenceReport
+    hook_disabled_report: ModalLmcacheEvidenceReport
+    comparison: dict[str, Any]
     outputs: dict[str, Path]
 
 
@@ -223,6 +237,68 @@ def validate_modal_lmcache_negative_control_evidence(
     return report
 
 
+def validate_modal_lmcache_hook_effect_evidence(
+    *,
+    hook_enabled_evidence_path: Path,
+    hook_disabled_evidence_path: Path,
+    out_dir: Path,
+    require_restart: bool = False,
+    min_fresh_requests: int = 1,
+    min_stale_requests: int = 1,
+    min_concurrency: int = 1,
+    min_hook_disabled_stale_hit_tokens: int = 1,
+) -> ModalLmcacheHookEffectReport:
+    """Validate matched hook-on/off Modal evidence isolates stale-reuse blocking."""
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    hook_enabled_report = validate_modal_lmcache_freshness_evidence(
+        evidence_path=hook_enabled_evidence_path,
+        out_dir=out_dir / "hook_enabled",
+        require_restart=require_restart,
+        min_fresh_requests=min_fresh_requests,
+        min_stale_requests=min_stale_requests,
+        min_concurrency=min_concurrency,
+    )
+    hook_disabled_report = validate_modal_lmcache_negative_control_evidence(
+        evidence_path=hook_disabled_evidence_path,
+        out_dir=out_dir / "hook_disabled",
+        require_restart=require_restart,
+        min_fresh_requests=min_fresh_requests,
+        min_stale_requests=min_stale_requests,
+        min_concurrency=min_concurrency,
+        min_stale_hit_tokens=min_hook_disabled_stale_hit_tokens,
+    )
+    comparison = _hook_effect_comparison(
+        hook_enabled_report=hook_enabled_report,
+        hook_disabled_report=hook_disabled_report,
+    )
+    status: Status = (
+        "pass"
+        if hook_enabled_report.status == "pass"
+        and hook_disabled_report.status == "pass"
+        and comparison["comparable"] is True
+        and _int(comparison["hook_enabled_stale_hit_tokens"]) == 0
+        and _int(comparison["hook_disabled_stale_hit_tokens"])
+        >= min_hook_disabled_stale_hit_tokens
+        and _int(comparison["stale_hit_delta_tokens"]) > 0
+        else "fail"
+    )
+    report = ModalLmcacheHookEffectReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        schema=STALE_KV_LMCACHE_MODAL_HOOK_EFFECT_SCHEMA,
+        status=status,
+        hook_enabled_report=hook_enabled_report,
+        hook_disabled_report=hook_disabled_report,
+        comparison=comparison,
+        outputs={
+            "json": out_dir / "stale_kv_lmcache_modal_hook_effect_check.json",
+            "markdown": out_dir / "stale_kv_lmcache_modal_hook_effect_check.md",
+        },
+    )
+    _write_hook_effect_report(report)
+    return report
+
+
 def build_modal_lmcache_evidence_matrix(
     *,
     evidence_paths: Sequence[Path],
@@ -280,6 +356,24 @@ def modal_lmcache_evidence_matrix_report_to_dict(
     payload = asdict(report)
     payload["outputs"] = {key: str(value) for key, value in report.outputs.items()}
     return payload
+
+
+def modal_lmcache_hook_effect_report_to_dict(
+    report: ModalLmcacheHookEffectReport,
+) -> dict[str, Any]:
+    return {
+        "generated_at_utc": report.generated_at_utc,
+        "schema": report.schema,
+        "status": report.status,
+        "hook_enabled_report": modal_lmcache_evidence_report_to_dict(
+            report.hook_enabled_report
+        ),
+        "hook_disabled_report": modal_lmcache_evidence_report_to_dict(
+            report.hook_disabled_report
+        ),
+        "comparison": report.comparison,
+        "outputs": {key: str(value) for key, value in report.outputs.items()},
+    }
 
 
 def load_modal_lmcache_freshness_evidence_metrics(
@@ -382,6 +476,54 @@ def render_modal_lmcache_evidence_matrix_markdown(
     return "\n".join(lines)
 
 
+def render_modal_lmcache_hook_effect_markdown(
+    report: ModalLmcacheHookEffectReport,
+) -> str:
+    comparison = report.comparison
+    lines = [
+        "# Modal LMCache Hook Effect Check",
+        "",
+        f"Status: `{report.status}`",
+        "",
+        "## Comparison",
+        "",
+        "| Metric | Value |",
+        "|---|---:|",
+        f"| Comparable workload | `{comparison.get('comparable')}` |",
+        f"| Hook-enabled stale hit tokens | {comparison.get('hook_enabled_stale_hit_tokens')} |",
+        f"| Hook-disabled stale hit tokens | {comparison.get('hook_disabled_stale_hit_tokens')} |",
+        f"| Stale hit delta tokens | {comparison.get('stale_hit_delta_tokens')} |",
+        f"| Hook-enabled fresh hit tokens | {comparison.get('hook_enabled_fresh_hit_tokens')} |",
+        f"| Hook-disabled fresh hit tokens | {comparison.get('hook_disabled_fresh_hit_tokens')} |",
+        "",
+        "## Matched Fields",
+        "",
+        "| Field | Hook Enabled | Hook Disabled |",
+        "|---|---:|---:|",
+    ]
+    matched_fields = _dict(comparison.get("matched_fields"))
+    for field in sorted(matched_fields):
+        values = _dict(matched_fields[field])
+        lines.append(
+            "| {field} | {enabled} | {disabled} |".format(
+                field=_escape_markdown_table(field),
+                enabled=_format_metric(values.get("hook_enabled")),
+                disabled=_format_metric(values.get("hook_disabled")),
+            )
+        )
+    lines.extend(
+        [
+            "",
+            "## Child Reports",
+            "",
+            f"- Hook enabled: `{report.hook_enabled_report.outputs['markdown']}`",
+            f"- Hook disabled: `{report.hook_disabled_report.outputs['markdown']}`",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
 def _write_report(report: ModalLmcacheEvidenceReport) -> None:
     report.outputs["json"].parent.mkdir(parents=True, exist_ok=True)
     report.outputs["json"].write_text(
@@ -403,6 +545,23 @@ def _write_matrix_report(report: ModalLmcacheEvidenceMatrixReport) -> None:
     )
     report.outputs["markdown"].write_text(
         render_modal_lmcache_evidence_matrix_markdown(report),
+        encoding="utf-8",
+    )
+
+
+def _write_hook_effect_report(report: ModalLmcacheHookEffectReport) -> None:
+    report.outputs["json"].parent.mkdir(parents=True, exist_ok=True)
+    report.outputs["json"].write_text(
+        json.dumps(
+            modal_lmcache_hook_effect_report_to_dict(report),
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    report.outputs["markdown"].write_text(
+        render_modal_lmcache_hook_effect_markdown(report),
         encoding="utf-8",
     )
 
@@ -435,6 +594,55 @@ def _rollup_matrix_status(rows: list[dict[str, Any]]) -> Status:
     if "warn" in statuses:
         return "warn"
     return "pass"
+
+
+def _hook_effect_comparison(
+    *,
+    hook_enabled_report: ModalLmcacheEvidenceReport,
+    hook_disabled_report: ModalLmcacheEvidenceReport,
+) -> dict[str, Any]:
+    enabled = hook_enabled_report.metrics
+    disabled = hook_disabled_report.metrics
+    fields = (
+        "model",
+        "gpu",
+        "storage_backend",
+        "fresh_requests",
+        "stale_requests",
+        "concurrency",
+        "static_context_repetitions",
+        "max_model_len",
+        "restart_after_warm",
+        "server_restart_count",
+        "lmcache_base_commit",
+        "lmcache_patch_source_commit",
+    )
+    matched_fields = {
+        field: {
+            "hook_enabled": enabled.get(field),
+            "hook_disabled": disabled.get(field),
+            "matches": enabled.get(field) == disabled.get(field),
+        }
+        for field in fields
+    }
+    comparable = all(bool(values["matches"]) for values in matched_fields.values())
+    enabled_stale = _int(enabled.get("stale_hit_tokens"))
+    disabled_stale = _int(disabled.get("stale_hit_tokens"))
+    return {
+        "comparable": comparable,
+        "matched_fields": matched_fields,
+        "hook_enabled_request_configs_hook_enabled": enabled.get(
+            "request_configs_hook_enabled"
+        ),
+        "hook_disabled_request_configs_hook_enabled": disabled.get(
+            "request_configs_hook_enabled"
+        ),
+        "hook_enabled_fresh_hit_tokens": _int(enabled.get("fresh_hit_tokens")),
+        "hook_disabled_fresh_hit_tokens": _int(disabled.get("fresh_hit_tokens")),
+        "hook_enabled_stale_hit_tokens": enabled_stale,
+        "hook_disabled_stale_hit_tokens": disabled_stale,
+        "stale_hit_delta_tokens": disabled_stale - enabled_stale,
+    }
 
 
 def _read_directory_summary(path: Path) -> tuple[dict[str, Any], str]:

@@ -427,6 +427,24 @@ Hook-disabled Modal vLLM/LMCache negative control:
   checks it as a negative control: stale reuse must appear when the hook is
   disabled.
 
+Matched hook-effect Modal control pair:
+
+- Hook-enabled Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-kRzGvqH7ZWkjb51DtH2gi7`.
+- Hook-enabled artifact:
+  `runs/modal_vllm_lmcache_freshness_1783563713.zip`.
+- Hook-disabled Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-LvzE7M7P0O8HqucffALLoB`.
+- Hook-disabled artifact:
+  `runs/modal_vllm_lmcache_freshness_1783562493.zip`.
+- Matched workload: direct Redis restart, 16 fresh requests, 16 stale requests,
+  concurrency `8`, static context repetitions `80`, max model length `4096`.
+- Hook enabled: fresh/stale LMCache hit tokens `49152/0`, Redis keys carry
+  `locality_capability%kvc-v1-modal-fresh`.
+- Hook disabled: fresh/stale LMCache hit tokens `49152/49152`, Redis keys have
+  no `locality_capability%...` tag.
+- Stale-hit delta isolated by the hook: `49152` tokens.
+
 Machine-checkable negative-control validation:
 
 ```powershell
@@ -438,6 +456,17 @@ locality stale-kv-lmcache-modal-negative-control-check `
   --min-stale-requests 16 `
   --min-concurrency 8 `
   --min-stale-hit-tokens 49152 `
+  --strict
+
+locality stale-kv-lmcache-modal-hook-effect-check `
+  --hook-enabled-evidence runs\modal_vllm_lmcache_freshness_1783563713.zip `
+  --hook-disabled-evidence runs\modal_vllm_lmcache_freshness_1783562493.zip `
+  --out reports\stale_kv_lmcache_modal_hook_effect_redis `
+  --require-restart `
+  --min-fresh-requests 16 `
+  --min-stale-requests 16 `
+  --min-concurrency 8 `
+  --min-hook-disabled-stale-hit-tokens 49152 `
   --strict
 ```
 

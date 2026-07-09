@@ -161,10 +161,13 @@ from locality.stale_kv_lmcache_patch_candidate import (
 from locality.stale_kv_lmcache_modal_evidence import (
     ModalLmcacheEvidenceMatrixReport,
     ModalLmcacheEvidenceReport,
+    ModalLmcacheHookEffectReport,
     build_modal_lmcache_evidence_matrix,
     modal_lmcache_evidence_matrix_report_to_dict,
     modal_lmcache_evidence_report_to_dict,
+    modal_lmcache_hook_effect_report_to_dict,
     validate_modal_lmcache_freshness_evidence,
+    validate_modal_lmcache_hook_effect_evidence,
     validate_modal_lmcache_negative_control_evidence,
 )
 from locality.stale_kv_bench import (
@@ -469,6 +472,9 @@ DEFAULT_STALE_KV_LMCACHE_MODAL_EVIDENCE_OUT = (
 )
 DEFAULT_STALE_KV_LMCACHE_MODAL_NEGATIVE_CONTROL_OUT = (
     Path("reports") / "stale_kv_lmcache_modal_negative_control"
+)
+DEFAULT_STALE_KV_LMCACHE_MODAL_HOOK_EFFECT_OUT = (
+    Path("reports") / "stale_kv_lmcache_modal_hook_effect"
 )
 DEFAULT_STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_OUT = (
     Path("reports") / "stale_kv_lmcache_modal_evidence_matrix"
@@ -2215,6 +2221,79 @@ def stale_kv_lmcache_modal_negative_control_check_cmd(
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_lmcache_modal_evidence_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-lmcache-modal-hook-effect-check")
+def stale_kv_lmcache_modal_hook_effect_check_cmd(
+    hook_enabled_evidence: Path = typer.Option(
+        ...,
+        "--hook-enabled-evidence",
+        help="Hook-enabled Modal vLLM/LMCache evidence zip or extracted run directory.",
+    ),
+    hook_disabled_evidence: Path = typer.Option(
+        ...,
+        "--hook-disabled-evidence",
+        help="Hook-disabled Modal vLLM/LMCache evidence zip or extracted run directory.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_LMCACHE_MODAL_HOOK_EFFECT_OUT,
+        "--out",
+        help="Output directory for the Modal LMCache hook-effect report.",
+    ),
+    require_restart: bool = typer.Option(
+        False,
+        "--require-restart",
+        help="Require vLLM stop/start and LMCache reconnect evidence.",
+    ),
+    min_fresh_requests: int = typer.Option(
+        1,
+        "--min-fresh-requests",
+        help="Minimum fresh burst request count required in both summaries.",
+    ),
+    min_stale_requests: int = typer.Option(
+        1,
+        "--min-stale-requests",
+        help="Minimum stale burst request count required in both summaries.",
+    ),
+    min_concurrency: int = typer.Option(
+        1,
+        "--min-concurrency",
+        help="Minimum Modal traffic concurrency required in both summaries.",
+    ),
+    min_hook_disabled_stale_hit_tokens: int = typer.Option(
+        1,
+        "--min-hook-disabled-stale-hit-tokens",
+        help="Minimum stale LMCache hit tokens required in the hook-disabled run.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless matched hook-on/off evidence proves the hook effect.",
+    ),
+) -> None:
+    """Compare matched hook-on/off Modal evidence for stale-reuse blocking."""
+
+    try:
+        report = validate_modal_lmcache_hook_effect_evidence(
+            hook_enabled_evidence_path=hook_enabled_evidence,
+            hook_disabled_evidence_path=hook_disabled_evidence,
+            out_dir=out,
+            require_restart=require_restart,
+            min_fresh_requests=min_fresh_requests,
+            min_stale_requests=min_stale_requests,
+            min_concurrency=min_concurrency,
+            min_hook_disabled_stale_hit_tokens=min_hook_disabled_stale_hit_tokens,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Modal LMCache hook-effect check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Modal LMCache hook-effect check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_lmcache_modal_hook_effect_report(report)
     if strict and report.status != "pass":
         raise typer.Exit(code=2)
 
@@ -4481,6 +4560,43 @@ def _print_stale_kv_lmcache_modal_evidence_report(
         )
     console.print(checks_table)
     console.print(f"Report: {report.outputs['markdown']}")
+
+
+def _print_stale_kv_lmcache_modal_hook_effect_report(
+    report: ModalLmcacheHookEffectReport,
+) -> None:
+    payload = modal_lmcache_hook_effect_report_to_dict(report)
+    comparison = payload.get("comparison", {})
+    table = Table(title="Modal LMCache Hook Effect")
+    table.add_column("Field")
+    table.add_column("Value", overflow="fold")
+    table.add_row("Status", str(payload.get("status", "")))
+    if isinstance(comparison, dict):
+        table.add_row("Comparable", str(comparison.get("comparable", "")))
+        table.add_row(
+            "Hook Enabled Stale Hits",
+            str(comparison.get("hook_enabled_stale_hit_tokens", 0)),
+        )
+        table.add_row(
+            "Hook Disabled Stale Hits",
+            str(comparison.get("hook_disabled_stale_hit_tokens", 0)),
+        )
+        table.add_row(
+            "Stale Hit Delta",
+            str(comparison.get("stale_hit_delta_tokens", 0)),
+        )
+        table.add_row(
+            "Hook Enabled Fresh Hits",
+            str(comparison.get("hook_enabled_fresh_hit_tokens", 0)),
+        )
+        table.add_row(
+            "Hook Disabled Fresh Hits",
+            str(comparison.get("hook_disabled_fresh_hit_tokens", 0)),
+        )
+    console.print(table)
+    console.print(f"Report: {report.outputs['markdown']}")
+    console.print(f"Hook-enabled report: {report.hook_enabled_report.outputs['markdown']}")
+    console.print(f"Hook-disabled report: {report.hook_disabled_report.outputs['markdown']}")
 
 
 def _print_stale_kv_lmcache_modal_evidence_matrix_report(

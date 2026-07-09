@@ -11,6 +11,7 @@ from locality.cli import app
 from locality.stale_kv_lmcache_modal_evidence import (
     load_modal_lmcache_freshness_evidence_metrics,
     validate_modal_lmcache_freshness_evidence,
+    validate_modal_lmcache_hook_effect_evidence,
     validate_modal_lmcache_negative_control_evidence,
 )
 
@@ -278,6 +279,71 @@ def test_modal_lmcache_negative_control_rejects_hook_enabled_run(
     assert "request_configs_hook_enabled=True" in hook_check.evidence
 
 
+def test_modal_lmcache_hook_effect_accepts_matched_pair(tmp_path: Path) -> None:
+    hook_enabled_zip = _write_evidence_zip(
+        tmp_path / "hook-enabled.zip",
+        summary=_hook_enabled_pair_summary(),
+        server_events=_remote_events("redis"),
+        after_restart_log="LMCache INFO: Connected to remote storage at redis://127.0.0.1:6379\n",
+    )
+    hook_disabled_zip = _write_evidence_zip(
+        tmp_path / "hook-disabled.zip",
+        summary=_negative_control_summary(),
+        server_events=_remote_events("redis"),
+        after_restart_log="LMCache INFO: Connected to remote storage at redis://127.0.0.1:6379\n",
+    )
+
+    report = validate_modal_lmcache_hook_effect_evidence(
+        hook_enabled_evidence_path=hook_enabled_zip,
+        hook_disabled_evidence_path=hook_disabled_zip,
+        out_dir=tmp_path / "hook-effect",
+        require_restart=True,
+        min_fresh_requests=96,
+        min_stale_requests=96,
+        min_concurrency=24,
+        min_hook_disabled_stale_hit_tokens=294912,
+    )
+
+    assert report.status == "pass"
+    assert report.comparison["comparable"] is True
+    assert report.comparison["hook_enabled_stale_hit_tokens"] == 0
+    assert report.comparison["hook_disabled_stale_hit_tokens"] == 294912
+    assert report.comparison["stale_hit_delta_tokens"] == 294912
+    assert (
+        tmp_path / "hook-effect" / "stale_kv_lmcache_modal_hook_effect_check.md"
+    ).exists()
+
+
+def test_modal_lmcache_hook_effect_rejects_mismatched_workload(tmp_path: Path) -> None:
+    hook_enabled_summary = _hook_enabled_pair_summary()
+    hook_enabled_summary["concurrency"] = 12
+    hook_enabled_zip = _write_evidence_zip(
+        tmp_path / "hook-enabled.zip",
+        summary=hook_enabled_summary,
+        server_events=_remote_events("redis"),
+        after_restart_log="LMCache INFO: Connected to remote storage at redis://127.0.0.1:6379\n",
+    )
+    hook_disabled_zip = _write_evidence_zip(
+        tmp_path / "hook-disabled.zip",
+        summary=_negative_control_summary(),
+        server_events=_remote_events("redis"),
+        after_restart_log="LMCache INFO: Connected to remote storage at redis://127.0.0.1:6379\n",
+    )
+
+    report = validate_modal_lmcache_hook_effect_evidence(
+        hook_enabled_evidence_path=hook_enabled_zip,
+        hook_disabled_evidence_path=hook_disabled_zip,
+        out_dir=tmp_path / "hook-effect",
+        require_restart=True,
+    )
+
+    assert report.status == "fail"
+    assert report.comparison["comparable"] is False
+    assert (
+        report.comparison["matched_fields"]["concurrency"]["hook_enabled"] == 12
+    )
+
+
 def test_modal_lmcache_evidence_cli_strict_accepts_zip(tmp_path: Path) -> None:
     archive_path = _write_evidence_zip(tmp_path / "evidence.zip")
     out_dir = tmp_path / "cli-check"
@@ -343,6 +409,52 @@ def test_modal_lmcache_negative_control_cli_strict_accepts_zip(
     assert "Modal LMCache Negative Control" in result.output
     assert "Stale Hit Tokens" in result.output
     assert (out_dir / "stale_kv_lmcache_modal_negative_control_check.md").exists()
+
+
+def test_modal_lmcache_hook_effect_cli_strict_accepts_pair(
+    tmp_path: Path,
+) -> None:
+    hook_enabled_zip = _write_evidence_zip(
+        tmp_path / "hook-enabled.zip",
+        summary=_hook_enabled_pair_summary(),
+        server_events=_remote_events("redis"),
+        after_restart_log="LMCache INFO: Connected to remote storage at redis://127.0.0.1:6379\n",
+    )
+    hook_disabled_zip = _write_evidence_zip(
+        tmp_path / "hook-disabled.zip",
+        summary=_negative_control_summary(),
+        server_events=_remote_events("redis"),
+        after_restart_log="LMCache INFO: Connected to remote storage at redis://127.0.0.1:6379\n",
+    )
+    out_dir = tmp_path / "cli-hook-effect"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "stale-kv-lmcache-modal-hook-effect-check",
+            "--hook-enabled-evidence",
+            str(hook_enabled_zip),
+            "--hook-disabled-evidence",
+            str(hook_disabled_zip),
+            "--out",
+            str(out_dir),
+            "--require-restart",
+            "--min-fresh-requests",
+            "96",
+            "--min-stale-requests",
+            "96",
+            "--min-concurrency",
+            "24",
+            "--min-hook-disabled-stale-hit-tokens",
+            "294912",
+            "--strict",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Modal LMCache Hook Effect" in result.output
+    assert "Stale Hit Delta" in result.output
+    assert (out_dir / "stale_kv_lmcache_modal_hook_effect_check.md").exists()
 
 
 def _write_evidence_zip(
@@ -446,6 +558,25 @@ def _negative_control_summary() -> dict[str, Any]:
         "total_lmcache_hit_tokens": 294912,
         "total_retrieved_tokens": 294912,
         "total_stored_tokens": 0,
+    }
+    return summary
+
+
+def _hook_enabled_pair_summary() -> dict[str, Any]:
+    summary = _summary()
+    summary["storage_backend"] = "redis"
+    summary["request_configs_hook_enabled"] = True
+    summary["lmcache_storage_artifacts"] = {
+        "backend": "redis",
+        "key_count": 24,
+        "kv_bytes_keys": 12,
+        "metadata_keys": 12,
+        "capability_tags": {"kvc-v1-modal-fresh": 24},
+    }
+    summary["lmcache_disk_artifacts"] = {
+        "data_files": 0,
+        "metadata_files": 0,
+        "capability_tags": {},
     }
     return summary
 
