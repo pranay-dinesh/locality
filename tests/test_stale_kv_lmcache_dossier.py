@@ -50,7 +50,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert claim["summary"]["modal_redis_stress_fresh_hit_tokens"] == 786432
     assert claim["summary"]["modal_redis_stress_stale_hit_tokens"] == 0
     assert claim["summary"]["modal_redis_stress_concurrency"] == 32
-    assert claim["summary"]["modal_redis_current_dev_fresh_hit_tokens"] == 49152
+    assert claim["summary"]["modal_redis_current_dev_fresh_hit_tokens"] == 196608
     assert claim["summary"]["modal_redis_current_dev_stale_hit_tokens"] == 0
     assert claim["summary"]["modal_redis_current_dev_lmcache_base_commit"] == "495cc9a8"
     assert (
@@ -59,7 +59,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     )
     assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 8
     assert claim["summary"]["modal_evidence_matrix_backends"] == ["disk", "redis", "resp"]
-    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 2113536
+    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 2260992
     assert claim["summary"]["modal_evidence_matrix_total_stale_hit_tokens"] == 0
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "patch_candidate_present"
@@ -72,7 +72,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     ] == "runs/modal_vllm_lmcache_freshness_1783553265.zip"
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "modal_redis_current_dev_metrics_source"
-    ] == "runs/modal_vllm_lmcache_freshness_1783558069.zip"
+    ] == "runs/modal_vllm_lmcache_freshness_1783559538.zip"
     assert manifest["upstream_evidence"]["modal_redis_stress"][
         "summary_member"
     ] == "runs/modal_vllm_lmcache_freshness_20260708T232123Z/summary.json"
@@ -87,7 +87,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert manifest["upstream_evidence"]["modal_redis_current_dev"] == {
         "artifact": {
             "exists": True,
-            "path": "runs/modal_vllm_lmcache_freshness_1783558069.zip",
+            "path": "runs/modal_vllm_lmcache_freshness_1783559538.zip",
             "sha256": manifest["upstream_evidence"]["modal_redis_current_dev"][
                 "artifact"
             ]["sha256"],
@@ -95,18 +95,18 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
                 "artifact"
             ]["size_bytes"],
         },
-        "concurrency": 8,
+        "concurrency": 16,
         "fresh_after_stale_hit_tokens": 12288,
-        "fresh_hit_tokens": 49152,
-        "fresh_requests": 16,
+        "fresh_hit_tokens": 196608,
+        "fresh_requests": 64,
         "lmcache_base_commit": "495cc9a8",
         "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
         "restart_after_warm": True,
-        "run_url": "https://modal.com/apps/lootcopper/main/ap-uQsP2WRb66t8dBFUHetckf",
+        "run_url": "https://modal.com/apps/lootcopper/main/ap-YajGgOkjhODnrxlA3teHD0",
         "stale_hit_tokens": 0,
-        "stale_requests": 16,
+        "stale_requests": 64,
         "storage_backend": "redis",
-        "summary_member": "runs/modal_vllm_lmcache_freshness_20260709T004312Z/summary.json",
+        "summary_member": "runs/modal_vllm_lmcache_freshness_20260709T010633Z/summary.json",
     }
     assert (
         len(manifest["upstream_evidence"]["modal_redis_current_dev"]["artifact"]["sha256"])
@@ -143,14 +143,14 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     ]
     assert current_dev_rows == [
         {
-            "concurrency": 8,
-            "fresh_hit_tokens": 49152,
-            "fresh_requests": 16,
+            "concurrency": 16,
+            "fresh_hit_tokens": 196608,
+            "fresh_requests": 64,
             "lmcache_base_commit": "495cc9a8",
             "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
             "max_model_len": 4096,
             "stale_hit_tokens": 0,
-            "stale_requests": 16,
+            "stale_requests": 64,
             "static_context_repetitions": 80,
             "storage_backend": "redis",
         }
