@@ -111,7 +111,7 @@ MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
         "static_context_repetitions": 80,
         "max_model_len": 4096,
         "lmcache_base_commit": "495cc9a8",
-        "lmcache_patch_source_commit": "889823a8c50578f2e53afc692d77de72df3d33d0",
+        "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
         "fresh_hit_tokens": 49152,
         "stale_hit_tokens": 0,
     },

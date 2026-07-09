@@ -26,7 +26,7 @@ data from reusing persisted KV blocks.
 - Adds upstream-shaped tests covering:
   - no engine monkeypatching for lookup/store/retrieve,
   - real `LocalCPUBackend`,
-  - real `LocalDiskBackend` restart/reload,
+  - real `LocalDiskBackend` restart/reload under `LRU` and `LFU`,
   - Redis connector sync batched-prefix contains behavior,
   - mocked-Redis `RedisConnector.put()` plus fresh/stale sync contains.
 
@@ -44,14 +44,14 @@ $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
 Result:
 
 ```text
-5 passed in 6.64s
+6 passed in 8.69s
 ```
 
 Latest upstream compatibility:
 
 - Fetched `LMCache/LMCache` `origin/dev` at `495cc9a8` on July 8, 2026.
 - Re-exported this patch from external LMCache branch
-  `codex/locality-request-configs-hook-origin-dev` at commit `889823a8`, whose
+  `codex/locality-request-configs-hook-origin-dev` at commit `41acdd0a`, whose
   parent is `495cc9a8`.
 - This patch applies cleanly to that commit through Locality's ref-targeted
   archive checker.
@@ -60,7 +60,7 @@ Latest upstream compatibility:
 - That ref-targeted check passed with `LMCache@495cc9a8`, patched fresh/stale
   lookup tokens `256/0`, patched fresh/stale retrieve tokens `256/0`, and
   store-path fresh/stale retrieve tokens `256/0`.
-- The same request-config hook test file passes there: `5 passed in 6.64s`.
+- The same request-config hook test file passes there: `6 passed in 8.69s`.
 - The test shim includes `is_pinned=False` and `unpin()` on its synthetic memory
   object to match the current LMCache retrieve cleanup interface.
 
@@ -71,9 +71,9 @@ monkeypatching `LMCacheEngine.lookup`, `LMCacheEngine.store`,
 
 Current synthetic key-boundary sample:
 
-- Baseline key construction: `1.02885` us/key.
-- Hooked capability key construction: `1.7977` us/key.
-- Added hook overhead: `0.76885` us/key.
+- Baseline key construction: `1.02555` us/key.
+- Hooked capability key construction: `1.86235` us/key.
+- Added hook overhead: `0.8368` us/key.
 
 These are key-construction microbenchmarks only, not serving throughput claims.
 
@@ -116,9 +116,9 @@ Direct Redis restart long-context run:
 
 Direct Redis restart current-upstream smoke run:
 
-- Modal run: `https://modal.com/apps/lootcopper/main/ap-MpOPl0obn6NjUS3hfZA67l`
+- Modal run: `https://modal.com/apps/lootcopper/main/ap-uQsP2WRb66t8dBFUHetckf`
 - LMCache base: upstream `origin/dev` commit `495cc9a8`
-- Patch source: `889823a8c50578f2e53afc692d77de72df3d33d0`
+- Patch source: `41acdd0a85e59022bde3ebbdacb39fbc9f1fd585`
 - Storage backend: `redis://127.0.0.1:6379`
 - Restart boundary: stop vLLM after warm store, keep Redis alive, restart vLLM
 - Fresh requests: `16/16` OK
@@ -153,7 +153,7 @@ locality stale-kv-lmcache-modal-evidence-check `
   --strict
 
 locality stale-kv-lmcache-modal-evidence-check `
-  --evidence runs\modal_vllm_lmcache_freshness_1783557056.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783558069.zip `
   --out reports\stale_kv_lmcache_modal_evidence_redis_current_dev `
   --require-restart `
   --min-fresh-requests 16 `
@@ -173,7 +173,7 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783553265.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783555556.zip `
-  --evidence runs\modal_vllm_lmcache_freshness_1783557056.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783558069.zip `
   --out reports\stale_kv_lmcache_modal_evidence_matrix `
   --require-restart `
   --min-fresh-requests 16 `

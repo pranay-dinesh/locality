@@ -103,7 +103,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
             "fresh_hit_tokens": 49152,
             "fresh_requests": 16,
             "lmcache_base_commit": "495cc9a8",
-            "lmcache_patch_source_commit": "889823a8c50578f2e53afc692d77de72df3d33d0",
+            "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
             "max_model_len": 4096,
             "stale_hit_tokens": 0,
             "stale_requests": 16,

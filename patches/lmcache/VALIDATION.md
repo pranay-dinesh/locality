@@ -6,7 +6,7 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook-origin-dev` at commit `889823a`, based
+  `codex/locality-request-configs-hook-origin-dev` at commit `41acdd0a`, based
   on upstream `origin/dev` commit `495cc9a8`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
@@ -67,6 +67,9 @@ Current upstream-native local disk restart evidence:
 - The restarted disk backend reloads exactly one key from the sidecar index, and
   that key carries LMCache tags including
   `locality_capability%kvc-v1-111111111111111111111111`.
+- The local disk restart test now runs under both `LRU` and `LFU` cache
+  policies; sidecar reload calls `cache_policy.update_on_put(key)` so LFU's
+  frequency index is initialized before post-restart hits or evictions.
 - The patch also fixes two local disk robustness issues found while proving this
   path: Windows block-size portability for `os.statvfs`, and zero-duration
   bandwidth logging that could raise `ZeroDivisionError` after a tiny `.pt`
@@ -99,10 +102,10 @@ Current local key-boundary overhead sample, measured by
 `origin/dev` commit `495cc9a8` on this Windows host:
 
 - Benchmark iterations: `2000`.
-- Baseline key construction: `1.02885` us/key.
-- Hooked capability key construction: `1.7977` us/key.
-- Added hook overhead: `0.76885` us/key.
-- Relative hook overhead at this synthetic one-chunk boundary: `74.73%`.
+- Baseline key construction: `1.02555` us/key.
+- Hooked capability key construction: `1.86235` us/key.
+- Added hook overhead: `0.8368` us/key.
+- Relative hook overhead at this synthetic one-chunk boundary: `81.60%`.
 
 These are microbenchmarks for `ChunkedTokenDatabase.process_tokens` key
 construction only. They are useful because this is the exact boundary touched by
@@ -342,20 +345,20 @@ Current Modal vLLM/LMCache direct Redis remote-backend current-upstream evidence
   --restart-after-warm --fresh-requests 16 --stale-requests 16 --concurrency 8
   --static-context-repetitions 80 --max-model-len 4096`.
 - Modal run:
-  `https://modal.com/apps/lootcopper/main/ap-MpOPl0obn6NjUS3hfZA67l`.
+  `https://modal.com/apps/lootcopper/main/ap-uQsP2WRb66t8dBFUHetckf`.
 - Local artifact:
-  `runs/modal_vllm_lmcache_freshness_1783557056.zip`.
+  `runs/modal_vllm_lmcache_freshness_1783558069.zip`.
 - LMCache source: upstream `origin/dev` commit `495cc9a8`, with the
-  PR-shaped patch re-exported from `889823a8c50578f2e53afc692d77de72df3d33d0`.
+  PR-shaped patch re-exported from `41acdd0a85e59022bde3ebbdacb39fbc9f1fd585`.
 - Workload: direct `redis://127.0.0.1:6379` RemoteBackend restart setup,
   16 fresh requests, 16 stale requests with `lmcache.skip_save=true`,
   concurrency `8`, and `3072` reusable LMCache hit tokens per fresh request.
 - Post-restart fresh Redis current-upstream burst: `16/16` succeeded, `49152`
   total LMCache hit tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT
-  p50/p95 `1312.08/1417.07` ms, latency p50/p95 `1818.73/1920.47` ms.
+  p50/p95 `1449.28/1504.85` ms, latency p50/p95 `1960.11/2010.41` ms.
 - Post-restart stale Redis current-upstream burst with skip-save: `16/16`
   succeeded, `0` total LMCache hit tokens, p50/p95 hit tokens per lookup `0/0`,
-  TTFT p50/p95 `658.06/1493.80` ms, latency p50/p95 `2012.05/2862.99` ms.
+  TTFT p50/p95 `605.39/1499.51` ms, latency p50/p95 `1960.23/2885.53` ms.
 - Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
   tokens, p50/p95 hit tokens per lookup `3072/3072`.
 - Redis artifacts after the current-upstream run: `24` remote keys, split into
@@ -443,7 +446,7 @@ locality stale-kv-lmcache-modal-evidence-check `
   --strict
 
 locality stale-kv-lmcache-modal-evidence-check `
-  --evidence runs\modal_vllm_lmcache_freshness_1783557056.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783558069.zip `
   --out reports\stale_kv_lmcache_modal_evidence_redis_current_dev `
   --require-restart `
   --min-fresh-requests 16 `
@@ -473,7 +476,7 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --evidence runs\modal_vllm_lmcache_freshness_1783550758.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783553265.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783555556.zip `
-  --evidence runs\modal_vllm_lmcache_freshness_1783557056.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783558069.zip `
   --out reports\stale_kv_lmcache_modal_evidence_matrix `
   --require-restart `
   --min-fresh-requests 16 `
@@ -516,10 +519,11 @@ Python 3.12.13
 numba 0.66.0
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_cpu_storage PASSED
-tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart PASSED
+tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart[LRU] PASSED
+tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart[LFU] PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_exposes_sync_batched_contains_prefix_path PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_sync_batched_contains_after_put PASSED
-5 passed in 6.64s
+6 passed in 8.69s
 ```
 
 Current upstream `origin/dev` compatibility:
@@ -527,7 +531,7 @@ Current upstream `origin/dev` compatibility:
 - Primary source: `https://github.com/LMCache/LMCache.git`.
 - Fetched upstream `origin/dev` at commit `495cc9a8` on July 8, 2026.
 - Re-exported the PR-shaped patch from external LMCache branch
-  `codex/locality-request-configs-hook-origin-dev` at commit `889823a8`, whose
+  `codex/locality-request-configs-hook-origin-dev` at commit `41acdd0a`, whose
   parent is `495cc9a8`.
 - `git apply --check patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`
   passed against that commit via Locality's ref-targeted archive checker.
@@ -542,7 +546,7 @@ Current upstream `origin/dev` compatibility:
   ```
 
 - The ref-targeted checker passed with `LMCache@495cc9a8`, patch SHA256
-  `c65e66ed4ffb76045b98b476470d9196ffb50aa1f934efff2d20b6d73c413d0b`,
+  `2d983abe2942363c2479a34ca7aabb103659e1b229943e7bb2aebd2297a1c31c`,
   patched fresh/stale lookup tokens `256/0`, patched fresh/stale retrieve
   tokens `256/0`, and store-path fresh/stale retrieve tokens `256/0`.
 - `ruff check tests/v1/test_request_configs_hook.py` passed in the patched
@@ -550,7 +554,7 @@ Current upstream `origin/dev` compatibility:
 - `python -m uv run --no-project --python 3.12 --with-requirements
   requirements\common.txt --with-requirements requirements\test.txt python -m
   pytest tests\v1\test_request_configs_hook.py -q` passed in the
-  latest-upstream worktree: `5 passed in 6.64s`.
+  latest-upstream worktree: `6 passed in 8.69s`.
 - Compatibility note: current LMCache `retrieve` cleanup reads
   `memory_obj.is_pinned`, so the synthetic memory object in the test now exposes
   `is_pinned=False` and `unpin()`. The production hook/metadata code path did

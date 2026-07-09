@@ -1,14 +1,14 @@
-From 889823a8c50578f2e53afc692d77de72df3d33d0 Mon Sep 17 00:00:00 2001
+From 41acdd0a85e59022bde3ebbdacb39fbc9f1fd585 Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
 
 ---
  .../connector/redis_connector.py              |  10 +
- .../v1/storage_backend/local_disk_backend.py  | 135 ++-
+ .../v1/storage_backend/local_disk_backend.py  | 136 ++-
  lmcache/v1/token_database.py                  |  92 ++-
- tests/v1/test_request_configs_hook.py         | 775 ++++++++++++++++++
- 4 files changed, 1003 insertions(+), 9 deletions(-)
+ tests/v1/test_request_configs_hook.py         | 779 ++++++++++++++++++
+ 4 files changed, 1008 insertions(+), 9 deletions(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
 diff --git a/lmcache/v1/storage_backend/connector/redis_connector.py b/lmcache/v1/storage_backend/connector/redis_connector.py
@@ -33,7 +33,7 @@ index e0c2c94c..ed6c673c 100644
          return True
  
 diff --git a/lmcache/v1/storage_backend/local_disk_backend.py b/lmcache/v1/storage_backend/local_disk_backend.py
-index d89cd333..1c045529 100644
+index d89cd333..7be8e764 100644
 --- a/lmcache/v1/storage_backend/local_disk_backend.py
 +++ b/lmcache/v1/storage_backend/local_disk_backend.py
 @@ -4,6 +4,7 @@ from concurrent.futures import Future
@@ -189,7 +189,7 @@ index d89cd333..1c045529 100644
          )
  
      def get_allocator_backend(self) -> LocalCPUBackend:
-@@ -675,3 +708,89 @@ class LocalDiskBackend(StorageBackendInterface):
+@@ -675,3 +708,90 @@ class LocalDiskBackend(StorageBackendInterface):
          if self.batched_msg_sender is not None:
              self.batched_msg_sender.close()
          self.disk_worker.close()
@@ -269,6 +269,7 @@ index d89cd333..1c045529 100644
 +                    MemoryFormat(payload["fmt"]),
 +                    0,
 +                )
++                self.cache_policy.update_on_put(key)
 +                self.current_cache_size += int(payload["size"])
 +                self.usage += os.path.getsize(data_path)
 +                loaded += 1
@@ -413,10 +414,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..06e2470a
+index 00000000..532dcf81
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,775 @@
+@@ -0,0 +1,779 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -431,6 +432,7 @@ index 00000000..06e2470a
 +import types
 +
 +# Third Party
++import pytest
 +import torch
 +
 +
@@ -686,9 +688,11 @@ index 00000000..06e2470a
 +        token_database._REQUEST_CONFIGS_HOOK_LOADED = False
 +
 +
++@pytest.mark.parametrize("cache_policy", ["LRU", "LFU"])
 +def test_request_configs_hook_blocks_stale_local_disk_restart(
 +    monkeypatch,
 +    tmp_path,
++    cache_policy: str,
 +) -> None:
 +    monkeypatch.setenv(
 +        "LMCACHE_REQUEST_CONFIGS_HOOK",
@@ -710,6 +714,7 @@ index 00000000..06e2470a
 +            max_local_disk_size=0.01,
 +            store_location="LocalDiskBackend",
 +            retrieve_locations=["LocalDiskBackend"],
++            cache_policy=cache_policy,
 +            lmcache_instance_id=instance_id,
 +        )
 +        metadata = LMCacheMetadata(
