@@ -10,7 +10,8 @@ APP_NAME = "locality-vllm-lmcache-freshness-traffic-probe"
 MODEL_NAME = "Qwen/Qwen2.5-1.5B-Instruct"
 REMOTE_REPO_DIR = "/root/locality"
 REMOTE_LMCACHE_DIR = "/root/LMCache"
-LMCACHE_BASE_COMMIT = "2ef005d9"
+LMCACHE_BASE_COMMIT = "495cc9a8"
+LMCACHE_PATCH_SOURCE_COMMIT = "889823a8c50578f2e53afc692d77de72df3d33d0"
 VLLM_PORT = 8000
 MINUTES = 60
 
@@ -318,6 +319,7 @@ def run_cloud_lmcache_freshness_probe(
         "model": model,
         "lmcache_base_commit": LMCACHE_BASE_COMMIT,
         "lmcache_patch": "patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch",
+        "lmcache_patch_source_commit": LMCACHE_PATCH_SOURCE_COMMIT,
         "gpu": "L4",
         "fresh_requests": fresh_requests,
         "stale_requests": stale_requests,

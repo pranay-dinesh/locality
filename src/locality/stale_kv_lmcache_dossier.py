@@ -103,6 +103,18 @@ MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
         "fresh_hit_tokens": 393216,
         "stale_hit_tokens": 0,
     },
+    {
+        "storage_backend": "redis",
+        "fresh_requests": 16,
+        "stale_requests": 16,
+        "concurrency": 8,
+        "static_context_repetitions": 80,
+        "max_model_len": 4096,
+        "lmcache_base_commit": "495cc9a8",
+        "lmcache_patch_source_commit": "889823a8c50578f2e53afc692d77de72df3d33d0",
+        "fresh_hit_tokens": 49152,
+        "stale_hit_tokens": 0,
+    },
 )
 
 LmcacheDossierStatus = Literal["pass", "warn", "fail"]
