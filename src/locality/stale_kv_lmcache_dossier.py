@@ -45,17 +45,17 @@ MODAL_REDIS_STRESS_MIN_STALE_REQUESTS = 256
 MODAL_REDIS_STRESS_MIN_CONCURRENCY = 32
 MODAL_REDIS_STRESS_MIN_FRESH_HIT_TOKENS = 786432
 MODAL_REDIS_CURRENT_DEV_ARTIFACT_PATH = (
-    Path("runs") / "modal_vllm_lmcache_freshness_1783559538.zip"
+    Path("runs") / "modal_vllm_lmcache_freshness_1783560519.zip"
 )
-MODAL_REDIS_CURRENT_DEV_RUN_URL = "https://modal.com/apps/lootcopper/main/ap-YajGgOkjhODnrxlA3teHD0"
+MODAL_REDIS_CURRENT_DEV_RUN_URL = "https://modal.com/apps/lootcopper/main/ap-ZDVX73VwIpbPobrSQIU8I4"
 MODAL_REDIS_CURRENT_DEV_LMCACHE_BASE_COMMIT = "495cc9a8"
 MODAL_REDIS_CURRENT_DEV_PATCH_SOURCE_COMMIT = (
     "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585"
 )
-MODAL_REDIS_CURRENT_DEV_MIN_FRESH_REQUESTS = 64
-MODAL_REDIS_CURRENT_DEV_MIN_STALE_REQUESTS = 64
-MODAL_REDIS_CURRENT_DEV_MIN_CONCURRENCY = 16
-MODAL_REDIS_CURRENT_DEV_MIN_FRESH_HIT_TOKENS = 196608
+MODAL_REDIS_CURRENT_DEV_MIN_FRESH_REQUESTS = 256
+MODAL_REDIS_CURRENT_DEV_MIN_STALE_REQUESTS = 256
+MODAL_REDIS_CURRENT_DEV_MIN_CONCURRENCY = 32
+MODAL_REDIS_CURRENT_DEV_MIN_FRESH_HIT_TOKENS = 786432
 MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
     {
         "storage_backend": "disk",
@@ -125,6 +125,18 @@ MODAL_EVIDENCE_MATRIX_ROWS: tuple[dict[str, object], ...] = (
         "lmcache_base_commit": "495cc9a8",
         "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
         "fresh_hit_tokens": 196608,
+        "stale_hit_tokens": 0,
+    },
+    {
+        "storage_backend": "redis",
+        "fresh_requests": 256,
+        "stale_requests": 256,
+        "concurrency": 32,
+        "static_context_repetitions": 80,
+        "max_model_len": 4096,
+        "lmcache_base_commit": "495cc9a8",
+        "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
+        "fresh_hit_tokens": 786432,
         "stale_hit_tokens": 0,
     },
 )

@@ -342,23 +342,23 @@ Current Modal vLLM/LMCache direct Redis remote-backend current-upstream evidence
 
 - Runner:
   `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --storage-backend redis
-  --restart-after-warm --fresh-requests 64 --stale-requests 64 --concurrency 16
+  --restart-after-warm --fresh-requests 256 --stale-requests 256 --concurrency 32
   --static-context-repetitions 80 --max-model-len 4096`.
 - Modal run:
-  `https://modal.com/apps/lootcopper/main/ap-YajGgOkjhODnrxlA3teHD0`.
+  `https://modal.com/apps/lootcopper/main/ap-ZDVX73VwIpbPobrSQIU8I4`.
 - Local artifact:
-  `runs/modal_vllm_lmcache_freshness_1783559538.zip`.
+  `runs/modal_vllm_lmcache_freshness_1783560519.zip`.
 - LMCache source: upstream `origin/dev` commit `495cc9a8`, with the
   PR-shaped patch re-exported from `41acdd0a85e59022bde3ebbdacb39fbc9f1fd585`.
 - Workload: direct `redis://127.0.0.1:6379` RemoteBackend restart setup,
-  64 fresh requests, 64 stale requests with `lmcache.skip_save=true`,
-  concurrency `16`, and `3072` reusable LMCache hit tokens per fresh request.
-- Post-restart fresh Redis current-upstream burst: `64/64` succeeded, `196608`
+  256 fresh requests, 256 stale requests with `lmcache.skip_save=true`,
+  concurrency `32`, and `3072` reusable LMCache hit tokens per fresh request.
+- Post-restart fresh Redis current-upstream burst: `256/256` succeeded, `786432`
   total LMCache hit tokens, p50/p95 hit tokens per lookup `3072/3072`, TTFT
-  p50/p95 `3818.03/3979.51` ms, latency p50/p95 `4409.49/4618.93` ms.
-- Post-restart stale Redis current-upstream burst with skip-save: `64/64`
+  p50/p95 `4935.05/6986.62` ms, latency p50/p95 `6065.56/7770.38` ms.
+- Post-restart stale Redis current-upstream burst with skip-save: `256/256`
   succeeded, `0` total LMCache hit tokens, p50/p95 hit tokens per lookup `0/0`,
-  TTFT p50/p95 `694.53/2672.37` ms, latency p50/p95 `3635.41/5535.06` ms.
+  TTFT p50/p95 `2654.59/4041.01` ms, latency p50/p95 `7218.88/8559.11` ms.
 - Post-restart fresh after stale: `4/4` succeeded, `12288` total LMCache hit
   tokens, p50/p95 hit tokens per lookup `3072/3072`.
 - Redis artifacts after the current-upstream run: `24` remote keys, split into
@@ -453,9 +453,18 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-stale-requests 64 `
   --min-concurrency 16 `
   --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783560519.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis_current_dev_heavy `
+  --require-restart `
+  --min-fresh-requests 256 `
+  --min-stale-requests 256 `
+  --min-concurrency 32 `
+  --strict
 ```
 
-All eight checks passed on July 8, 2026 local time; the newest archive is
+All nine checks passed on July 8, 2026 local time; the newest archive is
 timestamped July 9, 2026 UTC. The verifier reads `summary.json`,
 `server_events.jsonl`, and the post-restart vLLM logs from each archive and
 fails unless fresh traffic hits LMCache, stale traffic hits `0` tokens, stale
@@ -477,6 +486,7 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --evidence runs\modal_vllm_lmcache_freshness_1783553265.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783555556.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783559538.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783560519.zip `
   --out reports\stale_kv_lmcache_modal_evidence_matrix `
   --require-restart `
   --min-fresh-requests 16 `
@@ -496,10 +506,11 @@ redis fresh=96 stale=96 concurrency=24 fresh_hit_tokens=294912 stale_hit_tokens=
 redis fresh=256 stale=256 concurrency=32 fresh_hit_tokens=786432 stale_hit_tokens=0
 redis fresh=64 stale=64 concurrency=16 fresh_hit_tokens=393216 stale_hit_tokens=0
 redis fresh=64 stale=64 concurrency=16 fresh_hit_tokens=196608 stale_hit_tokens=0
+redis fresh=256 stale=256 concurrency=32 fresh_hit_tokens=786432 stale_hit_tokens=0
 ```
 
-Aggregate matrix result: `2260992` fresh LMCache hit tokens and `0` stale
-LMCache hit tokens across eight restart artifacts.
+Aggregate matrix result: `3047424` fresh LMCache hit tokens and `0` stale
+LMCache hit tokens across nine restart artifacts.
 
 Supported-Python upstream test validation:
 

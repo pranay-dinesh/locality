@@ -50,16 +50,16 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert claim["summary"]["modal_redis_stress_fresh_hit_tokens"] == 786432
     assert claim["summary"]["modal_redis_stress_stale_hit_tokens"] == 0
     assert claim["summary"]["modal_redis_stress_concurrency"] == 32
-    assert claim["summary"]["modal_redis_current_dev_fresh_hit_tokens"] == 196608
+    assert claim["summary"]["modal_redis_current_dev_fresh_hit_tokens"] == 786432
     assert claim["summary"]["modal_redis_current_dev_stale_hit_tokens"] == 0
     assert claim["summary"]["modal_redis_current_dev_lmcache_base_commit"] == "495cc9a8"
     assert (
         claim["summary"]["modal_redis_current_dev_patch_source_commit"]
         == "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585"
     )
-    assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 8
+    assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 9
     assert claim["summary"]["modal_evidence_matrix_backends"] == ["disk", "redis", "resp"]
-    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 2260992
+    assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 3047424
     assert claim["summary"]["modal_evidence_matrix_total_stale_hit_tokens"] == 0
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "patch_candidate_present"
@@ -72,7 +72,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     ] == "runs/modal_vllm_lmcache_freshness_1783553265.zip"
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "modal_redis_current_dev_metrics_source"
-    ] == "runs/modal_vllm_lmcache_freshness_1783559538.zip"
+    ] == "runs/modal_vllm_lmcache_freshness_1783560519.zip"
     assert manifest["upstream_evidence"]["modal_redis_stress"][
         "summary_member"
     ] == "runs/modal_vllm_lmcache_freshness_20260708T232123Z/summary.json"
@@ -87,7 +87,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert manifest["upstream_evidence"]["modal_redis_current_dev"] == {
         "artifact": {
             "exists": True,
-            "path": "runs/modal_vllm_lmcache_freshness_1783559538.zip",
+            "path": "runs/modal_vllm_lmcache_freshness_1783560519.zip",
             "sha256": manifest["upstream_evidence"]["modal_redis_current_dev"][
                 "artifact"
             ]["sha256"],
@@ -95,18 +95,18 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
                 "artifact"
             ]["size_bytes"],
         },
-        "concurrency": 16,
+        "concurrency": 32,
         "fresh_after_stale_hit_tokens": 12288,
-        "fresh_hit_tokens": 196608,
-        "fresh_requests": 64,
+        "fresh_hit_tokens": 786432,
+        "fresh_requests": 256,
         "lmcache_base_commit": "495cc9a8",
         "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
         "restart_after_warm": True,
-        "run_url": "https://modal.com/apps/lootcopper/main/ap-YajGgOkjhODnrxlA3teHD0",
+        "run_url": "https://modal.com/apps/lootcopper/main/ap-ZDVX73VwIpbPobrSQIU8I4",
         "stale_hit_tokens": 0,
-        "stale_requests": 64,
+        "stale_requests": 256,
         "storage_backend": "redis",
-        "summary_member": "runs/modal_vllm_lmcache_freshness_20260709T010633Z/summary.json",
+        "summary_member": "runs/modal_vllm_lmcache_freshness_20260709T012132Z/summary.json",
     }
     assert (
         len(manifest["upstream_evidence"]["modal_redis_current_dev"]["artifact"]["sha256"])
@@ -118,7 +118,7 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
         ]
         > 0
     )
-    assert manifest["upstream_evidence"]["modal_evidence_matrix"]["artifact_count"] == 8
+    assert manifest["upstream_evidence"]["modal_evidence_matrix"]["artifact_count"] == 9
     long_context_rows = [
         row
         for row in manifest["upstream_evidence"]["modal_evidence_matrix"]["rows"]
@@ -153,7 +153,19 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
             "stale_requests": 64,
             "static_context_repetitions": 80,
             "storage_backend": "redis",
-        }
+        },
+        {
+            "concurrency": 32,
+            "fresh_hit_tokens": 786432,
+            "fresh_requests": 256,
+            "lmcache_base_commit": "495cc9a8",
+            "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
+            "max_model_len": 4096,
+            "stale_hit_tokens": 0,
+            "stale_requests": 256,
+            "static_context_repetitions": 80,
+            "storage_backend": "redis",
+        },
     ]
     assert (tmp_path / "dossier-out" / "patch_kit" / "runtime_hook_interface.py").exists()
     assert (tmp_path / "dossier-out" / "lmcache_shim" / "acceptance" / "native_bridge").exists()
