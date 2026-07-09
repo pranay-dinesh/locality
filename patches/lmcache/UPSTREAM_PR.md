@@ -24,6 +24,7 @@ data from reusing persisted KV blocks.
   `RemoteBackend.batched_contains()` expectations, implemented on the existing
   async Redis metadata-prefix path.
 - Adds upstream-shaped tests covering:
+  - opt-in behavior when `LMCACHE_REQUEST_CONFIGS_HOOK` is unset,
   - no engine monkeypatching for lookup/store/retrieve,
   - real `LocalCPUBackend`,
   - real `LocalDiskBackend` restart/reload under `LRU` and `LFU`,
@@ -44,14 +45,14 @@ $old=$env:PYTHONPATH; $env:PYTHONPATH="$PWD;$old"; try {
 Result:
 
 ```text
-6 passed in 8.69s
+7 passed in 8.61s
 ```
 
 Latest upstream compatibility:
 
 - Fetched `LMCache/LMCache` `origin/dev` at `495cc9a8` on July 8, 2026.
 - Re-exported this patch from external LMCache branch
-  `codex/locality-request-configs-hook-origin-dev` at commit `41acdd0a`, whose
+  `codex/locality-request-configs-hook-origin-dev` at commit `d5e9ab65`, whose
   parent is `495cc9a8`.
 - This patch applies cleanly to that commit through Locality's ref-targeted
   archive checker.
@@ -60,7 +61,7 @@ Latest upstream compatibility:
 - That ref-targeted check passed with `LMCache@495cc9a8`, patched fresh/stale
   lookup tokens `256/0`, patched fresh/stale retrieve tokens `256/0`, and
   store-path fresh/stale retrieve tokens `256/0`.
-- The same request-config hook test file passes there: `6 passed in 8.69s`.
+- The same request-config hook test file passes there: `7 passed in 8.61s`.
 - The test shim includes `is_pinned=False` and `unpin()` on its synthetic memory
   object to match the current LMCache retrieve cleanup interface.
 
@@ -71,9 +72,9 @@ monkeypatching `LMCacheEngine.lookup`, `LMCacheEngine.store`,
 
 Current synthetic key-boundary sample from the ref-targeted checker:
 
-- Baseline key construction: `1.01365` us/key.
-- Hooked capability key construction: `1.7652` us/key.
-- Added hook overhead: `0.75155` us/key.
+- Baseline key construction: `1.03225` us/key.
+- Hooked capability key construction: `1.8066` us/key.
+- Added hook overhead: `0.77435` us/key.
 
 These are key-construction microbenchmarks only, not serving throughput claims.
 
@@ -81,6 +82,10 @@ These are key-construction microbenchmarks only, not serving throughput claims.
 
 The patch has also been exercised under real vLLM + LMCache traffic on Modal L4
 with `Qwen/Qwen2.5-1.5B-Instruct`.
+
+These Modal artifacts were generated from the runtime-equivalent
+`41acdd0a85e59022bde3ebbdacb39fbc9f1fd585` patch source; the current
+`d5e9ab65` re-export adds the opt-in regression test only.
 
 Direct Redis restart heavy run:
 

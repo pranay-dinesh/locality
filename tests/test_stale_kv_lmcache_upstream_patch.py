@@ -64,6 +64,7 @@ def test_lmcache_pr_patch_applies_to_upstream_checkout(tmp_path: Path) -> None:
     _assert_patch_applies_to_lmcache_base(lmcache_path, PR_PATCH_PATH, tmp_path)
     assert "test_request_configs_hook_blocks_stale_local_cpu_storage" in patch_text
     assert "test_request_configs_hook_blocks_stale_local_disk_restart" in patch_text
+    assert "test_request_configs_hook_is_opt_in" in patch_text
     assert "LMCacheEngineBuilder" in patch_text
     assert "LocalCPUBackend" in patch_text
     assert "LocalDiskBackend" in patch_text

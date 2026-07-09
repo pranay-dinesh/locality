@@ -401,10 +401,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..532dcf81
+index 00000000..d935d0bc
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,779 @@
+@@ -0,0 +1,808 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -477,6 +477,35 @@ index 00000000..532dcf81
 +    if expected:
 +        configs[CAPABILITY_TAG_KEY] = expected
 +    return configs
++
++
++def test_request_configs_hook_is_opt_in(monkeypatch) -> None:
++    monkeypatch.delenv("LMCACHE_REQUEST_CONFIGS_HOOK", raising=False)
++    token_database._REQUEST_CONFIGS_HOOK = None
++    token_database._REQUEST_CONFIGS_HOOK_LOADED = False
++
++    metadata = LMCacheMetadata(
++        model_name="qwen-coder",
++        world_size=1,
++        local_world_size=1,
++        worker_id=0,
++        local_worker_id=0,
++        kv_dtype=torch.bfloat16,
++        kv_shape=(1, 2, TOKENS, 1, 64),
++        use_mla=False,
++        role="worker",
++        chunk_size=TOKENS,
++    )
++
++    untagged_key = _key_for(metadata, None)
++    request_config_key = _key_for(
++        metadata,
++        {LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++    )
++
++    assert token_database._load_request_configs_hook() is None
++    assert request_config_key == untagged_key
++    assert not _has_capability_tag(request_config_key)
 +
 +
 +def test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch(

@@ -1,4 +1,4 @@
-From 41acdd0a85e59022bde3ebbdacb39fbc9f1fd585 Mon Sep 17 00:00:00 2001
+From d5e9ab659cb098ef24741e6725d4878b83a0edf9 Mon Sep 17 00:00:00 2001
 From: Codex <codex@locality.local>
 Date: Tue, 7 Jul 2026 12:15:25 -0600
 Subject: [PATCH] Add request configs hook for cache keys
@@ -6,9 +6,9 @@ Subject: [PATCH] Add request configs hook for cache keys
 ---
  .../connector/redis_connector.py              |  10 +
  .../v1/storage_backend/local_disk_backend.py  | 136 ++-
- lmcache/v1/token_database.py                  |  92 ++-
- tests/v1/test_request_configs_hook.py         | 779 ++++++++++++++++++
- 4 files changed, 1008 insertions(+), 9 deletions(-)
+ lmcache/v1/token_database.py                  |  92 +-
+ tests/v1/test_request_configs_hook.py         | 808 ++++++++++++++++++
+ 4 files changed, 1037 insertions(+), 9 deletions(-)
  create mode 100644 tests/v1/test_request_configs_hook.py
 
 diff --git a/lmcache/v1/storage_backend/connector/redis_connector.py b/lmcache/v1/storage_backend/connector/redis_connector.py
@@ -414,10 +414,10 @@ index ff9e5a27..17c3f3db 100644
                  tokens = torch.tensor(tokens, dtype=torch.long, device="cpu")
 diff --git a/tests/v1/test_request_configs_hook.py b/tests/v1/test_request_configs_hook.py
 new file mode 100644
-index 00000000..532dcf81
+index 00000000..d935d0bc
 --- /dev/null
 +++ b/tests/v1/test_request_configs_hook.py
-@@ -0,0 +1,779 @@
+@@ -0,0 +1,808 @@
 +# SPDX-License-Identifier: Apache-2.0
 +"""Regression tests for request_configs hooks at LMCache key-construction time."""
 +
@@ -490,6 +490,35 @@ index 00000000..532dcf81
 +    if expected:
 +        configs[CAPABILITY_TAG_KEY] = expected
 +    return configs
++
++
++def test_request_configs_hook_is_opt_in(monkeypatch) -> None:
++    monkeypatch.delenv("LMCACHE_REQUEST_CONFIGS_HOOK", raising=False)
++    token_database._REQUEST_CONFIGS_HOOK = None
++    token_database._REQUEST_CONFIGS_HOOK_LOADED = False
++
++    metadata = LMCacheMetadata(
++        model_name="qwen-coder",
++        world_size=1,
++        local_world_size=1,
++        worker_id=0,
++        local_worker_id=0,
++        kv_dtype=torch.bfloat16,
++        kv_shape=(1, 2, TOKENS, 1, 64),
++        use_mla=False,
++        role="worker",
++        chunk_size=TOKENS,
++    )
++
++    untagged_key = _key_for(metadata, None)
++    request_config_key = _key_for(
++        metadata,
++        {LOCALITY_EXPECTED_KEY: FRESH_CAPABILITY},
++    )
++
++    assert token_database._load_request_configs_hook() is None
++    assert request_config_key == untagged_key
++    assert not _has_capability_tag(request_config_key)
 +
 +
 +def test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch(

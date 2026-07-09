@@ -6,7 +6,7 @@ This directory carries two forms of the same LMCache patch candidate:
   Locality's repeatable patch-candidate proof.
 - `0001-add-request-configs-hook-for-cache-keys.patch` is the PR-shaped
   `git format-patch` export from external LMCache branch
-  `codex/locality-request-configs-hook-origin-dev` at commit `41acdd0a`, based
+  `codex/locality-request-configs-hook-origin-dev` at commit `d5e9ab65`, based
   on upstream `origin/dev` commit `495cc9a8`.
 
 The patch adds optional `LMCACHE_REQUEST_CONFIGS_HOOK=module:callable` support at
@@ -338,6 +338,10 @@ Current Modal vLLM/LMCache direct Redis remote-backend long-context evidence:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
   created.
 
+The Modal artifacts below were generated from the runtime-equivalent
+`41acdd0a85e59022bde3ebbdacb39fbc9f1fd585` patch source; the current
+`d5e9ab65` re-export adds the opt-in regression test only.
+
 Current Modal vLLM/LMCache direct Redis remote-backend current-upstream evidence:
 
 - Runner:
@@ -643,13 +647,14 @@ Result on July 8, 2026:
 ```text
 Python 3.12.13
 numba 0.66.0
+tests/v1/test_request_configs_hook.py::test_request_configs_hook_is_opt_in PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_lookup_without_engine_monkeypatch PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_cpu_storage PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart[LRU] PASSED
 tests/v1/test_request_configs_hook.py::test_request_configs_hook_blocks_stale_local_disk_restart[LFU] PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_exposes_sync_batched_contains_prefix_path PASSED
 tests/v1/test_request_configs_hook.py::test_redis_connector_sync_batched_contains_after_put PASSED
-6 passed in 8.69s
+7 passed in 8.61s
 ```
 
 Current upstream `origin/dev` compatibility:
@@ -657,7 +662,7 @@ Current upstream `origin/dev` compatibility:
 - Primary source: `https://github.com/LMCache/LMCache.git`.
 - Fetched upstream `origin/dev` at commit `495cc9a8` on July 8, 2026.
 - Re-exported the PR-shaped patch from external LMCache branch
-  `codex/locality-request-configs-hook-origin-dev` at commit `41acdd0a`, whose
+  `codex/locality-request-configs-hook-origin-dev` at commit `d5e9ab65`, whose
   parent is `495cc9a8`.
 - `git apply --check patches/lmcache/0001-add-request-configs-hook-for-cache-keys.patch`
   passed against that commit via Locality's ref-targeted archive checker.
@@ -673,18 +678,18 @@ Current upstream `origin/dev` compatibility:
   ```
 
 - The ref-targeted checker passed with `LMCache@495cc9a8`, patch SHA256
-  `b563e440fd8c5bcf142e802ffd5073d3c6cf0059b3def506b5a5fcd7091a4b48`,
+  `8d30e55bca85dbbd6647380dac737eb4ba1f2fd99abb09f2f1618710b13d64e9`,
   patched fresh/stale lookup tokens `256/0`, patched fresh/stale retrieve
   tokens `256/0`, and store-path fresh/stale retrieve tokens `256/0`.
-- The same checker measured baseline key construction at `1.01365` us/key,
-  hooked capability key construction at `1.7652` us/key, and added hook
-  overhead at `0.75155` us/key across `2000` metadata-only iterations.
+- The same checker measured baseline key construction at `1.03225` us/key,
+  hooked capability key construction at `1.8066` us/key, and added hook
+  overhead at `0.77435` us/key across `2000` metadata-only iterations.
 - `ruff check tests/v1/test_request_configs_hook.py` passed in the patched
   latest-upstream worktree.
 - `python -m uv run --no-project --python 3.12 --with-requirements
   requirements\common.txt --with-requirements requirements\test.txt python -m
   pytest tests\v1\test_request_configs_hook.py -q` passed in the
-  latest-upstream worktree: `6 passed in 8.69s`.
+  latest-upstream worktree: `7 passed in 8.61s`.
 - Compatibility note: current LMCache `retrieve` cleanup reads
   `memory_obj.is_pinned`, so the synthetic memory object in the test now exposes
   `is_pinned=False` and `unpin()`. The production hook/metadata code path did

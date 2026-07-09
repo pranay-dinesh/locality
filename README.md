@@ -378,13 +378,13 @@ To emit that patch-candidate proof as a repeatable artifact:
 ```
 
 The external LMCache checkout also has a PR-shaped branch,
-`codex/locality-request-configs-hook-origin-dev`, with commit `41acdd0a` based
+`codex/locality-request-configs-hook-origin-dev`, with commit `d5e9ab65` based
 on upstream `origin/dev` commit `495cc9a8`. That commit adds the hook plus
 upstream regression tests at `tests/v1/test_request_configs_hook.py`; the
 exported `0001-...patch` file is the format-patch version of that branch commit.
 The upstream test file was validated under Python 3.12.13 with LMCache's
 `requirements/common.txt` and `requirements/test.txt` via `uv run --no-project`:
-`6 passed in 8.69s`. A native editable LMCache install was not used on this
+`7 passed in 8.61s`. A native editable LMCache install was not used on this
 Windows host because the current LMCache storage extension build fails on
 POSIX/GCC-specific C/C++ symbols (`unistd.h`, `__builtin_*`); the hook proof
 exercises the pure-Python key, store, lookup, and retrieve boundaries without
