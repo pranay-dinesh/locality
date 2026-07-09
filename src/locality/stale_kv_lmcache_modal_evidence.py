@@ -14,6 +14,9 @@ STALE_KV_LMCACHE_MODAL_EVIDENCE_SCHEMA = (
 STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_SCHEMA = (
     "locality-stale-kv-lmcache-modal-evidence-matrix-v1"
 )
+STALE_KV_LMCACHE_MODAL_NEGATIVE_CONTROL_SCHEMA = (
+    "locality-stale-kv-lmcache-modal-negative-control-check-v1"
+)
 MODAL_LMCACHE_FRESHNESS_SUMMARY_SCHEMA = (
     "locality-modal-vllm-lmcache-freshness-traffic-v1"
 )
@@ -136,6 +139,90 @@ def validate_modal_lmcache_freshness_evidence(
     return report
 
 
+def validate_modal_lmcache_negative_control_evidence(
+    *,
+    evidence_path: Path,
+    out_dir: Path | None = None,
+    require_restart: bool = False,
+    min_fresh_requests: int = 1,
+    min_stale_requests: int = 1,
+    min_concurrency: int = 1,
+    min_stale_hit_tokens: int = 1,
+) -> ModalLmcacheEvidenceReport:
+    """Validate a hook-disabled Modal LMCache run reproduces unsafe stale reuse."""
+
+    output_dir = (
+        out_dir or evidence_path.parent / f"{evidence_path.stem}_lmcache_negative_control"
+    )
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    summary: dict[str, Any] | None = None
+    server_events: list[dict[str, Any]] = []
+    vllm_text = ""
+    summary_member: str | None = None
+    evidence_error: str | None = None
+    if not evidence_path.exists():
+        evidence_error = "evidence path is missing"
+    elif evidence_path.is_dir():
+        try:
+            summary, summary_member = _read_directory_summary(evidence_path)
+            server_events = _read_directory_jsonl(evidence_path, "server_events.jsonl")
+            vllm_text = _read_directory_texts(evidence_path, ("vllm_after_restart.log", "vllm_combined.log"))
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            evidence_error = str(exc)
+    elif evidence_path.suffix.lower() == ".zip":
+        if not zipfile.is_zipfile(evidence_path):
+            evidence_error = "evidence path is not a zip file"
+        else:
+            try:
+                summary, summary_member = _read_zip_summary(evidence_path)
+                server_events = _read_zip_jsonl(evidence_path, "server_events.jsonl")
+                vllm_text = _read_zip_texts(
+                    evidence_path,
+                    ("vllm_after_restart.log", "vllm_combined.log"),
+                )
+            except (OSError, ValueError, zipfile.BadZipFile, json.JSONDecodeError) as exc:
+                evidence_error = str(exc)
+    else:
+        evidence_error = "evidence path must be a directory or .zip file"
+
+    summary_dict = summary or {}
+    checks = [
+        _check_evidence_loaded(evidence_path, evidence_error, summary),
+        _check_summary_schema(summary_dict),
+        _check_workload_floor(
+            summary_dict, min_fresh_requests, min_stale_requests, min_concurrency
+        ),
+        _check_hook_disabled(summary_dict),
+        _check_fresh_hits(summary_dict),
+        _check_stale_reuse_present(summary_dict, min_stale_hit_tokens),
+        _check_fresh_after_stale(summary_dict),
+        _check_storage_artifacts_untagged(summary_dict),
+        _check_restart_boundary(summary_dict, server_events, vllm_text, require_restart),
+    ]
+    status = _rollup_status(checks)
+    metrics = _extract_metrics(summary_dict)
+    report = ModalLmcacheEvidenceReport(
+        generated_at_utc=datetime.now(UTC).replace(microsecond=0).isoformat(),
+        schema=STALE_KV_LMCACHE_MODAL_NEGATIVE_CONTROL_SCHEMA,
+        status=status,
+        evidence_path=evidence_path,
+        summary_member=summary_member,
+        require_restart=require_restart,
+        min_fresh_requests=min_fresh_requests,
+        min_stale_requests=min_stale_requests,
+        min_concurrency=min_concurrency,
+        checks=tuple(checks),
+        metrics=metrics,
+        outputs={
+            "json": output_dir / "stale_kv_lmcache_modal_negative_control_check.json",
+            "markdown": output_dir / "stale_kv_lmcache_modal_negative_control_check.md",
+        },
+    )
+    _write_report(report)
+    return report
+
+
 def build_modal_lmcache_evidence_matrix(
     *,
     evidence_paths: Sequence[Path],
@@ -219,8 +306,13 @@ def load_modal_lmcache_freshness_evidence_metrics(
 
 def render_modal_lmcache_evidence_markdown(report: ModalLmcacheEvidenceReport) -> str:
     metrics = report.metrics
+    title = (
+        "# Modal LMCache Hook-Disabled Negative Control Check"
+        if report.schema == STALE_KV_LMCACHE_MODAL_NEGATIVE_CONTROL_SCHEMA
+        else "# Modal LMCache Freshness Evidence Check"
+    )
     lines = [
-        "# Modal LMCache Freshness Evidence Check",
+        title,
         "",
         f"Status: `{report.status}`",
         f"Evidence: `{report.evidence_path}`",
@@ -239,6 +331,7 @@ def render_modal_lmcache_evidence_markdown(report: ModalLmcacheEvidenceReport) -
         f"- Fresh-after-stale hit tokens: `{_format_metric(metrics.get('fresh_after_stale_hit_tokens'))}`",
         f"- Storage backend: `{_format_metric(metrics.get('storage_backend'))}`",
         f"- Server restart count: `{_format_metric(metrics.get('server_restart_count'))}`",
+        f"- Request-config hook enabled: `{_format_metric(metrics.get('request_configs_hook_enabled'))}`",
         "",
         "## Checks",
         "",
@@ -541,6 +634,52 @@ def _check_stale_blocks_reuse(summary: dict[str, Any]) -> ModalLmcacheEvidenceCh
     )
 
 
+def _check_hook_disabled(summary: dict[str, Any]) -> ModalLmcacheEvidenceCheck:
+    enabled = summary.get("request_configs_hook_enabled")
+    status: Status = "pass" if enabled is False else "fail"
+    return ModalLmcacheEvidenceCheck(
+        "request-configs-hook-disabled",
+        status,
+        f"request_configs_hook_enabled={enabled!r}",
+        "Run the control probe with --no-enable-request-configs-hook.",
+    )
+
+
+def _check_stale_reuse_present(
+    summary: dict[str, Any],
+    min_stale_hit_tokens: int,
+) -> ModalLmcacheEvidenceCheck:
+    stale = _phase_log(summary, "stale_burst_skip_save")
+    phase = _phase_summary(summary, "stale_burst_skip_save")
+    capability_checks = _dict(summary.get("capability_checks"))
+    hit_tokens = _int(stale.get("total_lmcache_hit_tokens"))
+    retrieve_events = _int(stale.get("retrieve_events"))
+    store_events = _int(stale.get("store_events"))
+    ok_count = _int(phase.get("ok"))
+    failed = _int(phase.get("failed"))
+    skip_save = capability_checks.get("stale_requests_used_skip_save") is True
+    status: Status = (
+        "pass"
+        if hit_tokens >= min_stale_hit_tokens
+        and retrieve_events > 0
+        and store_events == 0
+        and ok_count > 0
+        and failed == 0
+        and skip_save
+        else "fail"
+    )
+    return ModalLmcacheEvidenceCheck(
+        "stale-cache-reuse-reproduced",
+        status,
+        (
+            f"hit_tokens={hit_tokens}, retrieve_events={retrieve_events}, "
+            f"store_events={store_events}, ok={ok_count}, failed={failed}, "
+            f"skip_save={skip_save}"
+        ),
+        "Hook-disabled control traffic must reproduce stale LMCache reuse with skip_save=true.",
+    )
+
+
 def _check_fresh_after_stale(summary: dict[str, Any]) -> ModalLmcacheEvidenceCheck:
     fresh = _phase_log(summary, "fresh_after_stale")
     phase = _phase_summary(summary, "fresh_after_stale")
@@ -590,6 +729,33 @@ def _check_storage_artifacts(summary: dict[str, Any]) -> ModalLmcacheEvidenceChe
             f"metadata_units={metadata_units}, capability_tags={tags}"
         ),
         "The LMCache storage backend should contain only the fresh Locality capability tag.",
+    )
+
+
+def _check_storage_artifacts_untagged(summary: dict[str, Any]) -> ModalLmcacheEvidenceCheck:
+    storage_backend = _storage_backend(summary)
+    artifacts = _storage_artifacts(summary)
+    capability_tags = _dict(artifacts.get("capability_tags"))
+    data_units = _int(
+        artifacts.get("data_files")
+        if storage_backend == "disk"
+        else artifacts.get("key_count")
+    )
+    metadata_units = _int(
+        artifacts.get("metadata_files")
+        if storage_backend == "disk"
+        else artifacts.get("key_count")
+    )
+    tags = {str(key): _int(value) for key, value in capability_tags.items()}
+    status: Status = "pass" if data_units > 0 and metadata_units > 0 and not tags else "fail"
+    return ModalLmcacheEvidenceCheck(
+        "storage-artifacts-untagged",
+        status,
+        (
+            f"storage_backend={storage_backend}, data_units={data_units}, "
+            f"metadata_units={metadata_units}, capability_tags={tags}"
+        ),
+        "Hook-disabled control storage should persist untagged LMCache keys.",
     )
 
 

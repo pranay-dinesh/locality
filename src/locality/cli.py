@@ -165,6 +165,7 @@ from locality.stale_kv_lmcache_modal_evidence import (
     modal_lmcache_evidence_matrix_report_to_dict,
     modal_lmcache_evidence_report_to_dict,
     validate_modal_lmcache_freshness_evidence,
+    validate_modal_lmcache_negative_control_evidence,
 )
 from locality.stale_kv_bench import (
     StaleKvBenchReport,
@@ -465,6 +466,9 @@ DEFAULT_STALE_KV_LMCACHE_PATCH_CANDIDATE_OUT = (
 )
 DEFAULT_STALE_KV_LMCACHE_MODAL_EVIDENCE_OUT = (
     Path("reports") / "stale_kv_lmcache_modal_evidence"
+)
+DEFAULT_STALE_KV_LMCACHE_MODAL_NEGATIVE_CONTROL_OUT = (
+    Path("reports") / "stale_kv_lmcache_modal_negative_control"
 )
 DEFAULT_STALE_KV_LMCACHE_MODAL_EVIDENCE_MATRIX_OUT = (
     Path("reports") / "stale_kv_lmcache_modal_evidence_matrix"
@@ -2141,6 +2145,73 @@ def stale_kv_lmcache_modal_evidence_check_cmd(
         raise typer.Exit(code=2) from exc
     except Exception as exc:
         console.print(f"[red]Stale KV LMCache Modal evidence check failed:[/red] {exc}")
+        raise typer.Exit(code=1) from exc
+
+    _print_stale_kv_lmcache_modal_evidence_report(report)
+    if strict and report.status != "pass":
+        raise typer.Exit(code=2)
+
+
+@app.command("stale-kv-lmcache-modal-negative-control-check")
+def stale_kv_lmcache_modal_negative_control_check_cmd(
+    evidence: Path = typer.Option(
+        ...,
+        "--evidence",
+        help="Hook-disabled Modal vLLM/LMCache evidence zip or extracted run directory.",
+    ),
+    out: Path = typer.Option(
+        DEFAULT_STALE_KV_LMCACHE_MODAL_NEGATIVE_CONTROL_OUT,
+        "--out",
+        help="Output directory for the hook-disabled Modal LMCache control report.",
+    ),
+    require_restart: bool = typer.Option(
+        False,
+        "--require-restart",
+        help="Require vLLM stop/start and LMCache reconnect evidence.",
+    ),
+    min_fresh_requests: int = typer.Option(
+        1,
+        "--min-fresh-requests",
+        help="Minimum fresh burst request count required in summary.json.",
+    ),
+    min_stale_requests: int = typer.Option(
+        1,
+        "--min-stale-requests",
+        help="Minimum stale burst request count required in summary.json.",
+    ),
+    min_concurrency: int = typer.Option(
+        1,
+        "--min-concurrency",
+        help="Minimum Modal traffic concurrency required in summary.json.",
+    ),
+    min_stale_hit_tokens: int = typer.Option(
+        1,
+        "--min-stale-hit-tokens",
+        help="Minimum stale LMCache hit tokens required when the hook is disabled.",
+    ),
+    strict: bool = typer.Option(
+        False,
+        "--strict",
+        help="Exit non-zero unless the hook-disabled control reproduces stale reuse.",
+    ),
+) -> None:
+    """Check a hook-disabled Modal LMCache run reproduces unsafe stale reuse."""
+
+    try:
+        report = validate_modal_lmcache_negative_control_evidence(
+            evidence_path=evidence,
+            out_dir=out,
+            require_restart=require_restart,
+            min_fresh_requests=min_fresh_requests,
+            min_stale_requests=min_stale_requests,
+            min_concurrency=min_concurrency,
+            min_stale_hit_tokens=min_stale_hit_tokens,
+        )
+    except ValueError as exc:
+        console.print(f"[red]Modal LMCache negative-control check failed:[/red] {exc}")
+        raise typer.Exit(code=2) from exc
+    except Exception as exc:
+        console.print(f"[red]Modal LMCache negative-control check failed:[/red] {exc}")
         raise typer.Exit(code=1) from exc
 
     _print_stale_kv_lmcache_modal_evidence_report(report)
@@ -4363,7 +4434,12 @@ def _print_stale_kv_lmcache_modal_evidence_report(
     report: ModalLmcacheEvidenceReport,
 ) -> None:
     payload = modal_lmcache_evidence_report_to_dict(report)
-    table = Table(title="Modal LMCache Freshness Evidence")
+    title = (
+        "Modal LMCache Negative Control"
+        if "negative-control" in str(payload.get("schema", ""))
+        else "Modal LMCache Freshness Evidence"
+    )
+    table = Table(title=title)
     table.add_column("Field")
     table.add_column("Value", overflow="fold")
     table.add_row("Status", str(payload.get("status", "")))
@@ -4385,6 +4461,10 @@ def _print_stale_kv_lmcache_modal_evidence_report(
         )
         table.add_row("Storage Backend", str(metrics.get("storage_backend", "")))
         table.add_row("Server Restarts", str(metrics.get("server_restart_count", 0)))
+        table.add_row(
+            "Request Config Hook Enabled",
+            str(metrics.get("request_configs_hook_enabled", "")),
+        )
     console.print(table)
 
     checks_table = Table(title="Modal LMCache Checks")

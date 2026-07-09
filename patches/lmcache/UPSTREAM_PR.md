@@ -174,6 +174,16 @@ condition.
 Machine-check command:
 
 ```powershell
+locality stale-kv-lmcache-modal-negative-control-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783562493.zip `
+  --out reports\stale_kv_lmcache_modal_negative_control_redis `
+  --require-restart `
+  --min-fresh-requests 16 `
+  --min-stale-requests 16 `
+  --min-concurrency 8 `
+  --min-stale-hit-tokens 49152 `
+  --strict
+
 locality stale-kv-lmcache-modal-evidence-check `
   --evidence runs\modal_vllm_lmcache_freshness_1783553265.zip `
   --out reports\stale_kv_lmcache_modal_evidence_redis_heavy `
