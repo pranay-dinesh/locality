@@ -594,14 +594,18 @@ Current upstream `origin/dev` compatibility:
   locality stale-kv-lmcache-patch-candidate-check `
     --lmcache-path ..\external\LMCache `
     --lmcache-ref origin/dev `
+    --patch patches\lmcache\0001-add-request-configs-hook-for-cache-keys.patch `
     --out reports\stale_kv_lmcache_patch_candidate_origin_dev `
     --strict
   ```
 
 - The ref-targeted checker passed with `LMCache@495cc9a8`, patch SHA256
-  `2d983abe2942363c2479a34ca7aabb103659e1b229943e7bb2aebd2297a1c31c`,
+  `b563e440fd8c5bcf142e802ffd5073d3c6cf0059b3def506b5a5fcd7091a4b48`,
   patched fresh/stale lookup tokens `256/0`, patched fresh/stale retrieve
   tokens `256/0`, and store-path fresh/stale retrieve tokens `256/0`.
+- The same checker measured baseline key construction at `1.01365` us/key,
+  hooked capability key construction at `1.7652` us/key, and added hook
+  overhead at `0.75155` us/key across `2000` metadata-only iterations.
 - `ruff check tests/v1/test_request_configs_hook.py` passed in the patched
   latest-upstream worktree.
 - `python -m uv run --no-project --python 3.12 --with-requirements

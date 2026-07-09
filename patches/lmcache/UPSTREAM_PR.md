@@ -56,7 +56,7 @@ Latest upstream compatibility:
 - This patch applies cleanly to that commit through Locality's ref-targeted
   archive checker.
 - Locality's checker now supports ref-targeted validation:
-  `locality stale-kv-lmcache-patch-candidate-check --lmcache-path ..\external\LMCache --lmcache-ref origin/dev --strict`.
+  `locality stale-kv-lmcache-patch-candidate-check --lmcache-path ..\external\LMCache --lmcache-ref origin/dev --patch patches\lmcache\0001-add-request-configs-hook-for-cache-keys.patch --strict`.
 - That ref-targeted check passed with `LMCache@495cc9a8`, patched fresh/stale
   lookup tokens `256/0`, patched fresh/stale retrieve tokens `256/0`, and
   store-path fresh/stale retrieve tokens `256/0`.
@@ -69,11 +69,11 @@ archive of upstream LMCache and verifies fresh-vs-stale behavior without
 monkeypatching `LMCacheEngine.lookup`, `LMCacheEngine.store`,
 `LMCacheEngine.retrieve`, or `StorageManager.batched_contains`.
 
-Current synthetic key-boundary sample:
+Current synthetic key-boundary sample from the ref-targeted checker:
 
-- Baseline key construction: `1.02555` us/key.
-- Hooked capability key construction: `1.86235` us/key.
-- Added hook overhead: `0.8368` us/key.
+- Baseline key construction: `1.01365` us/key.
+- Hooked capability key construction: `1.7652` us/key.
+- Added hook overhead: `0.75155` us/key.
 
 These are key-construction microbenchmarks only, not serving throughput claims.
 
