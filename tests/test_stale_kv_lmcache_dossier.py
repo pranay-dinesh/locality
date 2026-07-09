@@ -50,6 +50,13 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert claim["summary"]["modal_redis_stress_fresh_hit_tokens"] == 786432
     assert claim["summary"]["modal_redis_stress_stale_hit_tokens"] == 0
     assert claim["summary"]["modal_redis_stress_concurrency"] == 32
+    assert claim["summary"]["modal_redis_current_dev_fresh_hit_tokens"] == 49152
+    assert claim["summary"]["modal_redis_current_dev_stale_hit_tokens"] == 0
+    assert claim["summary"]["modal_redis_current_dev_lmcache_base_commit"] == "495cc9a8"
+    assert (
+        claim["summary"]["modal_redis_current_dev_patch_source_commit"]
+        == "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585"
+    )
     assert claim["summary"]["modal_evidence_matrix_artifact_count"] == 8
     assert claim["summary"]["modal_evidence_matrix_backends"] == ["disk", "redis", "resp"]
     assert claim["summary"]["modal_evidence_matrix_total_fresh_hit_tokens"] == 2113536
@@ -63,6 +70,9 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
         "modal_redis_stress_metrics_source"
     ] == "runs/modal_vllm_lmcache_freshness_1783553265.zip"
+    assert packet["component_summaries"]["lmcache_upstream_patch_candidate"][
+        "modal_redis_current_dev_metrics_source"
+    ] == "runs/modal_vllm_lmcache_freshness_1783558069.zip"
     assert manifest["upstream_evidence"]["modal_redis_stress"][
         "summary_member"
     ] == "runs/modal_vllm_lmcache_freshness_20260708T232123Z/summary.json"
@@ -74,6 +84,40 @@ def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
     assert manifest["upstream_evidence"]["modal_redis_stress"]["fresh_requests"] == 256
     assert manifest["upstream_evidence"]["modal_redis_stress"]["stale_requests"] == 256
     assert manifest["upstream_evidence"]["modal_redis_stress"]["concurrency"] == 32
+    assert manifest["upstream_evidence"]["modal_redis_current_dev"] == {
+        "artifact": {
+            "exists": True,
+            "path": "runs/modal_vllm_lmcache_freshness_1783558069.zip",
+            "sha256": manifest["upstream_evidence"]["modal_redis_current_dev"][
+                "artifact"
+            ]["sha256"],
+            "size_bytes": manifest["upstream_evidence"]["modal_redis_current_dev"][
+                "artifact"
+            ]["size_bytes"],
+        },
+        "concurrency": 8,
+        "fresh_after_stale_hit_tokens": 12288,
+        "fresh_hit_tokens": 49152,
+        "fresh_requests": 16,
+        "lmcache_base_commit": "495cc9a8",
+        "lmcache_patch_source_commit": "41acdd0a85e59022bde3ebbdacb39fbc9f1fd585",
+        "restart_after_warm": True,
+        "run_url": "https://modal.com/apps/lootcopper/main/ap-uQsP2WRb66t8dBFUHetckf",
+        "stale_hit_tokens": 0,
+        "stale_requests": 16,
+        "storage_backend": "redis",
+        "summary_member": "runs/modal_vllm_lmcache_freshness_20260709T004312Z/summary.json",
+    }
+    assert (
+        len(manifest["upstream_evidence"]["modal_redis_current_dev"]["artifact"]["sha256"])
+        == 64
+    )
+    assert (
+        manifest["upstream_evidence"]["modal_redis_current_dev"]["artifact"][
+            "size_bytes"
+        ]
+        > 0
+    )
     assert manifest["upstream_evidence"]["modal_evidence_matrix"]["artifact_count"] == 8
     long_context_rows = [
         row
