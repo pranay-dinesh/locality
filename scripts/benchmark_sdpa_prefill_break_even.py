@@ -567,6 +567,35 @@ def summarize(
                         "exclude public policy-context overhead."
                     ),
                 }
+            manual_records = by_arm["persistent_public_manual"]
+            guard_records = by_arm["runtime_guard"]
+            if len(manual_records) == starts and len(guard_records) == starts:
+                total_interval = hierarchical_paired_improvement_percent(
+                    [
+                        [float(record["total_wall_ms_including_prewarm"])]
+                        for record in manual_records
+                    ],
+                    [
+                        [float(record["total_wall_ms_including_prewarm"])]
+                        for record in guard_records
+                    ],
+                    seed=seed + 20_000 + len(rows),
+                )
+                steady_interval = hierarchical_paired_improvement_percent(
+                    [
+                        [float(value) for value in record["request_host_ms"][1:]]
+                        for record in manual_records
+                    ],
+                    [
+                        [float(value) for value in record["request_host_ms"][1:]]
+                        for record in guard_records
+                    ],
+                    seed=seed + 30_000 + len(rows),
+                )
+                row["guard_vs_persistent_public_manual"] = {
+                    "thirty_request_total_improvement_percent": asdict(total_interval),
+                    "steady_request_improvement_percent": asdict(steady_interval),
+                }
         rows.append(row)
 
     failures = [record for record in records if record.get("status") != "ok"]
@@ -641,6 +670,34 @@ def _summary_markdown(summary: dict[str, Any]) -> str:
             )
     if summary["failed_jobs"]:
         lines.extend(["", f"Failed jobs: {len(summary['failed_jobs'])}. See `summary.json`."])
+    lines.extend(
+        [
+            "",
+            "## Runtime guard versus preselected public manual policy",
+            "",
+            "Positive means the runtime guard is faster.",
+            "",
+            "| Shape | 30-call total improvement (95% CI) | Steady-call improvement (95% CI) |",
+            "|---|---:|---:|",
+        ]
+    )
+    for row in summary["rows"]:
+        comparison = row.get("guard_vs_persistent_public_manual")
+        if comparison is None:
+            continue
+
+        def format_comparison_interval(key: str) -> str:
+            interval = comparison[key]
+            return (
+                f"{interval['estimate']:.1f}% "
+                f"[{interval['low']:.1f}, {interval['high']:.1f}]"
+            )
+
+        lines.append(
+            f"| {row['shape']['name']} | "
+            f"{format_comparison_interval('thirty_request_total_improvement_percent')} | "
+            f"{format_comparison_interval('steady_request_improvement_percent')} |"
+        )
     lines.extend(["", summary["uncertainty_note"]])
     return "\n".join(lines) + "\n"
 
