@@ -657,6 +657,8 @@ def _extract_metrics(summary: dict[str, Any]) -> dict[str, Any]:
         "concurrency": summary.get("concurrency"),
         "fresh_requests": summary.get("fresh_requests"),
         "stale_requests": summary.get("stale_requests"),
+        "static_context_repetitions": summary.get("static_context_repetitions"),
+        "max_model_len": summary.get("max_model_len"),
         "storage_backend": _storage_backend(summary),
         "restart_after_warm": summary.get("restart_after_warm"),
         "server_restart_count": summary.get("server_restart_count"),

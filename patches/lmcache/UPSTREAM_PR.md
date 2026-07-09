@@ -131,6 +131,25 @@ Direct Redis restart current-upstream heavy run:
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key
   created.
 
+Direct Redis restart current-upstream long-context run:
+
+- Modal run: `https://modal.com/apps/lootcopper/main/ap-mb8mo4mQRlbwuxX2Wlsp1q`
+- LMCache base: upstream `origin/dev` commit `495cc9a8`
+- Patch source: `41acdd0a85e59022bde3ebbdacb39fbc9f1fd585`
+- Storage backend: `redis://127.0.0.1:6379`
+- Restart boundary: stop vLLM after warm store, keep Redis alive, restart vLLM
+- Static context repetitions: `160`
+- Max model length: `8192`
+- Fresh requests: `128/128` OK
+- Stale requests with `lmcache.skip_save=true`: `128/128` OK
+- Concurrency: `16`
+- Fresh LMCache hit tokens: `786432`
+- Stale LMCache hit tokens: `0`
+- Fresh-after-stale hit tokens: `24576`
+- Redis artifacts: `24` `kv_bytes` keys and `24` `metadata` keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key
+  created.
+
 Machine-check command:
 
 ```powershell
@@ -169,6 +188,15 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-stale-requests 256 `
   --min-concurrency 32 `
   --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783561384.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis_current_dev_long_context `
+  --require-restart `
+  --min-fresh-requests 128 `
+  --min-stale-requests 128 `
+  --min-concurrency 16 `
+  --strict
 ```
 
 Cross-backend evidence matrix:
@@ -184,6 +212,7 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --evidence runs\modal_vllm_lmcache_freshness_1783555556.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783559538.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783560519.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783561384.zip `
   --out reports\stale_kv_lmcache_modal_evidence_matrix `
   --require-restart `
   --min-fresh-requests 16 `
@@ -192,9 +221,9 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --strict
 ```
 
-Matrix result: all nine restart artifacts pass; disk, RESP, and direct Redis
+Matrix result: all ten restart artifacts pass; disk, RESP, and direct Redis
 all show fresh LMCache hits and `0` stale hit tokens. Aggregate matrix total:
-`3047424` fresh hit tokens, `0` stale hit tokens.
+`3833856` fresh hit tokens, `0` stale hit tokens.
 
 ## Non-Claims
 

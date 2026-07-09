@@ -366,6 +366,37 @@ Current Modal vLLM/LMCache direct Redis remote-backend current-upstream evidence
   `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
   created.
 
+Current Modal vLLM/LMCache direct Redis remote-backend current-upstream
+long-context evidence:
+
+- Runner:
+  `scripts/modal_vllm_lmcache_freshness_traffic_probe.py --storage-backend redis
+  --restart-after-warm --fresh-requests 128 --stale-requests 128 --concurrency 16
+  --static-context-repetitions 160 --max-model-len 8192`.
+- Modal run:
+  `https://modal.com/apps/lootcopper/main/ap-mb8mo4mQRlbwuxX2Wlsp1q`.
+- Local artifact:
+  `runs/modal_vllm_lmcache_freshness_1783561384.zip`.
+- LMCache source: upstream `origin/dev` commit `495cc9a8`, with the
+  PR-shaped patch re-exported from `41acdd0a85e59022bde3ebbdacb39fbc9f1fd585`.
+- Workload: direct `redis://127.0.0.1:6379` RemoteBackend restart setup,
+  128 fresh requests, 128 stale requests with `lmcache.skip_save=true`,
+  concurrency `16`, and `6144` reusable LMCache hit tokens per fresh request.
+- Post-restart fresh Redis current-upstream long-context burst: `128/128`
+  succeeded, `786432` total LMCache hit tokens, p50/p95 hit tokens per lookup
+  `6144/6144`, TTFT p50/p95 `7307.85/7634.81` ms, latency p50/p95
+  `8056.97/8360.36` ms.
+- Post-restart stale Redis current-upstream long-context burst with skip-save:
+  `128/128` succeeded, `0` total LMCache hit tokens, p50/p95 hit tokens per
+  lookup `0/0`, TTFT p50/p95 `3045.63/4475.57` ms, latency p50/p95
+  `8274.34/9557.55` ms.
+- Post-restart fresh after stale: `4/4` succeeded, `24576` total LMCache hit
+  tokens, p50/p95 hit tokens per lookup `6144/6144`.
+- Redis artifacts after the current-upstream long-context run: `48` remote
+  keys, split into `24` `kv_bytes` keys and `24` `metadata` keys, all under
+  `locality_capability%kvc-v1-modal-fresh`; no stale-capability Redis key was
+  created.
+
 Remote-backend nuance: upstream LMCache at `2ef005d9` had a Python `redis://`
 connector, but its lookup path was weaker for this proof because
 `RedisConnector` did not expose the synchronous `support_batched_contains`
@@ -462,9 +493,18 @@ locality stale-kv-lmcache-modal-evidence-check `
   --min-stale-requests 256 `
   --min-concurrency 32 `
   --strict
+
+locality stale-kv-lmcache-modal-evidence-check `
+  --evidence runs\modal_vllm_lmcache_freshness_1783561384.zip `
+  --out reports\stale_kv_lmcache_modal_evidence_redis_current_dev_long_context `
+  --require-restart `
+  --min-fresh-requests 128 `
+  --min-stale-requests 128 `
+  --min-concurrency 16 `
+  --strict
 ```
 
-All nine checks passed on July 8, 2026 local time; the newest archive is
+All ten checks passed on July 8, 2026 local time; the newest archive is
 timestamped July 9, 2026 UTC. The verifier reads `summary.json`,
 `server_events.jsonl`, and the post-restart vLLM logs from each archive and
 fails unless fresh traffic hits LMCache, stale traffic hits `0` tokens, stale
@@ -487,6 +527,7 @@ locality stale-kv-lmcache-modal-evidence-matrix `
   --evidence runs\modal_vllm_lmcache_freshness_1783555556.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783559538.zip `
   --evidence runs\modal_vllm_lmcache_freshness_1783560519.zip `
+  --evidence runs\modal_vllm_lmcache_freshness_1783561384.zip `
   --out reports\stale_kv_lmcache_modal_evidence_matrix `
   --require-restart `
   --min-fresh-requests 16 `
@@ -507,10 +548,11 @@ redis fresh=256 stale=256 concurrency=32 fresh_hit_tokens=786432 stale_hit_token
 redis fresh=64 stale=64 concurrency=16 fresh_hit_tokens=393216 stale_hit_tokens=0
 redis fresh=64 stale=64 concurrency=16 fresh_hit_tokens=196608 stale_hit_tokens=0
 redis fresh=256 stale=256 concurrency=32 fresh_hit_tokens=786432 stale_hit_tokens=0
+redis fresh=128 stale=128 concurrency=16 fresh_hit_tokens=786432 stale_hit_tokens=0
 ```
 
-Aggregate matrix result: `3047424` fresh LMCache hit tokens and `0` stale
-LMCache hit tokens across nine restart artifacts.
+Aggregate matrix result: `3833856` fresh LMCache hit tokens and `0` stale
+LMCache hit tokens across ten restart artifacts.
 
 Supported-Python upstream test validation:
 
