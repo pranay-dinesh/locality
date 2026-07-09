@@ -24,3 +24,5 @@ reports/*
 !reports/.gitkeep
 !reports/agent_locality_skewed_proof/
 !reports/agent_locality_skewed_proof/**
+!reports/safetune_sdpa/
+!reports/safetune_sdpa/**
