@@ -1,0 +1,1724 @@
+{
+  "schema": "gpualpha-sdpa-guard-summary-v2",
+  "created_utc": "2026-07-09T23:18:45.444134+00:00",
+  "process_starts": 3,
+  "samples_per_arm_per_start": 30,
+  "environments": [
+    {
+      "timestamp_utc": "2026-07-09T23:17:19.060620+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:17:45.271967+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:18:11.213367+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    }
+  ],
+  "rows": [
+    {
+      "shape": "prefill_128",
+      "workload": "prefill_heavy",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.13514998136088252,
+          "host_mean_ms": 0.1598999990771214,
+          "gpu_median_us": 119.50399726629257,
+          "gpu_mean_us": 138.79644458906517,
+          "first_host_mean_ms": 0.28006666495154303,
+          "peak_extra_vram_bytes": 918528,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.07254999945871532,
+          "host_mean_ms": 0.09622444275818351,
+          "gpu_median_us": 56.51199817657471,
+          "gpu_mean_us": 71.47875534784463,
+          "first_host_mean_ms": 106.60566667987344,
+          "peak_extra_vram_bytes": 918528,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.11705001816153526,
+          "host_mean_ms": 0.1355288912438684,
+          "gpu_median_us": 100.00000149011612,
+          "gpu_mean_us": 112.74311090302136,
+          "first_host_mean_ms": 106.31953335056703,
+          "peak_extra_vram_bytes": 918528,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.08134999370668083,
+          "host_mean_ms": 0.0964499974442232,
+          "gpu_median_us": 63.50399926304817,
+          "gpu_mean_us": 74.75448901661568,
+          "first_host_mean_ms": 0.17626667007183036,
+          "peak_extra_vram_bytes": 918528,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "math_only": {
+          "host_median_ms": 0.44585000432562083,
+          "host_mean_ms": 0.5082277791290026,
+          "gpu_median_us": 427.0399957895279,
+          "gpu_mean_us": 485.470579067866,
+          "first_host_mean_ms": 0.6179999909363687,
+          "peak_extra_vram_bytes": 13434880,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 0.18835000810213387,
+          "host_mean_ms": 0.20248444311113822,
+          "gpu_median_us": 170.83200067281723,
+          "gpu_mean_us": 181.4833769781722,
+          "first_host_mean_ms": 110.37956667132676,
+          "peak_extra_vram_bytes": 918528,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "upstream_default": {
+          "host_median_ms": 0.41280000004917383,
+          "host_mean_ms": 0.4738555525869338,
+          "gpu_median_us": 395.4880088567734,
+          "gpu_mean_us": 452.87822319401636,
+          "first_host_mean_ms": 0.893233324556301,
+          "peak_extra_vram_bytes": 13434880,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": 57.26874107400265,
+        "low": 52.516064528910654,
+        "high": 60.988348849918054,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 79.6456964748707,
+        "low": 75.35721975336912,
+        "high": 83.50116710083039,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -109.93721977881286,
+        "low": -141.85336517012317,
+        "high": -79.76816702853073,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.07254999945871532,
+      "runtime_guard_vs_best_manual_percent": -159.61407237406627
+    },
+    {
+      "shape": "prefill_512",
+      "workload": "prefill_heavy",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.18500001169741154,
+          "host_mean_ms": 0.2500300007846413,
+          "gpu_median_us": 159.9999964237213,
+          "gpu_mean_us": 203.25333434674474,
+          "first_host_mean_ms": 0.23749999430341026,
+          "peak_extra_vram_bytes": 3671040,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.14709999959450215,
+          "host_mean_ms": 0.19403111137863663,
+          "gpu_median_us": 123.29600006341934,
+          "gpu_mean_us": 139.75928790039487,
+          "first_host_mean_ms": 0.19469999824650586,
+          "peak_extra_vram_bytes": 3671040,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.17175001266878098,
+          "host_mean_ms": 0.20654999922650555,
+          "gpu_median_us": 146.07999473810196,
+          "gpu_mean_us": 153.1864890621768,
+          "first_host_mean_ms": 102.98756666209859,
+          "peak_extra_vram_bytes": 3671040,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.14470001042354852,
+          "host_mean_ms": 0.18653555533900443,
+          "gpu_median_us": 123.29600006341934,
+          "gpu_mean_us": 124.3409775197506,
+          "first_host_mean_ms": 0.19759999122470617,
+          "peak_extra_vram_bytes": 3671040,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "math_only": {
+          "host_median_ms": 1.509449997683987,
+          "host_mean_ms": 1.5770888880878273,
+          "gpu_median_us": 1489.520013332367,
+          "gpu_mean_us": 1539.445337984297,
+          "first_host_mean_ms": 2.25700000495029,
+          "peak_extra_vram_bytes": 98580992,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 0.24304998805746436,
+          "host_mean_ms": 0.27648777791505885,
+          "gpu_median_us": 215.7920002937317,
+          "gpu_mean_us": 225.31057761775122,
+          "first_host_mean_ms": 195.2502333345668,
+          "peak_extra_vram_bytes": 3671040,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "upstream_default": {
+          "host_median_ms": 1.4938500098651275,
+          "host_mean_ms": 1.5494266654261284,
+          "gpu_median_us": 1460.43199300766,
+          "gpu_mean_us": 1498.6424883206685,
+          "first_host_mean_ms": 2.1027333374756076,
+          "peak_extra_vram_bytes": 98580992,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": 82.1554782756357,
+        "low": 80.54472991390074,
+        "high": 83.43341619683831,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 87.96099489563755,
+        "low": 86.17901523362941,
+        "high": 89.65999681290377,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -48.22256133023959,
+        "low": -79.30617933181071,
+        "high": -24.771115234553402,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "manual_flash_cudnn_math_static",
+      "best_manual_host_median_ms": 0.14470001042354852,
+      "runtime_guard_vs_best_manual_percent": -67.96818973684768
+    },
+    {
+      "shape": "prefill_2048",
+      "workload": "long_context_prefill",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 1.0404499917058274,
+          "host_mean_ms": 1.0306466668326821,
+          "gpu_median_us": 932.3840141296387,
+          "gpu_mean_us": 937.063823805915,
+          "first_host_mean_ms": 1.2929999987439562,
+          "peak_extra_vram_bytes": 14681088,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.9831499919528142,
+          "host_mean_ms": 0.9936488899661021,
+          "gpu_median_us": 893.4879899024963,
+          "gpu_mean_us": 911.3983988761902,
+          "first_host_mean_ms": 183.98570001590997,
+          "peak_extra_vram_bytes": 14681088,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.9856499964371324,
+          "host_mean_ms": 1.0206588889963717,
+          "gpu_median_us": 929.5039772987366,
+          "gpu_mean_us": 958.2816037866804,
+          "first_host_mean_ms": 1.0020666619918,
+          "peak_extra_vram_bytes": 14681088,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.9917499992297962,
+          "host_mean_ms": 1.0068166671165575,
+          "gpu_median_us": 894.3679928779602,
+          "gpu_mean_us": 910.3697756926218,
+          "first_host_mean_ms": 90.43773334512177,
+          "peak_extra_vram_bytes": 14681088,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "math_only": {
+          "host_median_ms": 23.789649989339523,
+          "host_mean_ms": 23.957032222016196,
+          "gpu_median_us": 23679.152488708496,
+          "gpu_mean_us": 23854.48860592312,
+          "first_host_mean_ms": 31.787533332438517,
+          "peak_extra_vram_bytes": 1199628800,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 1.0732000082498416,
+          "host_mean_ms": 1.1023244448652905,
+          "gpu_median_us": 997.0239996910095,
+          "gpu_mean_us": 1007.42968916893,
+          "first_host_mean_ms": 1.250200002687052,
+          "peak_extra_vram_bytes": 14681088,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "upstream_default": {
+          "host_median_ms": 23.783399985404685,
+          "host_mean_ms": 23.81105888731933,
+          "gpu_median_us": 23699.711799621582,
+          "gpu_mean_us": 23720.34553951687,
+          "first_host_mean_ms": 26.924499999343727,
+          "peak_extra_vram_bytes": 1199628800,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": 95.37053580824859,
+        "low": 95.20710717922253,
+        "high": 95.49412245905944,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 95.77164261412692,
+        "low": 95.65782637037853,
+        "high": 95.88411814413324,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -9.486114092872501,
+        "low": -15.389170906245338,
+        "high": -4.677592667541271,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.9831499919528142,
+      "runtime_guard_vs_best_manual_percent": -9.159336523836272
+    },
+    {
+      "shape": "decode_512",
+      "workload": "decode_heavy",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.13530001160688698,
+          "host_mean_ms": 0.1565566661560701,
+          "gpu_median_us": 118.8799999654293,
+          "gpu_mean_us": 136.2936883026527,
+          "first_host_mean_ms": 0.17706666646214822,
+          "peak_extra_vram_bytes": 8192,
+          "correct": true,
+          "max_abs": 0.0001220703125
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.07380000897683203,
+          "host_mean_ms": 0.083895557327196,
+          "gpu_median_us": 56.57600052654743,
+          "gpu_mean_us": 64.0753777180281,
+          "first_host_mean_ms": 104.21843332975793,
+          "peak_extra_vram_bytes": 8192,
+          "correct": true,
+          "max_abs": 0.0001220703125
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.11210000957362354,
+          "host_mean_ms": 0.12459333520382643,
+          "gpu_median_us": 95.35999968647957,
+          "gpu_mean_us": 99.22275530795257,
+          "first_host_mean_ms": 106.92736667503293,
+          "peak_extra_vram_bytes": 8192,
+          "correct": true,
+          "max_abs": 0.0001220703125
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.07554999319836497,
+          "host_mean_ms": 0.09028888824913237,
+          "gpu_median_us": 57.88799934089184,
+          "gpu_mean_us": 67.32728864169783,
+          "first_host_mean_ms": 108.31193333918539,
+          "peak_extra_vram_bytes": 8192,
+          "correct": true,
+          "max_abs": 0.0001220703125
+        },
+        "math_only": {
+          "host_median_ms": 0.3460500010987744,
+          "host_mean_ms": 0.39928666568206,
+          "gpu_median_us": 329.9360126256943,
+          "gpu_mean_us": 381.5192894803153,
+          "first_host_mean_ms": 0.911733329606553,
+          "peak_extra_vram_bytes": 24203264,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 0.31800000579096377,
+          "host_mean_ms": 0.35183999894393814,
+          "gpu_median_us": 300.54399371147156,
+          "gpu_mean_us": 327.41546697086756,
+          "first_host_mean_ms": 0.42440000106580555,
+          "peak_extra_vram_bytes": 24203264,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 0.30769998556934297,
+          "host_mean_ms": 0.3507922248293956,
+          "gpu_median_us": 287.87200152873993,
+          "gpu_mean_us": 322.71537631750107,
+          "first_host_mean_ms": 0.6272999938422193,
+          "peak_extra_vram_bytes": 24203264,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -0.2986879526911174,
+        "low": -10.862986418193152,
+        "high": 8.699712274001511,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 74.2614340175175,
+        "low": 71.57682913950768,
+        "high": 76.55744965382029,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -289.6825022068196,
+        "low": -340.57447447176753,
+        "high": -244.50615062587178,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.07380000897683203,
+      "runtime_guard_vs_best_manual_percent": -330.894264377113
+    },
+    {
+      "shape": "decode_4096",
+      "workload": "decode_heavy",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.16205001156777143,
+          "host_mean_ms": 0.20319444528366956,
+          "gpu_median_us": 134.43200290203094,
+          "gpu_mean_us": 139.94666592528424,
+          "first_host_mean_ms": 107.69206665766735,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.093149981694296,
+          "host_mean_ms": 0.12324444445160528,
+          "gpu_median_us": 64.91200253367424,
+          "gpu_mean_us": 75.10008905082941,
+          "first_host_mean_ms": 107.71399999309021,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.14004998956806958,
+          "host_mean_ms": 0.18220666711891276,
+          "gpu_median_us": 109.26400125026703,
+          "gpu_mean_us": 121.78808889455266,
+          "first_host_mean_ms": 0.21880000713281333,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.10314999963156879,
+          "host_mean_ms": 0.14041110989637673,
+          "gpu_median_us": 65.37600234150887,
+          "gpu_mean_us": 78.30684447868003,
+          "first_host_mean_ms": 108.44853333158729,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "math_only": {
+          "host_median_ms": 1.0761500016087666,
+          "host_mean_ms": 1.141523333111157,
+          "gpu_median_us": 1058.575987815857,
+          "gpu_mean_us": 1116.7982247140671,
+          "first_host_mean_ms": 3.098466656714057,
+          "peak_extra_vram_bytes": 193425408,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 1.0762999881990254,
+          "host_mean_ms": 1.1104988888190646,
+          "gpu_median_us": 1047.0399856567383,
+          "gpu_mean_us": 1068.6087131500244,
+          "first_host_mean_ms": 2.1146333310753107,
+          "peak_extra_vram_bytes": 193425408,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 1.0627000010572374,
+          "host_mean_ms": 1.118393331610908,
+          "gpu_median_us": 1031.4080119132996,
+          "gpu_mean_us": 1057.4442790614235,
+          "first_host_mean_ms": 2.0103666659755013,
+          "peak_extra_vram_bytes": 193425408,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": 0.7058735570671284,
+        "low": -3.1773565485473263,
+        "high": 3.991282014764766,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 87.44528370049098,
+        "low": 85.83466248306554,
+        "high": 88.92916140033532,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -690.8910410569447,
+        "low": -790.4687080756696,
+        "high": -604.9613490949031,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.093149981694296,
+      "runtime_guard_vs_best_manual_percent": -1055.4484162232875
+    },
+    {
+      "shape": "long_decode_16384",
+      "workload": "long_context_decode",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.2246000076411292,
+          "host_mean_ms": 0.2528866675371925,
+          "gpu_median_us": 190.17599523067474,
+          "gpu_mean_us": 207.69671044415898,
+          "first_host_mean_ms": 211.08853332892372,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 3.0517578125e-05
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.1967000134754926,
+          "host_mean_ms": 0.20445555564947426,
+          "gpu_median_us": 140.97599685192108,
+          "gpu_mean_us": 156.17315611905522,
+          "first_host_mean_ms": 0.22683333372697234,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 3.0517578125e-05
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.20534999202936888,
+          "host_mean_ms": 0.22203333501238376,
+          "gpu_median_us": 161.6320013999939,
+          "gpu_mean_us": 176.74133363697263,
+          "first_host_mean_ms": 0.30933334104095894,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 3.0517578125e-05
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.19359998987056315,
+          "host_mean_ms": 0.2021855551801208,
+          "gpu_median_us": 141.7120024561882,
+          "gpu_mean_us": 155.50293376048407,
+          "first_host_mean_ms": 107.28890001579809,
+          "peak_extra_vram_bytes": 124928,
+          "correct": true,
+          "max_abs": 3.0517578125e-05
+        },
+        "math_only": {
+          "host_median_ms": 5.103100003907457,
+          "host_mean_ms": 5.164894445139605,
+          "gpu_median_us": 5054.4798374176025,
+          "gpu_mean_us": 5122.648896111383,
+          "first_host_mean_ms": 4.94063333220159,
+          "peak_extra_vram_bytes": 773615616,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 5.100849986774847,
+          "host_mean_ms": 5.249790001673521,
+          "gpu_median_us": 5053.951978683472,
+          "gpu_mean_us": 5203.964402940538,
+          "first_host_mean_ms": 11.073633339644099,
+          "peak_extra_vram_bytes": 773615616,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 5.109900012030266,
+          "host_mean_ms": 5.16024000017852,
+          "gpu_median_us": 5050.463914871216,
+          "gpu_mean_us": 5115.414343939887,
+          "first_host_mean_ms": 11.012733331881464,
+          "peak_extra_vram_bytes": 773615616,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -1.7353844296370435,
+        "low": -8.542985607997961,
+        "high": 1.2552728795868597,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 96.08185752652733,
+        "low": 95.73130356863754,
+        "high": 96.41867732890721,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -2496.520803376209,
+        "low": -2721.973545321017,
+        "high": -2276.5338293051987,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "manual_flash_cudnn_math_static",
+      "best_manual_host_median_ms": 0.19359998987056315,
+      "runtime_guard_vs_best_manual_percent": -2534.7367012700606
+    },
+    {
+      "shape": "verify_2",
+      "workload": "speculative_verification",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.37229999725241214,
+          "host_mean_ms": 0.39970222278498113,
+          "gpu_median_us": 346.22399508953094,
+          "gpu_mean_us": 351.2885317206383,
+          "first_host_mean_ms": 0.5244333394027004,
+          "peak_extra_vram_bytes": 32256,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.33695000456646085,
+          "host_mean_ms": 0.3788255546371349,
+          "gpu_median_us": 302.0640015602112,
+          "gpu_mean_us": 298.8128001491229,
+          "first_host_mean_ms": 0.40439999429509044,
+          "peak_extra_vram_bytes": 32256,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.3514499985612929,
+          "host_mean_ms": 0.40157888886622256,
+          "gpu_median_us": 326.9120007753372,
+          "gpu_mean_us": 341.1854219105509,
+          "first_host_mean_ms": 299.62600001211587,
+          "peak_extra_vram_bytes": 32256,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.33460000122431666,
+          "host_mean_ms": 0.3817733357815693,
+          "gpu_median_us": 302.480012178421,
+          "gpu_mean_us": 311.06631110111874,
+          "first_host_mean_ms": 151.18793334113434,
+          "peak_extra_vram_bytes": 32256,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "math_only": {
+          "host_median_ms": 1.1720499896910042,
+          "host_mean_ms": 1.2358999976034586,
+          "gpu_median_us": 1125.3120303153992,
+          "gpu_mean_us": 1165.4005421532524,
+          "first_host_mean_ms": 2.236933350407829,
+          "peak_extra_vram_bytes": 193977344,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 1.1378500057617202,
+          "host_mean_ms": 1.199981111050066,
+          "gpu_median_us": 1107.583999633789,
+          "gpu_mean_us": 1112.6222213109334,
+          "first_host_mean_ms": 3.248233338429903,
+          "peak_extra_vram_bytes": 193977344,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 1.1256500147283077,
+          "host_mean_ms": 1.16807444460897,
+          "gpu_median_us": 1087.231993675232,
+          "gpu_mean_us": 1109.3368901146782,
+          "first_host_mean_ms": 2.142566673380012,
+          "peak_extra_vram_bytes": 193977344,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -2.7315610394830014,
+        "low": -10.664333260379223,
+        "high": 2.9875714763441126,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 67.31600990471343,
+        "low": 64.40562686947717,
+        "high": 70.16656868524842,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -214.3176850194253,
+        "low": -243.64152072996782,
+        "high": -189.27540974607237,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "manual_flash_cudnn_math_static",
+      "best_manual_host_median_ms": 0.33460000122431666,
+      "runtime_guard_vs_best_manual_percent": -240.06276198394357
+    },
+    {
+      "shape": "verify_4",
+      "workload": "speculative_verification",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.37149999116081744,
+          "host_mean_ms": 0.4205922217806801,
+          "gpu_median_us": 342.9439961910248,
+          "gpu_mean_us": 345.4435550504261,
+          "first_host_mean_ms": 143.20403332627998,
+          "peak_extra_vram_bytes": 62976,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.3273499896749854,
+          "host_mean_ms": 0.3713244407360132,
+          "gpu_median_us": 296.6720014810562,
+          "gpu_mean_us": 306.10168841150073,
+          "first_host_mean_ms": 0.38983333312595886,
+          "peak_extra_vram_bytes": 62976,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.3477499994914979,
+          "host_mean_ms": 0.3916833352478635,
+          "gpu_median_us": 323.0080008506775,
+          "gpu_mean_us": 330.79573313395184,
+          "first_host_mean_ms": 147.77919999323785,
+          "peak_extra_vram_bytes": 62976,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.3274000046076253,
+          "host_mean_ms": 0.37802333406741834,
+          "gpu_median_us": 294.41601037979126,
+          "gpu_mean_us": 303.461687763532,
+          "first_host_mean_ms": 143.8246666706012,
+          "peak_extra_vram_bytes": 62976,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "math_only": {
+          "host_median_ms": 1.16605001676362,
+          "host_mean_ms": 1.22315555506955,
+          "gpu_median_us": 1131.376028060913,
+          "gpu_mean_us": 1162.1895101335313,
+          "first_host_mean_ms": 2.1960333397146314,
+          "peak_extra_vram_bytes": 195281408,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 1.1452000035205856,
+          "host_mean_ms": 1.217354442148159,
+          "gpu_median_us": 1121.4079856872559,
+          "gpu_mean_us": 1175.3770722283257,
+          "first_host_mean_ms": 2.171133344139283,
+          "peak_extra_vram_bytes": 195281408,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 1.1387000122340396,
+          "host_mean_ms": 1.1827855542328,
+          "gpu_median_us": 1101.4400124549866,
+          "gpu_mean_us": 1118.9671145545112,
+          "first_host_mean_ms": 3.175799996824935,
+          "peak_extra_vram_bytes": 195281408,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -2.922667409290575,
+        "low": -13.138167106936587,
+        "high": 2.3025506251952614,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 68.03957127185082,
+        "low": 66.0664192490976,
+        "high": 69.88867784994288,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -222.03156060494686,
+        "low": -256.17234988390493,
+        "high": -198.5467433520197,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.3273499896749854,
+      "runtime_guard_vs_best_manual_percent": -249.83963331039524
+    },
+    {
+      "shape": "verify_8",
+      "workload": "speculative_verification",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.3758500097319484,
+          "host_mean_ms": 0.4269288885148449,
+          "gpu_median_us": 348.81600737571716,
+          "gpu_mean_us": 359.7493333948983,
+          "first_host_mean_ms": 135.34666666722237,
+          "peak_extra_vram_bytes": 124416,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.33194999559782445,
+          "host_mean_ms": 0.36523444222338086,
+          "gpu_median_us": 304.8640042543411,
+          "gpu_mean_us": 311.0478209124671,
+          "first_host_mean_ms": 144.56379999561855,
+          "peak_extra_vram_bytes": 124416,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.3604499943321571,
+          "host_mean_ms": 0.397738887113519,
+          "gpu_median_us": 322.86401093006134,
+          "gpu_mean_us": 325.2021327614784,
+          "first_host_mean_ms": 0.4075666656717658,
+          "peak_extra_vram_bytes": 124416,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.33719999191816896,
+          "host_mean_ms": 0.3875700016376666,
+          "gpu_median_us": 299.6959984302521,
+          "gpu_mean_us": 310.4640007019043,
+          "first_host_mean_ms": 146.02606665963927,
+          "peak_extra_vram_bytes": 124416,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "math_only": {
+          "host_median_ms": 1.277000003028661,
+          "host_mean_ms": 1.3608444440049223,
+          "gpu_median_us": 1233.4719896316528,
+          "gpu_mean_us": 1287.545957830217,
+          "first_host_mean_ms": 1.393399996838222,
+          "peak_extra_vram_bytes": 197728768,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 1.2738499935949221,
+          "host_mean_ms": 1.3150988880725991,
+          "gpu_median_us": 1231.8080067634583,
+          "gpu_mean_us": 1247.590406735738,
+          "first_host_mean_ms": 4.3280000002899515,
+          "peak_extra_vram_bytes": 197728768,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 1.2456999975256622,
+          "host_mean_ms": 1.2961544452183362,
+          "gpu_median_us": 1219.0880179405212,
+          "gpu_mean_us": 1236.6855065027873,
+          "first_host_mean_ms": 1.2635333405341953,
+          "peak_extra_vram_bytes": 197728768,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -1.4615883874141027,
+        "low": -4.031385637498307,
+        "high": 1.1304897271271919,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 70.09847066702142,
+        "low": 67.84350677674837,
+        "high": 72.06221440981075,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -239.31906043184048,
+        "low": -264.5081053573938,
+        "high": -213.44324985960466,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.33194999559782445,
+      "runtime_guard_vs_best_manual_percent": -283.74755550178133
+    },
+    {
+      "shape": "batched_decode_b8",
+      "workload": "batched_decode",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.33519999124109745,
+          "host_mean_ms": 0.3396433335082192,
+          "gpu_median_us": 282.3040038347244,
+          "gpu_mean_us": 286.4067546195454,
+          "first_host_mean_ms": 100.79546667596635,
+          "peak_extra_vram_bytes": 58368,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.2967000036733225,
+          "host_mean_ms": 0.3149977762303833,
+          "gpu_median_us": 236.30400002002716,
+          "gpu_mean_us": 253.92177684439554,
+          "first_host_mean_ms": 106.78896666892494,
+          "peak_extra_vram_bytes": 58368,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.3103499911958352,
+          "host_mean_ms": 0.3325733349710289,
+          "gpu_median_us": 259.8720043897629,
+          "gpu_mean_us": 281.61777622169916,
+          "first_host_mean_ms": 0.3675333282444626,
+          "peak_extra_vram_bytes": 58368,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.30080000578891486,
+          "host_mean_ms": 0.3063744432034178,
+          "gpu_median_us": 241.007998585701,
+          "gpu_mean_us": 250.2421329418818,
+          "first_host_mean_ms": 105.67006666678935,
+          "peak_extra_vram_bytes": 58368,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "math_only": {
+          "host_median_ms": 8.879949993570335,
+          "host_mean_ms": 8.893425557633034,
+          "gpu_median_us": 8826.976299285889,
+          "gpu_mean_us": 8838.870408799914,
+          "first_host_mean_ms": 21.580833330517635,
+          "peak_extra_vram_bytes": 1547403264,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 8.897199993953109,
+          "host_mean_ms": 9.12542444291628,
+          "gpu_median_us": 8849.184036254883,
+          "gpu_mean_us": 9082.709323035346,
+          "first_host_mean_ms": 21.40833334609245,
+          "peak_extra_vram_bytes": 1547403264,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 8.848550001857802,
+          "host_mean_ms": 8.88173889025994,
+          "gpu_median_us": 8811.680316925049,
+          "gpu_mean_us": 8823.32550684611,
+          "first_host_mean_ms": 14.895499994357428,
+          "peak_extra_vram_bytes": 1547403264,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -2.7436694060391096,
+        "low": -9.331438871502748,
+        "high": -0.10894009003188242,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 96.55051283325386,
+        "low": 96.38797513270403,
+        "high": 96.70910636986281,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -2878.5201231218366,
+        "low": -3089.6569575554713,
+        "high": -2719.9580276684,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.2967000036733225,
+      "runtime_guard_vs_best_manual_percent": -2898.719205864672
+    },
+    {
+      "shape": "batched_decode_b32",
+      "workload": "batched_decode",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.835449987789616,
+          "host_mean_ms": 0.8509433323827883,
+          "gpu_median_us": 739.2159998416901,
+          "gpu_mean_us": 776.5962666935391,
+          "first_host_mean_ms": 0.8688666760766258,
+          "peak_extra_vram_bytes": 230400,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.7976500055519864,
+          "host_mean_ms": 0.7934422216041841,
+          "gpu_median_us": 704.9600183963776,
+          "gpu_mean_us": 716.8529768784841,
+          "first_host_mean_ms": 101.02053333927567,
+          "peak_extra_vram_bytes": 230400,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.817000021925196,
+          "host_mean_ms": 0.8379066676651645,
+          "gpu_median_us": 748.9120066165924,
+          "gpu_mean_us": 778.5429305500454,
+          "first_host_mean_ms": 107.8477666596882,
+          "peak_extra_vram_bytes": 230400,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.7954000029712915,
+          "host_mean_ms": 0.8001566670524577,
+          "gpu_median_us": 693.7920153141022,
+          "gpu_mean_us": 719.1303120719062,
+          "first_host_mean_ms": 114.41529999137856,
+          "peak_extra_vram_bytes": 230400,
+          "correct": true,
+          "max_abs": 6.103515625e-05
+        },
+        "math_only": {
+          "host_median_ms": 35.47789998992812,
+          "host_mean_ms": 35.435132223776435,
+          "gpu_median_us": 35366.80030822754,
+          "gpu_mean_us": 35342.64028337267,
+          "first_host_mean_ms": 59.78390000139674,
+          "peak_extra_vram_bytes": 6189613056,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 35.43204999004956,
+          "host_mean_ms": 35.36575111243615,
+          "gpu_median_us": 35359.2643737793,
+          "gpu_mean_us": 35275.27425554064,
+          "first_host_mean_ms": 83.83370000713815,
+          "peak_extra_vram_bytes": 6189613056,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "upstream_default": {
+          "host_median_ms": 35.40419999626465,
+          "host_mean_ms": 35.32038555745708,
+          "gpu_median_us": 35313.32969665527,
+          "gpu_mean_us": 35240.6985812717,
+          "first_host_mean_ms": 83.58269998764929,
+          "peak_extra_vram_bytes": 6189613056,
+          "correct": true,
+          "max_abs": 0.0
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution.",
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "efficient_only": "RuntimeError: No available kernel. Aborting execution.",
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -0.1284401465699548,
+        "low": -0.9197406804151175,
+        "high": 0.5483623999761807,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 97.73457550243666,
+        "low": 97.65650430318554,
+        "high": 97.81355718288864,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -4319.853332312184,
+        "low": -4473.926160447572,
+        "high": -4179.938096532251,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "manual_flash_cudnn_math_static",
+      "best_manual_host_median_ms": 0.7954000029712915,
+      "runtime_guard_vs_best_manual_percent": -4354.620298930074
+    },
+    {
+      "shape": "mha_prefill_64",
+      "workload": "mha_regression_control",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.13165001291781664,
+          "host_mean_ms": 0.14886222003648678,
+          "gpu_median_us": 116.14400148391724,
+          "gpu_mean_us": 131.03146627545357,
+          "first_host_mean_ms": 96.80920000149247,
+          "peak_extra_vram_bytes": 132096,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.07360000745393336,
+          "host_mean_ms": 0.09267111211859931,
+          "gpu_median_us": 58.25600028038025,
+          "gpu_mean_us": 72.30968897541364,
+          "first_host_mean_ms": 202.52096665596278,
+          "peak_extra_vram_bytes": 132096,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.11039999662898481,
+          "host_mean_ms": 0.13555777905922797,
+          "gpu_median_us": 93.40800344944,
+          "gpu_mean_us": 109.54808923933241,
+          "first_host_mean_ms": 0.2710000068570177,
+          "peak_extra_vram_bytes": 132096,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "efficient_only": {
+          "host_median_ms": 0.09529999806545675,
+          "host_mean_ms": 0.11367888817201471,
+          "gpu_median_us": 79.56800237298012,
+          "gpu_mean_us": 91.8812447020577,
+          "first_host_mean_ms": 0.15639999764971435,
+          "peak_extra_vram_bytes": 131072,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.05930001498199999,
+          "host_mean_ms": 0.07307333321983202,
+          "gpu_median_us": 44.08000037074089,
+          "gpu_mean_us": 53.24977795696921,
+          "first_host_mean_ms": 0.10250000438342492,
+          "peak_extra_vram_bytes": 131072,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "math_only": {
+          "host_median_ms": 0.408050007536076,
+          "host_mean_ms": 0.47956666676327586,
+          "gpu_median_us": 390.52800834178925,
+          "gpu_mean_us": 455.6981331772274,
+          "first_host_mean_ms": 0.8163333404809237,
+          "peak_extra_vram_bytes": 1654784,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 0.06949997623451054,
+          "host_mean_ms": 0.0818988877452082,
+          "gpu_median_us": 53.439998999238014,
+          "gpu_mean_us": 63.648355141696,
+          "first_host_mean_ms": 0.7827333368671437,
+          "peak_extra_vram_bytes": 131072,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "upstream_default": {
+          "host_median_ms": 0.060650010709650815,
+          "host_mean_ms": 0.06634333339105877,
+          "gpu_median_us": 44.87999901175499,
+          "gpu_mean_us": 48.898844296733536,
+          "first_host_mean_ms": 0.37296667384604615,
+          "peak_extra_vram_bytes": 131072,
+          "correct": true,
+          "max_abs": 0.001953125
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -23.447049701976365,
+        "low": -45.80025916098071,
+        "high": -9.131924751032606,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": -10.144199100011246,
+        "low": -30.857739209107862,
+        "high": 4.046462134008456,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -12.077667921381943,
+        "low": -40.16222563503362,
+        "high": 9.01171175601134,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "manual_flash_cudnn_math_static",
+      "best_manual_host_median_ms": 0.05930001498199999,
+      "runtime_guard_vs_best_manual_percent": -17.200604849099378
+    },
+    {
+      "shape": "mha_prefill_128",
+      "workload": "mha_regression_control",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.13575000048149377,
+          "host_mean_ms": 0.16470555759345493,
+          "gpu_median_us": 120.64000219106674,
+          "gpu_mean_us": 142.78400051924916,
+          "first_host_mean_ms": 0.1788333368798097,
+          "peak_extra_vram_bytes": 263168,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.0720999960321933,
+          "host_mean_ms": 0.08978111048539479,
+          "gpu_median_us": 56.28800019621849,
+          "gpu_mean_us": 71.38951110343139,
+          "first_host_mean_ms": 96.99063332906614,
+          "peak_extra_vram_bytes": 263168,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.10959999053739011,
+          "host_mean_ms": 0.13233999973939112,
+          "gpu_median_us": 93.59999746084213,
+          "gpu_mean_us": 109.87733283804522,
+          "first_host_mean_ms": 199.82070000454164,
+          "peak_extra_vram_bytes": 263168,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "efficient_only": {
+          "host_median_ms": 0.0967499945545569,
+          "host_mean_ms": 0.11286999959136462,
+          "gpu_median_us": 81.50400221347809,
+          "gpu_mean_us": 91.01333368776574,
+          "first_host_mean_ms": 0.1407999952789396,
+          "peak_extra_vram_bytes": 262144,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.05950000195298344,
+          "host_mean_ms": 0.07026888941052473,
+          "gpu_median_us": 44.44799944758415,
+          "gpu_mean_us": 50.82808851988779,
+          "first_host_mean_ms": 0.08940000164632995,
+          "peak_extra_vram_bytes": 262144,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "math_only": {
+          "host_median_ms": 0.41620001138653606,
+          "host_mean_ms": 0.5034222225529246,
+          "gpu_median_us": 399.31200444698334,
+          "gpu_mean_us": 479.9943106042014,
+          "first_host_mean_ms": 0.4955000088860591,
+          "peak_extra_vram_bytes": 3735552,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 0.07085001561790705,
+          "host_mean_ms": 0.08625777878074183,
+          "gpu_median_us": 54.895998910069466,
+          "gpu_mean_us": 61.79875540029671,
+          "first_host_mean_ms": 0.10220001180035372,
+          "peak_extra_vram_bytes": 262144,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "upstream_default": {
+          "host_median_ms": 0.05870001041330397,
+          "host_mean_ms": 0.06801444396842271,
+          "gpu_median_us": 43.567998334765434,
+          "gpu_mean_us": 50.660266571988664,
+          "first_host_mean_ms": 0.151366664795205,
+          "peak_extra_vram_bytes": 262144,
+          "correct": true,
+          "max_abs": 0.001953125
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -26.822736095275594,
+        "low": -49.21882560273742,
+        "high": -4.495075910148799,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": -3.314656873690968,
+        "low": -19.638765138740453,
+        "high": 10.338040856306053,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -22.753866617710223,
+        "low": -46.495971049877234,
+        "high": -0.012486085928064479,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "upstream_default",
+      "best_manual_host_median_ms": 0.05870001041330397,
+      "runtime_guard_vs_best_manual_percent": -20.698471974801144
+    },
+    {
+      "shape": "mha_prefill_512",
+      "workload": "mha_regression_control",
+      "arms": {
+        "cudnn_first_public_api": {
+          "host_median_ms": 0.13130001025274396,
+          "host_mean_ms": 0.14939666564007187,
+          "gpu_median_us": 115.23199826478958,
+          "gpu_mean_us": 127.98755553861459,
+          "first_host_mean_ms": 0.2276666734057168,
+          "peak_extra_vram_bytes": 1049600,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_first_static": {
+          "host_median_ms": 0.09250000584870577,
+          "host_mean_ms": 0.10422222290395035,
+          "gpu_median_us": 76.19199901819229,
+          "gpu_mean_us": 85.1356445087327,
+          "first_host_mean_ms": 103.10879999694104,
+          "peak_extra_vram_bytes": 1049600,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "cudnn_only": {
+          "host_median_ms": 0.11170000652782619,
+          "host_mean_ms": 0.1282333347868795,
+          "gpu_median_us": 95.19999846816063,
+          "gpu_mean_us": 102.94648918012778,
+          "first_host_mean_ms": 207.45356666157022,
+          "peak_extra_vram_bytes": 1049600,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "efficient_only": {
+          "host_median_ms": 0.12539999443106353,
+          "host_mean_ms": 0.1460677779202039,
+          "gpu_median_us": 108.43199864029884,
+          "gpu_mean_us": 118.30115525258913,
+          "first_host_mean_ms": 0.1964666492616137,
+          "peak_extra_vram_bytes": 1048576,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "manual_flash_cudnn_math_static": {
+          "host_median_ms": 0.10740000288933516,
+          "host_mean_ms": 0.12529555468871775,
+          "gpu_median_us": 90.43200314044952,
+          "gpu_mean_us": 91.74755604730711,
+          "first_host_mean_ms": 0.21413333403567472,
+          "peak_extra_vram_bytes": 1048576,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "math_only": {
+          "host_median_ms": 0.4834999854210764,
+          "host_mean_ms": 0.5220766651392397,
+          "gpu_median_us": 467.5840139389038,
+          "gpu_mean_us": 505.73831035031213,
+          "first_host_mean_ms": 1.2941999884787947,
+          "peak_extra_vram_bytes": 28840448,
+          "correct": true,
+          "max_abs": 0.0
+        },
+        "runtime_guard": {
+          "host_median_ms": 0.11639999866019934,
+          "host_mean_ms": 0.1386300004216739,
+          "gpu_median_us": 99.31199997663498,
+          "gpu_mean_us": 109.49653337399165,
+          "first_host_mean_ms": 0.15713333656700948,
+          "peak_extra_vram_bytes": 1048576,
+          "correct": true,
+          "max_abs": 0.001953125
+        },
+        "upstream_default": {
+          "host_median_ms": 0.10820000898092985,
+          "host_mean_ms": 0.12801666647040597,
+          "gpu_median_us": 90.71999788284302,
+          "gpu_mean_us": 90.97706667251057,
+          "first_host_mean_ms": 0.14026666758581996,
+          "peak_extra_vram_bytes": 1048576,
+          "correct": true,
+          "max_abs": 0.001953125
+        }
+      },
+      "errors": [
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        },
+        {
+          "flash_only": "RuntimeError: No available kernel. Aborting execution."
+        }
+      ],
+      "runtime_guard_vs_upstream_percent": {
+        "estimate": -8.290587658538545,
+        "low": -27.978691694047757,
+        "high": 7.674056504381869,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "compile_break_even_calls": null,
+      "compile_break_even_note": "measured separately because cuDNN plans are shared across arms in one process",
+      "static_policy_vs_upstream_percent": {
+        "estimate": 2.125591812935748,
+        "low": -14.103886215143602,
+        "high": 15.199291422420462,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "runtime_guard_vs_preselected_manual_percent": {
+        "estimate": -10.64239331242359,
+        "low": -26.880111384435246,
+        "high": 2.992899558271823,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "best_manual_arm": "cudnn_first_static",
+      "best_manual_host_median_ms": 0.09250000584870577,
+      "runtime_guard_vs_best_manual_percent": -25.837828432772987
+    }
+  ]
+}

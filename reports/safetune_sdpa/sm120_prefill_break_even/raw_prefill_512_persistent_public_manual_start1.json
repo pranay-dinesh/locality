@@ -1,0 +1,164 @@
+{
+  "schema": "gpualpha-sdpa-prefill-break-even-process-v1",
+  "status": "ok",
+  "shape": {
+    "name": "prefill_512",
+    "sequence_length": 512,
+    "batch": 1,
+    "query_heads": 28,
+    "kv_heads": 4,
+    "head_dim": 128
+  },
+  "arm": "persistent_public_manual",
+  "start_index": 1,
+  "seed": 20361721,
+  "requests": 30,
+  "prewarm": {
+    "performed": true,
+    "host_ms": 343.84099999442697,
+    "gpu_us": 343781.67724609375,
+    "policy": "forced CUDNN_ATTENTION via public sdpa_kernel"
+  },
+  "request_host_ms": [
+    0.26840000646188855,
+    0.20070001482963562,
+    0.18760000239126384,
+    0.18279999494552612,
+    0.18530001398175955,
+    0.19079999765381217,
+    0.18420000560581684,
+    0.18499998259358108,
+    0.17819998902268708,
+    0.1900999923236668,
+    0.1784000196494162,
+    0.16840000171214342,
+    0.17279997700825334,
+    0.26780000189319253,
+    0.19550000433810055,
+    0.18370000179857016,
+    0.1815000141505152,
+    0.17720001051202416,
+    0.17419998766854405,
+    0.1795999996829778,
+    0.17469999147579074,
+    0.1666999887675047,
+    0.15529998927377164,
+    0.16039999900385737,
+    0.14990000636316836,
+    0.15109998639672995,
+    0.149500003317371,
+    0.149200001033023,
+    0.1483999949414283,
+    0.14940000255592167
+  ],
+  "request_gpu_us": [
+    226.17599368095398,
+    171.00800573825836,
+    159.4880074262619,
+    155.61600029468536,
+    157.9200029373169,
+    159.58400070667267,
+    156.76799416542053,
+    157.3439985513687,
+    153.3759981393814,
+    161.82400286197662,
+    152.3520052433014,
+    147.23199605941772,
+    147.0080018043518,
+    86.11200004816055,
+    87.36000210046768,
+    156.25600516796112,
+    153.76000106334686,
+    151.5520066022873,
+    149.1840034723282,
+    154.55999970436096,
+    151.10400319099426,
+    143.36000382900238,
+    135.3600025177002,
+    140.47999680042267,
+    130.20800054073334,
+    131.8719983100891,
+    130.52800297737122,
+    130.23999333381653,
+    129.66400384902954,
+    130.5920034646988
+  ],
+  "total_wall_ms_including_prewarm": 350.14589998172596,
+  "total_gpu_us_including_prewarm": 348179.5652806759,
+  "peak_memory": {
+    "allocated_before_bytes": 4718592,
+    "reserved_before_bytes": 23068672,
+    "peak_allocated_bytes": 12059648,
+    "peak_reserved_bytes": 23068672,
+    "peak_extra_allocated_bytes": 7341056,
+    "peak_extra_reserved_bytes": 0
+  },
+  "guard_decision_for_shape": {
+    "prioritize_cudnn": true,
+    "reason": "sm120_gqa_cudnn_fast_path"
+  },
+  "correctness": {
+    "measured_output": {
+      "finite": true,
+      "max_abs": 0.0009765625,
+      "mean_abs": 1.6735966710257344e-05,
+      "relative_l2": 0.0002508830220904201,
+      "allclose": true
+    },
+    "prewarm_output": {
+      "finite": true,
+      "max_abs": 0.0009765625,
+      "mean_abs": 1.6735966710257344e-05,
+      "relative_l2": 0.0002508830220904201,
+      "allclose": true
+    }
+  },
+  "environment": {
+    "timestamp_utc": "2026-07-10T00:00:47.075985+00:00",
+    "git_commit": "11a84c2bdc24c86d713d4ef86eae32b3fa2e96ab",
+    "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "packages": {
+      "torch": "2.11.0+cu128",
+      "numpy": "2.4.6",
+      "nvidia-ml-py": "13.590.48"
+    },
+    "torch_version": "2.11.0+cu128",
+    "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+    "torch_cuda": "12.8",
+    "cudnn_version": 91900,
+    "gpu_name": "NVIDIA GeForce RTX 5060",
+    "compute_capability": [
+      12,
+      0
+    ],
+    "gpu_memory_bytes": 8546484224,
+    "multiprocessors": 30,
+    "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151",
+    "git_state": {
+      "commit": "11a84c2bdc24c86d713d4ef86eae32b3fa2e96ab",
+      "branch": "codex/safetune-runtime-research",
+      "worktree_dirty": true
+    },
+    "source_sha256": {
+      "scripts\\benchmark_sdpa_prefill_break_even.py": "567a26433b5fbbb242494f7c742439145da56b4baa223ebc4bef4be9ee242683",
+      "scripts\\benchmark_sdpa_guard.py": "738d40e48f2b1d64f84fb552cee51fe1a971f00efb5c1732607b115e891ab3f8",
+      "src\\locality\\sdpa_guard.py": "92b704db7bd41e3554e4d6f61f5d968f2ccec300c43b6cefbc7071a09481a273",
+      "src\\locality\\analysis\\bootstrap.py": "613bbf4c24bcefed4c2cb3e0b9e53e631f189f04e32ffc7314d16593517c5866"
+    },
+    "sdpa_state": {
+      "priority_order": [
+        1,
+        2,
+        0,
+        3,
+        4
+      ],
+      "flash_compiled": false,
+      "flash_enabled": true,
+      "efficient_enabled": true,
+      "cudnn_enabled": true,
+      "math_enabled": true
+    }
+  }
+}

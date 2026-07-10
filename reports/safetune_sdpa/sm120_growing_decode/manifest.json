@@ -1,0 +1,80 @@
+{
+  "schema": "gpualpha-sdpa-shape-reuse-manifest-v1",
+  "randomized_fresh_process_job_order": [
+    {
+      "start": 2,
+      "trace": "growing_decode_b1_k4096",
+      "arm": "cudnn_before_math"
+    },
+    {
+      "start": 1,
+      "trace": "growing_decode_b1_k512",
+      "arm": "upstream_default"
+    },
+    {
+      "start": 0,
+      "trace": "growing_decode_b1_k4096",
+      "arm": "cudnn_before_math"
+    },
+    {
+      "start": 2,
+      "trace": "growing_decode_b1_k4096",
+      "arm": "upstream_default"
+    },
+    {
+      "start": 0,
+      "trace": "growing_decode_b1_k512",
+      "arm": "cudnn_before_math"
+    },
+    {
+      "start": 2,
+      "trace": "growing_decode_b1_k512",
+      "arm": "upstream_default"
+    },
+    {
+      "start": 0,
+      "trace": "growing_decode_b1_k4096",
+      "arm": "upstream_default"
+    },
+    {
+      "start": 2,
+      "trace": "growing_decode_b1_k512",
+      "arm": "cudnn_before_math"
+    },
+    {
+      "start": 0,
+      "trace": "growing_decode_b1_k512",
+      "arm": "upstream_default"
+    },
+    {
+      "start": 1,
+      "trace": "growing_decode_b1_k4096",
+      "arm": "upstream_default"
+    },
+    {
+      "start": 1,
+      "trace": "growing_decode_b1_k512",
+      "arm": "cudnn_before_math"
+    },
+    {
+      "start": 1,
+      "trace": "growing_decode_b1_k4096",
+      "arm": "cudnn_before_math"
+    }
+  ],
+  "raw_files": [
+    "raw_growing_decode_b1_k4096_cudnn_before_math_start2.json",
+    "raw_growing_decode_b1_k512_upstream_default_start1.json",
+    "raw_growing_decode_b1_k4096_cudnn_before_math_start0.json",
+    "raw_growing_decode_b1_k4096_upstream_default_start2.json",
+    "raw_growing_decode_b1_k512_cudnn_before_math_start0.json",
+    "raw_growing_decode_b1_k512_upstream_default_start2.json",
+    "raw_growing_decode_b1_k4096_upstream_default_start0.json",
+    "raw_growing_decode_b1_k512_cudnn_before_math_start2.json",
+    "raw_growing_decode_b1_k512_upstream_default_start0.json",
+    "raw_growing_decode_b1_k4096_upstream_default_start1.json",
+    "raw_growing_decode_b1_k512_cudnn_before_math_start1.json",
+    "raw_growing_decode_b1_k4096_cudnn_before_math_start1.json"
+  ],
+  "estimated_gpu_cost_usd": 0.0
+}

@@ -1,0 +1,198 @@
+{
+  "schema": "gpualpha-sdpa-prefill-break-even-manifest-v1",
+  "created_utc": "2026-07-10T00:01:04.110584+00:00",
+  "command": [
+    "scripts\\benchmark_sdpa_prefill_break_even.py",
+    "--starts",
+    "3",
+    "--requests",
+    "30",
+    "--seed",
+    "20260709",
+    "--output-dir",
+    "runs\\sdpa_prefill_break_even_local_final2"
+  ],
+  "git_state": {
+    "commit": "11a84c2bdc24c86d713d4ef86eae32b3fa2e96ab",
+    "branch": "codex/safetune-runtime-research",
+    "worktree_dirty": true
+  },
+  "source_sha256": {
+    "scripts\\benchmark_sdpa_prefill_break_even.py": "567a26433b5fbbb242494f7c742439145da56b4baa223ebc4bef4be9ee242683",
+    "scripts\\benchmark_sdpa_guard.py": "738d40e48f2b1d64f84fb552cee51fe1a971f00efb5c1732607b115e891ab3f8",
+    "src\\locality\\sdpa_guard.py": "92b704db7bd41e3554e4d6f61f5d968f2ccec300c43b6cefbc7071a09481a273",
+    "src\\locality\\analysis\\bootstrap.py": "613bbf4c24bcefed4c2cb3e0b9e53e631f189f04e32ffc7314d16593517c5866"
+  },
+  "randomized_job_order": [
+    {
+      "start_index": 2,
+      "shape_name": "prefill_128",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_2048",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_128",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_128",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_2048",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_2048",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_512",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_2048",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_512",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_2048",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_2048",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_512",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_512",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_128",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_128",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_128",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_2048",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_512",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_2048",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_512",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 0,
+      "shape_name": "prefill_128",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_512",
+      "arm": "upstream"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_512",
+      "arm": "persistent_public_manual"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_128",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 2,
+      "shape_name": "prefill_512",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_128",
+      "arm": "runtime_guard"
+    },
+    {
+      "start_index": 1,
+      "shape_name": "prefill_2048",
+      "arm": "upstream"
+    }
+  ],
+  "raw_files": [
+    "raw_prefill_128_persistent_public_manual_start2.json",
+    "raw_prefill_2048_runtime_guard_start2.json",
+    "raw_prefill_128_upstream_start2.json",
+    "raw_prefill_128_upstream_start1.json",
+    "raw_prefill_2048_persistent_public_manual_start1.json",
+    "raw_prefill_2048_runtime_guard_start1.json",
+    "raw_prefill_512_upstream_start1.json",
+    "raw_prefill_2048_persistent_public_manual_start2.json",
+    "raw_prefill_512_persistent_public_manual_start0.json",
+    "raw_prefill_2048_persistent_public_manual_start0.json",
+    "raw_prefill_2048_upstream_start2.json",
+    "raw_prefill_512_runtime_guard_start1.json",
+    "raw_prefill_512_runtime_guard_start0.json",
+    "raw_prefill_128_persistent_public_manual_start1.json",
+    "raw_prefill_128_runtime_guard_start0.json",
+    "raw_prefill_128_upstream_start0.json",
+    "raw_prefill_2048_upstream_start0.json",
+    "raw_prefill_512_upstream_start0.json",
+    "raw_prefill_2048_runtime_guard_start0.json",
+    "raw_prefill_512_persistent_public_manual_start2.json",
+    "raw_prefill_128_persistent_public_manual_start0.json",
+    "raw_prefill_512_upstream_start2.json",
+    "raw_prefill_512_persistent_public_manual_start1.json",
+    "raw_prefill_128_runtime_guard_start2.json",
+    "raw_prefill_512_runtime_guard_start2.json",
+    "raw_prefill_128_runtime_guard_start1.json",
+    "raw_prefill_2048_upstream_start1.json"
+  ],
+  "summary_files": [
+    "summary.json",
+    "summary.md"
+  ],
+  "estimated_gpu_cost_usd": 0.0,
+  "timeout_seconds_per_child": 1200
+}

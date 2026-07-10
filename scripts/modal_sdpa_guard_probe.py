@@ -114,7 +114,7 @@ def _run_probe(
         "rtx_pro_6000": 0.000842,
     }[gpu_label]
     provenance = {
-        "schema": "gpualpha-modal-sdpa-provenance-v1",
+        "schema": "gpualpha-modal-sdpa-provenance-v2",
         "gpu_request": gpu_label,
         "git_commit": git_commit,
         "command": command,
@@ -132,8 +132,15 @@ def _run_probe(
             "nvidia-ml-py": "13.590.48",
             "modal_client": "1.5.0",
         },
-        "nvidia_smi": subprocess.run(
-            ["nvidia-smi", "-q"], check=True, capture_output=True, text=True
+        "nvidia_smi_query": subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,driver_version,memory.total,power.limit",
+                "--format=csv,noheader,nounits",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout,
     }
     (output_dir / "modal_provenance.json").write_text(

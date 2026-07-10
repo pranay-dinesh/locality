@@ -1,0 +1,338 @@
+{
+  "schema": "gpualpha-sdpa-shape-reuse-summary-v1",
+  "created_utc": "2026-07-09T23:49:25.593090+00:00",
+  "process_starts_per_arm": 3,
+  "requests_per_start": 30,
+  "rows": [
+    {
+      "trace": {
+        "name": "growing_decode_b1_k512",
+        "batch": 1,
+        "first_kv_length": 512,
+        "steps": 12,
+        "query_heads": 28,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "upstream_first_request_ms": 133.25373332675858,
+      "candidate_first_request_ms": 3809.333399976216,
+      "cold_overhead_ms": 3676.079666649457,
+      "upstream_warm_request_mean_ms": 3.8414057538223765,
+      "candidate_warm_request_mean_ms": 1.145195400264735,
+      "warm_saving_ms": 2.6962103535576416,
+      "break_even_requests": 1365,
+      "thirty_request_improvement_percent": {
+        "estimate": -1470.600198907982,
+        "low": -1538.3961592282321,
+        "high": -1423.0328000547206,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "all_finite": true
+    },
+    {
+      "trace": {
+        "name": "growing_decode_b1_k4096",
+        "batch": 1,
+        "first_kv_length": 4096,
+        "steps": 12,
+        "query_heads": 28,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "upstream_first_request_ms": 149.86890000485195,
+      "candidate_first_request_ms": 3872.387700005978,
+      "cold_overhead_ms": 3722.518800001126,
+      "upstream_warm_request_mean_ms": 13.84388505288496,
+      "candidate_warm_request_mean_ms": 1.0904540179361557,
+      "warm_saving_ms": 12.753431034948806,
+      "break_even_requests": 293,
+      "thirty_request_improvement_percent": {
+        "estimate": -608.0929687628401,
+        "low": -627.2031650882144,
+        "high": -594.1526240520739,
+        "confidence": 0.95,
+        "resamples": 10000
+      },
+      "all_finite": true
+    }
+  ],
+  "environments": [
+    {
+      "timestamp_utc": "2026-07-09T23:48:39.277684+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:48:41.693139+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:48:47.800485+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:48:50.508008+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:48:56.569572+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:48:58.965850+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:49:01.673521+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:49:07.646580+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:49:10.023393+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:49:12.684512+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:49:18.703723+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    },
+    {
+      "timestamp_utc": "2026-07-09T23:49:24.669050+00:00",
+      "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+      "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+      "platform": "Windows-11-10.0.26200-SP0",
+      "packages": {
+        "torch": "2.11.0+cu128",
+        "numpy": "2.4.6",
+        "nvidia-ml-py": "13.590.48"
+      },
+      "torch_version": "2.11.0+cu128",
+      "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+      "torch_cuda": "12.8",
+      "cudnn_version": 91900,
+      "gpu_name": "NVIDIA GeForce RTX 5060",
+      "compute_capability": [
+        12,
+        0
+      ],
+      "gpu_memory_bytes": 8546484224,
+      "multiprocessors": 30,
+      "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151"
+    }
+  ]
+}

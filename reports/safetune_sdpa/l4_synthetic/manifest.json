@@ -1,0 +1,33 @@
+{
+  "schema": "gpualpha-sdpa-guard-manifest-v1",
+  "command": [
+    "scripts/benchmark_sdpa_guard.py",
+    "--suite",
+    "full",
+    "--starts",
+    "3",
+    "--samples",
+    "30",
+    "--warmups",
+    "5",
+    "--profile",
+    "--energy-seconds",
+    "0.5",
+    "--seed",
+    "20260709",
+    "--output-dir",
+    "/root/gpualpha/runs/modal_sdpa_guard_l4_20260709T231357Z"
+  ],
+  "output_dir": "/root/gpualpha/runs/modal_sdpa_guard_l4_20260709T231357Z",
+  "raw_files": [
+    "raw_start_0.json",
+    "raw_start_1.json",
+    "raw_start_2.json"
+  ],
+  "summary_file": "summary.json",
+  "estimated_gpu_cost_usd": 0.0,
+  "randomized_arm_order": true,
+  "process_starts": 3,
+  "samples_per_arm_per_start": 30,
+  "summary_rows": 14
+}

@@ -1,0 +1,1475 @@
+{
+  "schema": "gpualpha-qwen7b-sdpa-process-v1",
+  "status": "ok",
+  "arm": "upstream",
+  "arm_policy": null,
+  "start_index": 2,
+  "seed": 20280709,
+  "model": "Qwen/Qwen2.5-7B-Instruct",
+  "requested_model_revision": "fe11104b620d588ccc049ff6631dd3ea002e3d98",
+  "resolved_model_revision": "fe11104b620d588ccc049ff6631dd3ea002e3d98",
+  "attention_implementation": "sdpa",
+  "model_config": {
+    "model_type": "qwen2",
+    "hidden_size": 3584,
+    "num_hidden_layers": 28,
+    "num_attention_heads": 28,
+    "num_key_value_heads": 4,
+    "vocab_size": 152064,
+    "max_position_embeddings": 32768
+  },
+  "environment": {
+    "timestamp_utc": "2026-07-09T23:44:23.982360+00:00",
+    "git_commit": "3fc397ea52a13d77aa9de1d686a2084fd6428f4e",
+    "source_sha256": "62f1087618c68c4edf8d2d6cf2130921394f23cf835cfc87b066869a3d6d20d7",
+    "python": "3.12.1 (main, Jan  8 2024, 04:46:10) [Clang 17.0.6 ]",
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "packages": {
+      "torch": "2.11.0",
+      "transformers": "5.13.0",
+      "accelerate": "1.12.0",
+      "numpy": "2.4.2",
+      "nvidia-ml-py": "13.590.48"
+    },
+    "torch_version": "2.11.0+cu130",
+    "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+    "torch_cuda": "13.0",
+    "cudnn_version": 91900,
+    "gpu_name": "NVIDIA L4",
+    "compute_capability": [
+      8,
+      9
+    ],
+    "gpu_memory_bytes": 23659151360,
+    "multiprocessors": 58,
+    "nvidia_smi_query": "NVIDIA L4, <REDACTED_GPU_UUID>, 580.95.05, 23034",
+    "sdpa_build_and_global_state": {
+      "flash_attention_compiled": true,
+      "flash_enabled": true,
+      "efficient_enabled": true,
+      "math_enabled": true,
+      "cudnn_enabled": true,
+      "priority_order_backend_ids": [
+        1,
+        2,
+        0,
+        3,
+        4
+      ],
+      "backend_id_map": {
+        "MATH": 0,
+        "FLASH_ATTENTION": 1,
+        "EFFICIENT_ATTENTION": 2,
+        "CUDNN_ATTENTION": 3,
+        "OVERRIDEABLE": 4
+      }
+    }
+  },
+  "energy_counter_error": null,
+  "model_load_seconds": 4.47555943399999,
+  "model_memory_allocated_bytes": 15232282624,
+  "model_memory_reserved_bytes": 15233712128,
+  "peak_measured_memory_allocated_bytes": 15344357376,
+  "peak_measured_memory_reserved_bytes": 15382609920,
+  "warmup_records": [
+    {
+      "request_index": 800000,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 734.8383960000149,
+      "median_itl_ms": 59.40106500000297,
+      "p95_itl_ms": 190.55378640001376,
+      "e2e_ms": 1059.4174210000062,
+      "ttft_gpu_ms": 734.8108520507812,
+      "median_itl_gpu_ms": 59.3836784362793,
+      "e2e_gpu_ms": 1058.120059967041,
+      "e2e_gpu_span_ms": 1059.423828125,
+      "input_throughput_tokens_per_sec": 696.7518338548952,
+      "output_throughput_tokens_per_sec": 9.277353592087882,
+      "request_output_throughput_tokens_per_sec": 3.775660019092679,
+      "slo_pass": false,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": false,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        10001,
+        1172,
+        979,
+        279
+      ],
+      "output_sha256": "fa5140ea38364631a640473f4b3ceea35ce070357aafd183ed3012cfc7d27b8b",
+      "first_token_topk_ids": [
+        10001,
+        151643,
+        198,
+        271,
+        220
+      ],
+      "first_token_topk_logits": [
+        28.875,
+        16.828125,
+        16.25,
+        16.03125,
+        15.59375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 49673.0
+    }
+  ],
+  "records": [
+    {
+      "request_index": 0,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 160.41430899997522,
+      "median_itl_ms": 59.398234999974875,
+      "p95_itl_ms": 61.06307569998819,
+      "e2e_ms": 340.8496879999916,
+      "ttft_gpu_ms": 160.38400268554688,
+      "median_itl_gpu_ms": 59.374366760253906,
+      "e2e_gpu_ms": 340.25402069091797,
+      "e2e_gpu_span_ms": 340.8631286621094,
+      "input_throughput_tokens_per_sec": 3191.735221077311,
+      "output_throughput_tokens_per_sec": 16.67314362719917,
+      "request_output_throughput_tokens_per_sec": 11.73537820577409,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        11,
+        15626,
+        6083,
+        11
+      ],
+      "output_sha256": "e4757db332bc265f8569ca5a7092c1ec482ca547302a2c5317f4aa4a9df95441",
+      "first_token_topk_ids": [
+        11,
+        271,
+        345,
+        13,
+        3554
+      ],
+      "first_token_topk_logits": [
+        33.5625,
+        18.953125,
+        18.578125,
+        18.359375,
+        18.265625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 25980.0
+    },
+    {
+      "request_index": 1,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 164.1717690000064,
+      "median_itl_ms": 59.15515999998888,
+      "p95_itl_ms": 60.95002640000757,
+      "e2e_ms": 343.72032699999977,
+      "ttft_gpu_ms": 164.14720153808594,
+      "median_itl_gpu_ms": 59.142398834228516,
+      "e2e_gpu_ms": 343.304256439209,
+      "e2e_gpu_span_ms": 343.723388671875,
+      "input_throughput_tokens_per_sec": 3118.6847965314914,
+      "output_throughput_tokens_per_sec": 16.741767538557912,
+      "request_output_throughput_tokens_per_sec": 11.637368190912964,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        4842,
+        13,
+        220,
+        362
+      ],
+      "output_sha256": "dbf8f27537017beafba1641d04c3245a5f0f6b82dbaf6c7a8c7bf7fcc161864f",
+      "first_token_topk_ids": [
+        4842,
+        100138,
+        34790,
+        271,
+        198
+      ],
+      "first_token_topk_logits": [
+        29.046875,
+        18.078125,
+        17.625,
+        16.65625,
+        16.46875
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21594.0
+    },
+    {
+      "request_index": 2,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 164.99200900000233,
+      "median_itl_ms": 59.60527100000945,
+      "p95_itl_ms": 61.219431799989366,
+      "e2e_ms": 345.4204470000093,
+      "ttft_gpu_ms": 164.9653778076172,
+      "median_itl_gpu_ms": 59.592193603515625,
+      "e2e_gpu_ms": 344.8837776184082,
+      "e2e_gpu_span_ms": 345.4246826171875,
+      "input_throughput_tokens_per_sec": 3103.1805910066396,
+      "output_throughput_tokens_per_sec": 16.66902264780775,
+      "request_output_throughput_tokens_per_sec": 11.580090393432593,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        4396,
+        369,
+        279,
+        11773
+      ],
+      "output_sha256": "70cb81fba8c56e4acb983b6ec6411567ecd56959b573a6384ae79a5c824d2386",
+      "first_token_topk_ids": [
+        4396,
+        271,
+        151643,
+        19928,
+        15114
+      ],
+      "first_token_topk_logits": [
+        30.984375,
+        17.125,
+        16.859375,
+        16.484375,
+        15.84375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28437.0
+    },
+    {
+      "request_index": 3,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 174.79447399998094,
+      "median_itl_ms": 59.38003400001435,
+      "p95_itl_ms": 61.143425599999546,
+      "e2e_ms": 354.9610409999957,
+      "ttft_gpu_ms": 174.76812744140625,
+      "median_itl_gpu_ms": 59.36524963378906,
+      "e2e_gpu_ms": 354.4299507141113,
+      "e2e_gpu_span_ms": 354.9600524902344,
+      "input_throughput_tokens_per_sec": 2929.154385052561,
+      "output_throughput_tokens_per_sec": 16.693225960128416,
+      "request_output_throughput_tokens_per_sec": 11.268842317825095,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        34776,
+        9128,
+        1573,
+        10018
+      ],
+      "output_sha256": "1527a5c5803f6cd636e61636b488a3041ff2fabdd391e8fa1e08ecbb11498fbf",
+      "first_token_topk_ids": [
+        34776,
+        75596,
+        271,
+        151643,
+        198
+      ],
+      "first_token_topk_logits": [
+        30.796875,
+        18.0,
+        17.8125,
+        17.734375,
+        17.109375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 20791.0
+    },
+    {
+      "request_index": 4,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 168.1509569999946,
+      "median_itl_ms": 59.171528000007356,
+      "p95_itl_ms": 60.87789560000658,
+      "e2e_ms": 347.5826780000091,
+      "ttft_gpu_ms": 168.12646484375,
+      "median_itl_gpu_ms": 59.16128158569336,
+      "e2e_gpu_ms": 347.1473922729492,
+      "e2e_gpu_span_ms": 347.6139831542969,
+      "input_throughput_tokens_per_sec": 3044.8830570736295,
+      "output_throughput_tokens_per_sec": 16.754624723212796,
+      "request_output_throughput_tokens_per_sec": 11.508053344361123,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        979,
+        279,
+        5754,
+        374
+      ],
+      "output_sha256": "20a6d7b2ceeec26ec6dade3325f3f49a9050b9cf0ccdf889b5d0bd757345279d",
+      "first_token_topk_ids": [
+        979,
+        271,
+        9309,
+        198,
+        3197
+      ],
+      "first_token_topk_logits": [
+        31.875,
+        19.46875,
+        18.734375,
+        18.515625,
+        18.234375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28399.0
+    },
+    {
+      "request_index": 5,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 165.3498819999868,
+      "median_itl_ms": 59.76792199999181,
+      "p95_itl_ms": 61.168238300001576,
+      "e2e_ms": 345.9306690000119,
+      "ttft_gpu_ms": 165.3217315673828,
+      "median_itl_gpu_ms": 59.75324630737305,
+      "e2e_gpu_ms": 345.34685134887695,
+      "e2e_gpu_span_ms": 345.93914794921875,
+      "input_throughput_tokens_per_sec": 3096.464259950551,
+      "output_throughput_tokens_per_sec": 16.659060417330807,
+      "request_output_throughput_tokens_per_sec": 11.563010621645294,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        11,
+        63762,
+        11,
+        323
+      ],
+      "output_sha256": "b6697666e2c6b7f4d84fdaee7b408bc82133d74f2d06e52fe4c5a08248fa81ed",
+      "first_token_topk_ids": [
+        11,
+        345,
+        323,
+        271,
+        3554
+      ],
+      "first_token_topk_logits": [
+        34.8125,
+        21.28125,
+        20.890625,
+        20.59375,
+        20.53125
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21312.0
+    },
+    {
+      "request_index": 6,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 172.77481700000408,
+      "median_itl_ms": 59.24796100001117,
+      "p95_itl_ms": 60.97303150000073,
+      "e2e_ms": 352.7349519999916,
+      "ttft_gpu_ms": 172.7476806640625,
+      "median_itl_gpu_ms": 59.23081588745117,
+      "e2e_gpu_ms": 352.24201583862305,
+      "e2e_gpu_span_ms": 352.74334716796875,
+      "input_throughput_tokens_per_sec": 2963.394833171711,
+      "output_throughput_tokens_per_sec": 16.709434836451937,
+      "request_output_throughput_tokens_per_sec": 11.339959301793533,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        458,
+        6529,
+        10001,
+        1172
+      ],
+      "output_sha256": "518166534c6345485f6c9652399da3bd8c25bd4a5bc6574569b16ba2248933ec",
+      "first_token_topk_ids": [
+        458,
+        264,
+        6529,
+        271,
+        198
+      ],
+      "first_token_topk_logits": [
+        29.859375,
+        17.546875,
+        17.4375,
+        16.609375,
+        16.4375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21200.0
+    },
+    {
+      "request_index": 7,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 165.24099100001877,
+      "median_itl_ms": 59.38136399998939,
+      "p95_itl_ms": 61.25696309999569,
+      "e2e_ms": 345.9600140000134,
+      "ttft_gpu_ms": 165.21011352539062,
+      "median_itl_gpu_ms": 59.35939025878906,
+      "e2e_gpu_ms": 345.3712348937988,
+      "e2e_gpu_span_ms": 345.9684143066406,
+      "input_throughput_tokens_per_sec": 3098.504777182932,
+      "output_throughput_tokens_per_sec": 16.646951035176983,
+      "request_output_throughput_tokens_per_sec": 11.562029824637031,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        53596,
+        13,
+        34104,
+        39270
+      ],
+      "output_sha256": "4699fb07af10d4683160aa6cc57cb54a94d85ccd8c61bd4deb2724c56e8b39b7",
+      "first_token_topk_ids": [
+        53596,
+        271,
+        198,
+        975,
+        151643
+      ],
+      "first_token_topk_logits": [
+        30.4375,
+        17.90625,
+        17.84375,
+        17.59375,
+        17.15625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28738.0
+    },
+    {
+      "request_index": 8,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 166.16234299999633,
+      "median_itl_ms": 59.412825999999086,
+      "p95_itl_ms": 60.97551310000142,
+      "e2e_ms": 346.4187349999861,
+      "ttft_gpu_ms": 166.13580322265625,
+      "median_itl_gpu_ms": 59.40073776245117,
+      "e2e_gpu_ms": 345.89807891845703,
+      "e2e_gpu_span_ms": 346.4197998046875,
+      "input_throughput_tokens_per_sec": 3081.323907427156,
+      "output_throughput_tokens_per_sec": 16.68394734319386,
+      "request_output_throughput_tokens_per_sec": 11.546719607991642,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        44378,
+        15592,
+        1265,
+        3293
+      ],
+      "output_sha256": "0886a348aed79b23e05bbffe7e3aaae0e53c6fb49a1920cb0394537b6fcc9b48",
+      "first_token_topk_ids": [
+        44378,
+        151643,
+        198,
+        271,
+        23583
+      ],
+      "first_token_topk_logits": [
+        29.90625,
+        19.0625,
+        18.609375,
+        18.515625,
+        16.578125
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21281.0
+    },
+    {
+      "request_index": 9,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 172.60131500000853,
+      "median_itl_ms": 61.34957099999383,
+      "p95_itl_ms": 178.56813330002407,
+      "e2e_ms": 484.6569620000025,
+      "ttft_gpu_ms": 172.57676696777344,
+      "median_itl_gpu_ms": 61.33967971801758,
+      "e2e_gpu_ms": 484.2098579406738,
+      "e2e_gpu_span_ms": 484.6816101074219,
+      "input_throughput_tokens_per_sec": 2966.3736918804743,
+      "output_throughput_tokens_per_sec": 9.625669025707666,
+      "request_output_throughput_tokens_per_sec": 8.253260168787133,
+      "slo_pass": false,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": false,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        15626,
+        6083,
+        11,
+        323
+      ],
+      "output_sha256": "91ba0c6405bae3f1197a9215dfa2848ed409ea69c5199fcca8e906d61f606d8b",
+      "first_token_topk_ids": [
+        15626,
+        151643,
+        86025,
+        220,
+        323
+      ],
+      "first_token_topk_logits": [
+        30.328125,
+        16.171875,
+        15.7734375,
+        15.625,
+        14.78125
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 30394.0
+    },
+    {
+      "request_index": 10,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 164.03462499999932,
+      "median_itl_ms": 59.418176000008316,
+      "p95_itl_ms": 60.97429399998191,
+      "e2e_ms": 344.06053399999337,
+      "ttft_gpu_ms": 164.0130615234375,
+      "median_itl_gpu_ms": 59.40233612060547,
+      "e2e_gpu_ms": 343.58525466918945,
+      "e2e_gpu_span_ms": 344.06494140625,
+      "input_throughput_tokens_per_sec": 3121.292227174611,
+      "output_throughput_tokens_per_sec": 16.70204354346558,
+      "request_output_throughput_tokens_per_sec": 11.625861163140778,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        13,
+        220,
+        362,
+        22670
+      ],
+      "output_sha256": "181c6534e2d73d33e65eb8e3d578daf2f6571660f4282f5a366e072ea55bfee2",
+      "first_token_topk_ids": [
+        13,
+        382,
+        624,
+        17825,
+        3224
+      ],
+      "first_token_topk_logits": [
+        32.15625,
+        24.390625,
+        24.3125,
+        23.390625,
+        22.265625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28991.0
+    },
+    {
+      "request_index": 11,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 163.39330900001414,
+      "median_itl_ms": 59.198309000009885,
+      "p95_itl_ms": 60.92201149998857,
+      "e2e_ms": 342.9565830000172,
+      "ttft_gpu_ms": 163.36691284179688,
+      "median_itl_gpu_ms": 59.18684768676758,
+      "e2e_gpu_ms": 342.54227447509766,
+      "e2e_gpu_span_ms": 342.958984375,
+      "input_throughput_tokens_per_sec": 3133.5432468654863,
+      "output_throughput_tokens_per_sec": 16.740360056686608,
+      "request_output_throughput_tokens_per_sec": 11.663283920693248,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        369,
+        279,
+        11773,
+        11
+      ],
+      "output_sha256": "e0a69695b6eed514b98138a49ea1d85f9038e856b2adf170620a0acf2b62b757",
+      "first_token_topk_ids": [
+        369,
+        198,
+        271,
+        2023,
+        220
+      ],
+      "first_token_topk_logits": [
+        31.828125,
+        18.140625,
+        18.109375,
+        16.890625,
+        16.75
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21485.0
+    },
+    {
+      "request_index": 12,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 173.4282099999973,
+      "median_itl_ms": 59.52586699999074,
+      "p95_itl_ms": 61.45108400000652,
+      "e2e_ms": 354.4627480000031,
+      "ttft_gpu_ms": 173.39801025390625,
+      "median_itl_gpu_ms": 59.50089645385742,
+      "e2e_gpu_ms": 353.8863945007324,
+      "e2e_gpu_span_ms": 354.4676208496094,
+      "input_throughput_tokens_per_sec": 2952.230205224444,
+      "output_throughput_tokens_per_sec": 16.615377120571644,
+      "request_output_throughput_tokens_per_sec": 11.284683715198092,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        9128,
+        1573,
+        10018,
+        4842
+      ],
+      "output_sha256": "9e72c31024db65e22a08cc02b6fa701f8545af80a64de59e9001202ee7d92c4a",
+      "first_token_topk_ids": [
+        9128,
+        271,
+        198,
+        7503,
+        51629
+      ],
+      "first_token_topk_logits": [
+        28.03125,
+        16.75,
+        16.03125,
+        15.765625,
+        15.4609375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28291.0
+    },
+    {
+      "request_index": 13,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 167.68723699999555,
+      "median_itl_ms": 59.29864099999804,
+      "p95_itl_ms": 61.00395649999655,
+      "e2e_ms": 347.559308000001,
+      "ttft_gpu_ms": 167.6656036376953,
+      "median_itl_gpu_ms": 59.286529541015625,
+      "e2e_gpu_ms": 347.1337661743164,
+      "e2e_gpu_span_ms": 347.5797119140625,
+      "input_throughput_tokens_per_sec": 3053.303335184738,
+      "output_throughput_tokens_per_sec": 16.712459548607338,
+      "request_output_throughput_tokens_per_sec": 11.50882714958101,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        279,
+        5754,
+        374,
+        4396
+      ],
+      "output_sha256": "e2ec02f3da7c7c2f0a42e4db2f5d61792949d3822ad53af4dbd457df30f8e0ee",
+      "first_token_topk_ids": [
+        279,
+        271,
+        198,
+        151643,
+        270
+      ],
+      "first_token_topk_logits": [
+        31.21875,
+        18.328125,
+        17.953125,
+        16.65625,
+        16.546875
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21417.0
+    },
+    {
+      "request_index": 14,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 164.7877709999932,
+      "median_itl_ms": 59.253320999999914,
+      "p95_itl_ms": 60.96193859999346,
+      "e2e_ms": 344.76392600001304,
+      "ttft_gpu_ms": 164.76153564453125,
+      "median_itl_gpu_ms": 59.239070892333984,
+      "e2e_gpu_ms": 344.2044143676758,
+      "e2e_gpu_span_ms": 344.7666931152344,
+      "input_throughput_tokens_per_sec": 3107.026673720959,
+      "output_throughput_tokens_per_sec": 16.71351986260387,
+      "request_output_throughput_tokens_per_sec": 11.60214192479015,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        63762,
+        11,
+        323,
+        34776
+      ],
+      "output_sha256": "6613f17444bf94ffabaf751054dc5125e1777b14f68cc04745a2ee04b1d64681",
+      "first_token_topk_ids": [
+        63762,
+        1526,
+        151643,
+        19742,
+        87399
+      ],
+      "first_token_topk_logits": [
+        31.71875,
+        20.90625,
+        17.953125,
+        17.546875,
+        17.484375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28653.0
+    },
+    {
+      "request_index": 15,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 170.5899559999864,
+      "median_itl_ms": 59.493306999996776,
+      "p95_itl_ms": 61.22063649998779,
+      "e2e_ms": 350.9805409999842,
+      "ttft_gpu_ms": 170.56460571289062,
+      "median_itl_gpu_ms": 59.47750473022461,
+      "e2e_gpu_ms": 350.50118255615234,
+      "e2e_gpu_span_ms": 351.00946044921875,
+      "input_throughput_tokens_per_sec": 3001.349036047825,
+      "output_throughput_tokens_per_sec": 16.668670981751834,
+      "request_output_throughput_tokens_per_sec": 11.39664321162517,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        6529,
+        10001,
+        1172,
+        979
+      ],
+      "output_sha256": "75293cb2104f68d0d1700666ab4a45fb049cdf59e6a56b069eea78560fd75bdc",
+      "first_token_topk_ids": [
+        6529,
+        271,
+        53103,
+        151643,
+        198
+      ],
+      "first_token_topk_logits": [
+        30.75,
+        18.421875,
+        18.234375,
+        18.140625,
+        18.015625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 20836.0
+    },
+    {
+      "request_index": 16,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 168.88408700000923,
+      "median_itl_ms": 59.320872999990115,
+      "p95_itl_ms": 60.7851532000069,
+      "e2e_ms": 348.34160100001554,
+      "ttft_gpu_ms": 168.8668212890625,
+      "median_itl_gpu_ms": 59.311038970947266,
+      "e2e_gpu_ms": 347.9802589416504,
+      "e2e_gpu_span_ms": 348.3443298339844,
+      "input_throughput_tokens_per_sec": 3031.6651443896667,
+      "output_throughput_tokens_per_sec": 16.746054407695798,
+      "request_output_throughput_tokens_per_sec": 11.482981040785369,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        13,
+        34104,
+        39270,
+        11
+      ],
+      "output_sha256": "30aa105dfe736b266a68de6daca3d85dececfe805196521802151ca8c1cf9089",
+      "first_token_topk_ids": [
+        13,
+        624,
+        382,
+        271,
+        17825
+      ],
+      "first_token_topk_logits": [
+        32.15625,
+        20.609375,
+        20.40625,
+        18.625,
+        18.1875
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28345.0
+    },
+    {
+      "request_index": 17,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 168.83553600001733,
+      "median_itl_ms": 59.50037700000621,
+      "p95_itl_ms": 61.01481510000042,
+      "e2e_ms": 349.41611600001465,
+      "ttft_gpu_ms": 168.8074188232422,
+      "median_itl_gpu_ms": 59.480350494384766,
+      "e2e_gpu_ms": 348.8448257446289,
+      "e2e_gpu_span_ms": 349.41705322265625,
+      "input_throughput_tokens_per_sec": 3032.536941748729,
+      "output_throughput_tokens_per_sec": 16.658325657918244,
+      "request_output_throughput_tokens_per_sec": 11.447668887716192,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        15592,
+        1265,
+        3293,
+        458
+      ],
+      "output_sha256": "6d27f2ee1c598c8005cf02b15f107b8f7b4e07b9bb45de533b843503f059181f",
+      "first_token_topk_ids": [
+        15592,
+        151643,
+        22255,
+        271,
+        198
+      ],
+      "first_token_topk_logits": [
+        30.171875,
+        18.75,
+        17.96875,
+        17.515625,
+        17.0625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28512.0
+    },
+    {
+      "request_index": 18,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 177.18231000000628,
+      "median_itl_ms": 59.76536300002522,
+      "p95_itl_ms": 61.18409239999494,
+      "e2e_ms": 357.8546820000099,
+      "ttft_gpu_ms": 177.15199279785156,
+      "median_itl_gpu_ms": 59.75132751464844,
+      "e2e_gpu_ms": 357.260311126709,
+      "e2e_gpu_span_ms": 357.8602294921875,
+      "input_throughput_tokens_per_sec": 2889.678997863736,
+      "output_throughput_tokens_per_sec": 16.65076620248942,
+      "request_output_throughput_tokens_per_sec": 11.177721575820794,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        6083,
+        11,
+        323,
+        53596
+      ],
+      "output_sha256": "00f40973152dec6c0e747bf40957c2bd40652fe71957bc48164738444dd444d2",
+      "first_token_topk_ids": [
+        6083,
+        107241,
+        271,
+        25933,
+        198
+      ],
+      "first_token_topk_logits": [
+        29.046875,
+        16.046875,
+        16.015625,
+        16.0,
+        15.46875
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 20898.0
+    },
+    {
+      "request_index": 19,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 170.3250099999991,
+      "median_itl_ms": 59.82595399999013,
+      "p95_itl_ms": 61.262253199987526,
+      "e2e_ms": 351.09560399999395,
+      "ttft_gpu_ms": 170.29603576660156,
+      "median_itl_gpu_ms": 59.812225341796875,
+      "e2e_gpu_ms": 350.550724029541,
+      "e2e_gpu_span_ms": 351.1032409667969,
+      "input_throughput_tokens_per_sec": 3006.017730455455,
+      "output_throughput_tokens_per_sec": 16.63833684782323,
+      "request_output_throughput_tokens_per_sec": 11.392908240457688,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        220,
+        362,
+        22670,
+        44378
+      ],
+      "output_sha256": "4faa66e8a5d86e7593f23c514d8623ca387549729d5118ae63ac27d2dc4735db",
+      "first_token_topk_ids": [
+        220,
+        362,
+        4710,
+        690,
+        23341
+      ],
+      "first_token_topk_logits": [
+        32.8125,
+        25.96875,
+        22.25,
+        21.28125,
+        21.25
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28444.0
+    },
+    {
+      "request_index": 20,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 171.9696380000073,
+      "median_itl_ms": 59.529376999989836,
+      "p95_itl_ms": 61.253529499992965,
+      "e2e_ms": 352.31326100000615,
+      "ttft_gpu_ms": 171.9407958984375,
+      "median_itl_gpu_ms": 59.51615905761719,
+      "e2e_gpu_ms": 351.8030014038086,
+      "e2e_gpu_span_ms": 352.3165588378906,
+      "input_throughput_tokens_per_sec": 2977.2697433949256,
+      "output_throughput_tokens_per_sec": 16.674621202074952,
+      "request_output_throughput_tokens_per_sec": 11.35353233269278,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        279,
+        11773,
+        11,
+        15626
+      ],
+      "output_sha256": "56c9b36a8ecbb08e5bc8a4ceaa0573c16c40033f5582af5f9075b8ddcdd9fc78",
+      "first_token_topk_ids": [
+        279,
+        271,
+        198,
+        11773,
+        220
+      ],
+      "first_token_topk_logits": [
+        31.359375,
+        17.546875,
+        17.46875,
+        16.875,
+        15.703125
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21113.0
+    },
+    {
+      "request_index": 21,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 169.0333399999986,
+      "median_itl_ms": 59.39276499998414,
+      "p95_itl_ms": 61.144474600013154,
+      "e2e_ms": 349.1182769999739,
+      "ttft_gpu_ms": 168.99481201171875,
+      "median_itl_gpu_ms": 59.37913513183594,
+      "e2e_gpu_ms": 348.6420440673828,
+      "e2e_gpu_span_ms": 349.1177978515625,
+      "input_throughput_tokens_per_sec": 3028.988245750834,
+      "output_throughput_tokens_per_sec": 16.695805670793128,
+      "request_output_throughput_tokens_per_sec": 11.457435097275928,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        1573,
+        10018,
+        4842,
+        13
+      ],
+      "output_sha256": "9a77103ff80aad16835d5b13e5af588d7c3cb0ccd00b3061f56c2597006b5ea0",
+      "first_token_topk_ids": [
+        1573,
+        271,
+        13235,
+        198,
+        14801
+      ],
+      "first_token_topk_logits": [
+        32.03125,
+        19.0,
+        18.90625,
+        18.859375,
+        18.765625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28249.0
+    },
+    {
+      "request_index": 22,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 170.64606799999638,
+      "median_itl_ms": 59.34146300000975,
+      "p95_itl_ms": 61.12322630000904,
+      "e2e_ms": 350.5564310000011,
+      "ttft_gpu_ms": 170.61170959472656,
+      "median_itl_gpu_ms": 59.32998275756836,
+      "e2e_gpu_ms": 350.1344299316406,
+      "e2e_gpu_span_ms": 350.5574645996094,
+      "input_throughput_tokens_per_sec": 3000.362129644914,
+      "output_throughput_tokens_per_sec": 16.707999844904773,
+      "request_output_throughput_tokens_per_sec": 11.410431092619115,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        5754,
+        374,
+        4396,
+        369
+      ],
+      "output_sha256": "1a97f5523e3bd3c1628c4217cd614e7151ae954099e7bf27ed66a8ddfa43d06e",
+      "first_token_topk_ids": [
+        5754,
+        11746,
+        151643,
+        271,
+        2600
+      ],
+      "first_token_topk_logits": [
+        29.453125,
+        18.109375,
+        16.359375,
+        15.2265625,
+        14.6640625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28358.0
+    },
+    {
+      "request_index": 23,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 170.2733589999923,
+      "median_itl_ms": 59.45087599999965,
+      "p95_itl_ms": 61.17678259999764,
+      "e2e_ms": 350.7187649999821,
+      "ttft_gpu_ms": 170.2328338623047,
+      "median_itl_gpu_ms": 59.38275146484375,
+      "e2e_gpu_ms": 350.15526580810547,
+      "e2e_gpu_span_ms": 350.72833251953125,
+      "input_throughput_tokens_per_sec": 3006.9295808043767,
+      "output_throughput_tokens_per_sec": 16.66523391947232,
+      "request_output_throughput_tokens_per_sec": 11.405149650319407,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        11,
+        323,
+        34776,
+        9128
+      ],
+      "output_sha256": "69ffb717c9973e8934e962cc68b8e11c17246ab71c27ad92d2b782422c26f7c4",
+      "first_token_topk_ids": [
+        11,
+        345,
+        3554,
+        271,
+        323
+      ],
+      "first_token_topk_logits": [
+        36.0,
+        22.71875,
+        22.3125,
+        21.84375,
+        21.171875
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21242.0
+    },
+    {
+      "request_index": 24,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 171.20310999999333,
+      "median_itl_ms": 59.304192000013245,
+      "p95_itl_ms": 60.9182268000211,
+      "e2e_ms": 350.9590109999863,
+      "ttft_gpu_ms": 171.1790008544922,
+      "median_itl_gpu_ms": 59.29094314575195,
+      "e2e_gpu_ms": 350.5335922241211,
+      "e2e_gpu_span_ms": 350.9618835449219,
+      "input_throughput_tokens_per_sec": 2990.599878705591,
+      "output_throughput_tokens_per_sec": 16.723054763397045,
+      "request_output_throughput_tokens_per_sec": 11.39734235232432,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        10001,
+        1172,
+        979,
+        279
+      ],
+      "output_sha256": "fa5140ea38364631a640473f4b3ceea35ce070357aafd183ed3012cfc7d27b8b",
+      "first_token_topk_ids": [
+        10001,
+        151643,
+        198,
+        271,
+        220
+      ],
+      "first_token_topk_logits": [
+        28.875,
+        16.828125,
+        16.25,
+        16.03125,
+        15.59375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28125.0
+    },
+    {
+      "request_index": 25,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 175.14238200001842,
+      "median_itl_ms": 59.28196200000002,
+      "p95_itl_ms": 61.18058310000549,
+      "e2e_ms": 355.2038790000154,
+      "ttft_gpu_ms": 175.10604858398438,
+      "median_itl_gpu_ms": 59.26911926269531,
+      "e2e_gpu_ms": 354.7382392883301,
+      "e2e_gpu_span_ms": 355.2145690917969,
+      "input_throughput_tokens_per_sec": 2923.3358262761676,
+      "output_throughput_tokens_per_sec": 16.69734730022745,
+      "request_output_throughput_tokens_per_sec": 11.261138282782737,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        34104,
+        39270,
+        11,
+        63762
+      ],
+      "output_sha256": "2c48f4dcbd933ae0a20983b8c04d9e56b4c6a2c7dc2f86207db63fbe26755729",
+      "first_token_topk_ids": [
+        34104,
+        220,
+        48938,
+        2157,
+        54240
+      ],
+      "first_token_topk_logits": [
+        29.09375,
+        17.84375,
+        17.140625,
+        17.125,
+        16.875
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21282.0
+    },
+    {
+      "request_index": 26,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 172.77353699998343,
+      "median_itl_ms": 59.291112000011026,
+      "p95_itl_ms": 61.05446850000931,
+      "e2e_ms": 352.7212909999946,
+      "ttft_gpu_ms": 172.74266052246094,
+      "median_itl_gpu_ms": 59.27705764770508,
+      "e2e_gpu_ms": 352.25677490234375,
+      "e2e_gpu_span_ms": 352.7291259765625,
+      "input_throughput_tokens_per_sec": 2963.4167876070574,
+      "output_throughput_tokens_per_sec": 16.708021340038837,
+      "request_output_throughput_tokens_per_sec": 11.340398501773631,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        1265,
+        3293,
+        458,
+        6529
+      ],
+      "output_sha256": "4968fdc42dbfc895305ff07fd7eed02ba5f0000436deba503b91109c0846b4aa",
+      "first_token_topk_ids": [
+        1265,
+        271,
+        151643,
+        557,
+        99730
+      ],
+      "first_token_topk_logits": [
+        29.15625,
+        16.546875,
+        16.078125,
+        16.0625,
+        15.890625
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28068.0
+    },
+    {
+      "request_index": 27,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 173.6311469999805,
+      "median_itl_ms": 59.886665999982824,
+      "p95_itl_ms": 61.17900569999222,
+      "e2e_ms": 354.2560159999937,
+      "ttft_gpu_ms": 173.6058807373047,
+      "median_itl_gpu_ms": 59.87385559082031,
+      "e2e_gpu_ms": 353.75804138183594,
+      "e2e_gpu_span_ms": 354.2633361816406,
+      "input_throughput_tokens_per_sec": 2948.7796910081893,
+      "output_throughput_tokens_per_sec": 16.64835255394903,
+      "request_output_throughput_tokens_per_sec": 11.291269080381888,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        11,
+        323,
+        53596,
+        13
+      ],
+      "output_sha256": "cc2dc3f66353b652312caa08b1aef219928c69b9a1168f6fde917e9453f44bb7",
+      "first_token_topk_ids": [
+        11,
+        345,
+        3554,
+        271,
+        198
+      ],
+      "first_token_topk_logits": [
+        34.90625,
+        21.96875,
+        21.3125,
+        20.96875,
+        19.984375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28206.0
+    },
+    {
+      "request_index": 28,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 166.1502329999962,
+      "median_itl_ms": 59.286781999986715,
+      "p95_itl_ms": 61.00071050001361,
+      "e2e_ms": 346.1225579999905,
+      "ttft_gpu_ms": 166.1183319091797,
+      "median_itl_gpu_ms": 59.271934509277344,
+      "e2e_gpu_ms": 345.5817222595215,
+      "e2e_gpu_span_ms": 346.11932373046875,
+      "input_throughput_tokens_per_sec": 3081.5484923214744,
+      "output_throughput_tokens_per_sec": 16.71190067538141,
+      "request_output_throughput_tokens_per_sec": 11.556600133528743,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        362,
+        22670,
+        44378,
+        15592
+      ],
+      "output_sha256": "16d39c7a0dabffd465fd4530ab237d7a0e634f1792a22c1fc577af91adbbc67b",
+      "first_token_topk_ids": [
+        362,
+        690,
+        366,
+        32,
+        8563
+      ],
+      "first_token_topk_logits": [
+        20.9375,
+        13.09375,
+        12.34375,
+        12.234375,
+        12.0859375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 21451.0
+    },
+    {
+      "request_index": 29,
+      "prompt_tokens": 512,
+      "output_tokens": 4,
+      "ttft_ms": 172.8331090000097,
+      "median_itl_ms": 59.40941399998678,
+      "p95_itl_ms": 61.03434779999475,
+      "e2e_ms": 352.7549130000125,
+      "ttft_gpu_ms": 172.78668212890625,
+      "median_itl_gpu_ms": 59.39897537231445,
+      "e2e_gpu_ms": 352.2892074584961,
+      "e2e_gpu_span_ms": 352.75531005859375,
+      "input_throughput_tokens_per_sec": 2962.395359097378,
+      "output_throughput_tokens_per_sec": 16.709370898701923,
+      "request_output_throughput_tokens_per_sec": 11.339317618518493,
+      "slo_pass": true,
+      "slo": {
+        "ttft_pass": true,
+        "itl_p95_pass": true,
+        "e2e_pass": true
+      },
+      "output_ids": [
+        11773,
+        11,
+        15626,
+        6083
+      ],
+      "output_sha256": "6de7aa9d7418264f1d5ab40a4d0de71e4d00057cf8948b08e5a75f5591bac830",
+      "first_token_topk_ids": [
+        11773,
+        68215,
+        105433,
+        151643,
+        271
+      ],
+      "first_token_topk_logits": [
+        29.203125,
+        19.03125,
+        19.015625,
+        15.8515625,
+        15.8359375
+      ],
+      "all_timings_finite": true,
+      "energy_mj": 28230.0
+    }
+  ],
+  "profiler": null,
+  "backend_probe": null
+}

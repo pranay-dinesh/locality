@@ -141,7 +141,7 @@ def _environment_record(torch: Any) -> dict[str, Any]:
     smi_query = subprocess.run(
         [
             "nvidia-smi",
-            "--query-gpu=name,uuid,driver_version,memory.total",
+            "--query-gpu=name,driver_version,memory.total",
             "--format=csv,noheader,nounits",
         ],
         check=True,
@@ -1114,7 +1114,7 @@ def _run_remote_probe(
         "rtx_pro_6000": 0.000842,
     }[gpu_label]
     provenance = {
-        "schema": "gpualpha-modal-qwen7b-provenance-v1",
+        "schema": "gpualpha-modal-qwen7b-provenance-v2",
         "git_commit": git_commit,
         "git_worktree_was_dirty_at_submission": git_worktree_dirty,
         "source_sha256": source_sha256,
@@ -1135,8 +1135,15 @@ def _run_remote_probe(
         },
         "model": MODEL_NAME,
         "model_revision": MODEL_REVISION,
-        "nvidia_smi_q": subprocess.run(
-            ["nvidia-smi", "-q"], check=True, capture_output=True, text=True
+        "nvidia_smi_query": subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,driver_version,memory.total,power.limit",
+                "--format=csv,noheader,nounits",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout,
     }
     (output_dir / "modal_provenance.json").write_text(

@@ -1,0 +1,435 @@
+{
+  "schema": "gpualpha-sdpa-prefill-break-even-summary-v1",
+  "created_utc": "2026-07-10T00:01:04.109569+00:00",
+  "design": {
+    "process_starts_per_arm_shape": 3,
+    "measured_requests_per_process": 30,
+    "fresh_process_per_arm_shape_start": true,
+    "candidate_prewarm_included_in_total": true,
+    "arm_order_randomized_by_parent": true
+  },
+  "rows": [
+    {
+      "shape": {
+        "name": "prefill_128",
+        "sequence_length": 128,
+        "batch": 1,
+        "query_heads": 28,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "arms": {
+        "upstream": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 0.0,
+          "request_host_mean_ms": 5.026562221852752,
+          "request_host_median_ms": 0.3679999790620059,
+          "steady_request_host_mean_ms": 0.411733332954497,
+          "total_wall_mean_ms_including_prewarm": 151.33776667062193,
+          "total_wall_by_start_ms_including_prewarm": [
+            153.65340001881123,
+            150.27069998905063,
+            150.08920000400394
+          ],
+          "total_gpu_mean_us_including_prewarm": 150099.34780498347,
+          "peak_extra_allocated_bytes": 22872064,
+          "correct": true,
+          "max_abs": 0.0,
+          "relative_l2_max": 0.0
+        },
+        "persistent_public_manual": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 323.6057333221349,
+          "request_host_mean_ms": 0.07492110954545853,
+          "request_host_median_ms": 0.06269999721553177,
+          "steady_request_host_mean_ms": 0.07189195248533854,
+          "total_wall_mean_ms_including_prewarm": 326.370433322154,
+          "total_wall_by_start_ms_including_prewarm": [
+            320.68710000021383,
+            328.7720999796875,
+            329.65209998656064
+          ],
+          "total_gpu_mean_us_including_prewarm": 325242.67232666415,
+          "peak_extra_allocated_bytes": 1836032,
+          "correct": true,
+          "max_abs": 0.001953125,
+          "relative_l2_max": 0.0002395422343397513
+        },
+        "runtime_guard": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 323.318099991108,
+          "request_host_mean_ms": 0.1803077763826069,
+          "request_host_median_ms": 0.15804999566171318,
+          "steady_request_host_mean_ms": 0.16580229784340608,
+          "total_wall_mean_ms_including_prewarm": 329.25553333673935,
+          "total_wall_by_start_ms_including_prewarm": [
+            334.5714000170119,
+            326.2259000039194,
+            326.9692999892868
+          ],
+          "total_gpu_mean_us_including_prewarm": 328035.3723044197,
+          "peak_extra_allocated_bytes": 1836032,
+          "correct": true,
+          "max_abs": 0.001953125,
+          "relative_l2_max": 0.0002395422343397513
+        }
+      },
+      "comparisons": {
+        "persistent_public_manual": {
+          "relative_to": "upstream",
+          "thirty_request_total_improvement_percent": {
+            "estimate": -115.65696422128437,
+            "low": -119.63745557826044,
+            "high": -108.70810535982496,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "steady_request_improvement_percent": {
+            "estimate": 82.5391954619123,
+            "low": 79.41472140647949,
+            "high": 85.19689707297609,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "per_start_thirty_request_improvement_percent": [
+            -108.70810535982496,
+            -118.78656318473477,
+            -119.63745557826044
+          ],
+          "prewarm_host_mean_ms": 323.6057333221349,
+          "upstream_steady_request_mean_ms": 0.411733332954497,
+          "candidate_steady_request_mean_ms": 0.07189195248533854,
+          "steady_saving_ms_per_request": 0.33984138046915846,
+          "break_even_requests": 953,
+          "break_even_scope": "Explicit forced-cuDNN prewarm divided by measured steady per-call saving; excludes tensor/model setup but the 30-request total does not exclude public policy-context overhead."
+        },
+        "runtime_guard": {
+          "relative_to": "upstream",
+          "thirty_request_total_improvement_percent": {
+            "estimate": -117.56336212714527,
+            "low": -117.84998519584636,
+            "high": -117.0921543771937,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "steady_request_improvement_percent": {
+            "estimate": 59.730659489322946,
+            "low": 56.917937452668895,
+            "high": 62.53183411409381,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "per_start_thirty_request_improvement_percent": [
+            -117.74422171982629,
+            -117.0921543771937,
+            -117.84998519584636
+          ],
+          "prewarm_host_mean_ms": 323.318099991108,
+          "upstream_steady_request_mean_ms": 0.411733332954497,
+          "candidate_steady_request_mean_ms": 0.16580229784340608,
+          "steady_saving_ms_per_request": 0.2459310351110909,
+          "break_even_requests": 1315,
+          "break_even_scope": "Explicit forced-cuDNN prewarm divided by measured steady per-call saving; excludes tensor/model setup but the 30-request total does not exclude public policy-context overhead."
+        }
+      },
+      "guard_vs_persistent_public_manual": {
+        "thirty_request_total_improvement_percent": {
+          "estimate": -0.8839955216585245,
+          "low": -4.329547405177452,
+          "high": 0.8138276678301779,
+          "confidence": 0.95,
+          "resamples": 10000
+        },
+        "steady_request_improvement_percent": {
+          "estimate": -130.62706201673876,
+          "low": -162.88010284483738,
+          "high": -98.56274063531978,
+          "confidence": 0.95,
+          "resamples": 10000
+        }
+      }
+    },
+    {
+      "shape": {
+        "name": "prefill_512",
+        "sequence_length": 512,
+        "batch": 1,
+        "query_heads": 28,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "arms": {
+        "upstream": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 0.0,
+          "request_host_mean_ms": 6.216868889168836,
+          "request_host_median_ms": 1.5610999980708584,
+          "steady_request_host_mean_ms": 1.5885298854227168,
+          "total_wall_mean_ms_including_prewarm": 187.46453334460966,
+          "total_wall_by_start_ms_including_prewarm": [
+            190.31750000431202,
+            184.68430000939406,
+            187.3918000201229
+          ],
+          "total_gpu_mean_us_including_prewarm": 182953.38563124338,
+          "peak_extra_allocated_bytes": 110770688,
+          "correct": true,
+          "max_abs": 0.0,
+          "relative_l2_max": 0.0
+        },
+        "persistent_public_manual": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 327.87886666483246,
+          "request_host_mean_ms": 0.15661888949883482,
+          "request_host_median_ms": 0.13229998876340687,
+          "steady_request_host_mean_ms": 0.1535747132007161,
+          "total_wall_mean_ms_including_prewarm": 333.23806665915373,
+          "total_wall_by_start_ms_including_prewarm": [
+            332.29650001158006,
+            350.14589998172596,
+            317.2717999841552
+          ],
+          "total_gpu_mean_us_including_prewarm": 331650.0029390057,
+          "peak_extra_allocated_bytes": 7341056,
+          "correct": true,
+          "max_abs": 0.001953125,
+          "relative_l2_max": 0.0002538287080824375
+        },
+        "runtime_guard": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 325.7766333408654,
+          "request_host_mean_ms": 0.23451444479481628,
+          "request_host_median_ms": 0.19809999503195286,
+          "steady_request_host_mean_ms": 0.22130919554827458,
+          "total_wall_mean_ms_including_prewarm": 333.32273333022994,
+          "total_wall_by_start_ms_including_prewarm": [
+            332.87849999032915,
+            325.0664999941364,
+            342.0232000062242
+          ],
+          "total_gpu_mean_us_including_prewarm": 332044.96647417545,
+          "peak_extra_allocated_bytes": 7341056,
+          "correct": true,
+          "max_abs": 0.001953125,
+          "relative_l2_max": 0.0002538287080824375
+        }
+      },
+      "comparisons": {
+        "persistent_public_manual": {
+          "relative_to": "upstream",
+          "thirty_request_total_improvement_percent": {
+            "estimate": -77.76059327796877,
+            "low": -89.59158952001638,
+            "high": -69.3093294104039,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "steady_request_improvement_percent": {
+            "estimate": 90.33227422348122,
+            "low": 88.72402065858188,
+            "high": 91.5668342419474,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "per_start_thirty_request_improvement_percent": [
+            -74.60112706611385,
+            -89.59158952001638,
+            -69.3093294104039
+          ],
+          "prewarm_host_mean_ms": 327.87886666483246,
+          "upstream_steady_request_mean_ms": 1.5885298854227168,
+          "candidate_steady_request_mean_ms": 0.1535747132007161,
+          "steady_saving_ms_per_request": 1.4349551722220006,
+          "break_even_requests": 229,
+          "break_even_scope": "Explicit forced-cuDNN prewarm divided by measured steady per-call saving; excludes tensor/model setup but the 30-request total does not exclude public policy-context overhead."
+        },
+        "runtime_guard": {
+          "relative_to": "upstream",
+          "thirty_request_total_improvement_percent": {
+            "estimate": -77.80575737891398,
+            "low": -82.51769819677081,
+            "high": -74.9069318285429,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "steady_request_improvement_percent": {
+            "estimate": 86.06830141635119,
+            "low": 84.94013198912154,
+            "high": 87.03696320080071,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "per_start_thirty_request_improvement_percent": [
+            -74.9069318285429,
+            -76.01198368112595,
+            -82.51769819677081
+          ],
+          "prewarm_host_mean_ms": 325.7766333408654,
+          "upstream_steady_request_mean_ms": 1.5885298854227168,
+          "candidate_steady_request_mean_ms": 0.22130919554827458,
+          "steady_saving_ms_per_request": 1.3672206898744421,
+          "break_even_requests": 239,
+          "break_even_scope": "Explicit forced-cuDNN prewarm divided by measured steady per-call saving; excludes tensor/model setup but the 30-request total does not exclude public policy-context overhead."
+        }
+      },
+      "guard_vs_persistent_public_manual": {
+        "thirty_request_total_improvement_percent": {
+          "estimate": -0.02540726271911973,
+          "low": -7.8013236673745014,
+          "high": 7.162557090886529,
+          "confidence": 0.95,
+          "resamples": 10000
+        },
+        "steady_request_improvement_percent": {
+          "estimate": -44.10523121669917,
+          "low": -67.90409422865226,
+          "high": -23.720734275956733,
+          "confidence": 0.95,
+          "resamples": 10000
+        }
+      }
+    },
+    {
+      "shape": {
+        "name": "prefill_2048",
+        "sequence_length": 2048,
+        "batch": 1,
+        "query_heads": 28,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "arms": {
+        "upstream": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 0.0,
+          "request_host_mean_ms": 28.112702223006636,
+          "request_host_median_ms": 23.82640000723768,
+          "steady_request_host_mean_ms": 23.83752069041272,
+          "total_wall_mean_ms_including_prewarm": 846.0271999938414,
+          "total_wall_by_start_ms_including_prewarm": [
+            846.6428999963682,
+            845.9214000031352,
+            845.5172999820206
+          ],
+          "total_gpu_mean_us_including_prewarm": 840311.7357889811,
+          "peak_extra_allocated_bytes": 1222828544,
+          "correct": true,
+          "max_abs": 0.0,
+          "relative_l2_max": 0.0
+        },
+        "persistent_public_manual": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 288.69433334330097,
+          "request_host_mean_ms": 0.9975011098302073,
+          "request_host_median_ms": 0.9069999941857532,
+          "steady_request_host_mean_ms": 0.9983574704604288,
+          "total_wall_mean_ms_including_prewarm": 319.37906667978194,
+          "total_wall_by_start_ms_including_prewarm": [
+            320.08180001867004,
+            319.347500015283,
+            318.70790000539273
+          ],
+          "total_gpu_mean_us_including_prewarm": 315911.43149137497,
+          "peak_extra_allocated_bytes": 29361152,
+          "correct": true,
+          "max_abs": 0.001953125,
+          "relative_l2_max": 0.0002654173003975302
+        },
+        "runtime_guard": {
+          "process_starts": 3,
+          "prewarm_host_mean_ms": 296.1358000078083,
+          "request_host_mean_ms": 1.0744555529931352,
+          "request_host_median_ms": 0.9814499935600907,
+          "steady_request_host_mean_ms": 1.0614999976068007,
+          "total_wall_mean_ms_including_prewarm": 329.05046666079824,
+          "total_wall_by_start_ms_including_prewarm": [
+            322.7054000017233,
+            331.5918000007514,
+            332.85419997991994
+          ],
+          "total_gpu_mean_us_including_prewarm": 325858.50725571316,
+          "peak_extra_allocated_bytes": 29361152,
+          "correct": true,
+          "max_abs": 0.001953125,
+          "relative_l2_max": 0.0002654173003975302
+        }
+      },
+      "comparisons": {
+        "persistent_public_manual": {
+          "relative_to": "upstream",
+          "thirty_request_total_improvement_percent": {
+            "estimate": 62.2495509976385,
+            "low": 62.19400174264226,
+            "high": 62.30616452056393,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "steady_request_improvement_percent": {
+            "estimate": 95.81182337111946,
+            "low": 95.65644511427064,
+            "high": 95.94912262185746,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "per_start_thirty_request_improvement_percent": [
+            62.19400174264226,
+            62.24856115306937,
+            62.30616452056393
+          ],
+          "prewarm_host_mean_ms": 288.69433334330097,
+          "upstream_steady_request_mean_ms": 23.83752069041272,
+          "candidate_steady_request_mean_ms": 0.9983574704604288,
+          "steady_saving_ms_per_request": 22.83916321995229,
+          "break_even_requests": 13,
+          "break_even_scope": "Explicit forced-cuDNN prewarm divided by measured steady per-call saving; excludes tensor/model setup but the 30-request total does not exclude public policy-context overhead."
+        },
+        "runtime_guard": {
+          "relative_to": "upstream",
+          "thirty_request_total_improvement_percent": {
+            "estimate": 61.10639626442346,
+            "low": 60.63307043072946,
+            "high": 61.88411903021833,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "steady_request_improvement_percent": {
+            "estimate": 95.5469362296821,
+            "low": 95.39976359192192,
+            "high": 95.67876159690529,
+            "confidence": 0.95,
+            "resamples": 10000
+          },
+          "per_start_thirty_request_improvement_percent": [
+            61.88411903021833,
+            60.801109890407965,
+            60.63307043072946
+          ],
+          "prewarm_host_mean_ms": 296.1358000078083,
+          "upstream_steady_request_mean_ms": 23.83752069041272,
+          "candidate_steady_request_mean_ms": 1.0614999976068007,
+          "steady_saving_ms_per_request": 22.77602069280592,
+          "break_even_requests": 14,
+          "break_even_scope": "Explicit forced-cuDNN prewarm divided by measured steady per-call saving; excludes tensor/model setup but the 30-request total does not exclude public policy-context overhead."
+        }
+      },
+      "guard_vs_persistent_public_manual": {
+        "thirty_request_total_improvement_percent": {
+          "estimate": -3.0281884412647178,
+          "low": -4.438641142653774,
+          "high": -0.8196654676711548,
+          "confidence": 0.95,
+          "resamples": 10000
+        },
+        "steady_request_improvement_percent": {
+          "estimate": -6.324641124511389,
+          "low": -9.413232215980106,
+          "high": -3.4672619083522296,
+          "confidence": 0.95,
+          "resamples": 10000
+        }
+      }
+    }
+  ],
+  "failed_jobs": [],
+  "uncertainty_note": "The total-cost interval resamples three paired process totals. With only three independent starts, inspect the reported per-start effects and do not interpret the bootstrap endpoints as high-precision tail estimates."
+}

@@ -1,0 +1,158 @@
+{
+  "schema": "gpualpha-sdpa-prefill-break-even-process-v1",
+  "status": "ok",
+  "shape": {
+    "name": "prefill_2048",
+    "sequence_length": 2048,
+    "batch": 1,
+    "query_heads": 28,
+    "kv_heads": 4,
+    "head_dim": 128
+  },
+  "arm": "upstream",
+  "start_index": 0,
+  "seed": 20262727,
+  "requests": 30,
+  "prewarm": {
+    "performed": false,
+    "host_ms": 0.0,
+    "gpu_us": 0.0,
+    "policy": "none"
+  },
+  "request_host_ms": [
+    152.98169999732636,
+    23.677199991652742,
+    23.685399995883927,
+    23.85810000123456,
+    23.81059998879209,
+    24.022099998546764,
+    23.744799982523546,
+    23.783200012985617,
+    23.915700003271922,
+    24.025299993809313,
+    23.727599997073412,
+    23.5367999994196,
+    23.793800006387755,
+    23.974700015969574,
+    24.108100013108924,
+    23.6954000138212,
+    23.768900020513684,
+    23.8375999906566,
+    23.756999988108873,
+    23.810600017895922,
+    23.802700015949085,
+    23.742199991829693,
+    23.89809998567216,
+    23.99019998847507,
+    23.89989999937825,
+    23.871299985330552,
+    23.909100011223927,
+    23.839800007408485,
+    23.765799996908754,
+    23.742299992591143
+  ],
+  "request_gpu_us": [
+    152928.03955078125,
+    23566.240310668945,
+    23573.856353759766,
+    23740.800857543945,
+    23751.615524291992,
+    23955.936431884766,
+    23628.511428833008,
+    23669.151306152344,
+    23864.416122436523,
+    23957.37648010254,
+    23625.024795532227,
+    23426.176071166992,
+    23653.535842895508,
+    23887.039184570312,
+    23895.263671875,
+    23498.815536499023,
+    23625.503540039062,
+    23777.503967285156,
+    23651.391983032227,
+    23589.15138244629,
+    23689.151763916016,
+    23681.72836303711,
+    23846.71974182129,
+    23953.407287597656,
+    23785.184860229492,
+    23751.840591430664,
+    23849.536895751953,
+    23783.008575439453,
+    23512.99285888672,
+    23600.543975830078
+  ],
+  "total_wall_ms_including_prewarm": 846.6428999963682,
+  "total_gpu_us_including_prewarm": 840719.4652557373,
+  "peak_memory": {
+    "allocated_before_bytes": 18874368,
+    "reserved_before_bytes": 35651584,
+    "peak_allocated_bytes": 1241702912,
+    "peak_reserved_bytes": 1396703232,
+    "peak_extra_allocated_bytes": 1222828544,
+    "peak_extra_reserved_bytes": 1361051648
+  },
+  "guard_decision_for_shape": {
+    "prioritize_cudnn": false,
+    "reason": "cudnn_plan_not_prewarmed"
+  },
+  "correctness": {
+    "measured_output": {
+      "finite": true,
+      "max_abs": 0.0,
+      "mean_abs": 0.0,
+      "relative_l2": 0.0,
+      "allclose": true
+    },
+    "prewarm_output": null
+  },
+  "environment": {
+    "timestamp_utc": "2026-07-10T00:00:30.210784+00:00",
+    "git_commit": "11a84c2bdc24c86d713d4ef86eae32b3fa2e96ab",
+    "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "packages": {
+      "torch": "2.11.0+cu128",
+      "numpy": "2.4.6",
+      "nvidia-ml-py": "13.590.48"
+    },
+    "torch_version": "2.11.0+cu128",
+    "torch_git_version": "70d99e998b4955e0049d13a98d77ae1b14db1f45",
+    "torch_cuda": "12.8",
+    "cudnn_version": 91900,
+    "gpu_name": "NVIDIA GeForce RTX 5060",
+    "compute_capability": [
+      12,
+      0
+    ],
+    "gpu_memory_bytes": 8546484224,
+    "multiprocessors": 30,
+    "nvidia_smi": "NVIDIA GeForce RTX 5060, <REDACTED_GPU_UUID>, 610.62, 8151",
+    "git_state": {
+      "commit": "11a84c2bdc24c86d713d4ef86eae32b3fa2e96ab",
+      "branch": "codex/safetune-runtime-research",
+      "worktree_dirty": true
+    },
+    "source_sha256": {
+      "scripts\\benchmark_sdpa_prefill_break_even.py": "567a26433b5fbbb242494f7c742439145da56b4baa223ebc4bef4be9ee242683",
+      "scripts\\benchmark_sdpa_guard.py": "738d40e48f2b1d64f84fb552cee51fe1a971f00efb5c1732607b115e891ab3f8",
+      "src\\locality\\sdpa_guard.py": "92b704db7bd41e3554e4d6f61f5d968f2ccec300c43b6cefbc7071a09481a273",
+      "src\\locality\\analysis\\bootstrap.py": "613bbf4c24bcefed4c2cb3e0b9e53e631f189f04e32ffc7314d16593517c5866"
+    },
+    "sdpa_state": {
+      "priority_order": [
+        1,
+        2,
+        0,
+        3,
+        4
+      ],
+      "flash_compiled": false,
+      "flash_enabled": true,
+      "efficient_enabled": true,
+      "cudnn_enabled": true,
+      "math_enabled": true
+    }
+  }
+}

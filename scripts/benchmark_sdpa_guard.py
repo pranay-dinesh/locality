@@ -140,7 +140,7 @@ def environment_record(torch: Any) -> dict[str, Any]:
     smi = subprocess.run(
         [
             "nvidia-smi",
-            "--query-gpu=name,uuid,driver_version,memory.total",
+            "--query-gpu=name,driver_version,memory.total",
             "--format=csv,noheader,nounits",
         ],
         check=True,
@@ -728,7 +728,7 @@ def run_parent(args: argparse.Namespace) -> None:
         record["suite"] = args.suite
     summary = summarize(records, output_dir)
     manifest = {
-        "schema": "gpualpha-sdpa-guard-manifest-v1",
+        "schema": "gpualpha-sdpa-guard-manifest-v2",
         "command": sys.argv,
         "output_dir": str(output_dir.resolve()),
         "raw_files": [path.name for path in raw_paths],
