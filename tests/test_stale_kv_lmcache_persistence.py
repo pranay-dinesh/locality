@@ -115,7 +115,9 @@ def test_lmcache_persistence_requires_after_restart_request(tmp_path: Path) -> N
     )
 
     assert result.exit_code == 2
-    assert "at least one warm and one after-restart request" in result.output
+    assert "at least one warm and one after-restart request" in " ".join(
+        result.output.split()
+    )
 
 
 def test_lmcache_persistence_artifacts_do_not_leak_private_fields(
