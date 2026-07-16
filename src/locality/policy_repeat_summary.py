@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 from statistics import mean, median
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from locality.policy_proof import (
     POLICY_ORDER,
@@ -946,7 +946,7 @@ def _metric_value(metrics: RepeatPolicyMetrics, metric_name: str) -> float | int
     value = getattr(metrics, metric_name)
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{metric_name} is not numeric")
-    return value
+    return cast(float | int, value)
 
 
 def _delta_pct(
