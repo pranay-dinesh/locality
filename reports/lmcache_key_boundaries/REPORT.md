@@ -45,11 +45,11 @@ Additional gates: malformed schedules `12/12` rejected; process/hash-seed
 determinism `4/4`; threaded determinism `1024/1024`; same-domain hit rate
 `100%`.
 
-The final schedule-plus-eight-resolution reproduction measured `9.74`
-us/request median for one manual tag and `15.87` us/request for progressive
-boundaries. The absolute delta was `6.13` us/request or `0.77` us/chunk.
-Relative overhead was `62.9%`, which looks large because the Python baseline is
-only 9.74 us; no serving-throughput claim is made.
+The final schedule-plus-eight-resolution reproduction measured `8.39`
+us/request median for one manual tag and `15.61` us/request for progressive
+boundaries. The absolute delta was `7.22` us/request or `0.90` us/chunk.
+Relative overhead was `86.0%`, which looks large because the Python baseline is
+only 8.39 us; no serving-throughput claim is made.
 
 ## Protocol deviation
 

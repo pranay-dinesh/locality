@@ -85,8 +85,8 @@ On the recorded Windows/Python 3.14 CPU environment:
 - malformed schedules rejected: `12/12`;
 - restart/hash-seed matches: `4/4`;
 - concurrent deterministic constructions: `1024/1024`;
-- final boundary-path medians: `9.74` us/request manual salt and `15.87`
-  us/request progressive, a `0.77` us/chunk delta;
+- final boundary-path medians: `8.39` us/request manual salt and `15.61`
+  us/request progressive, a `0.90` us/chunk delta;
 - current LMCache token-database validation: `20 passed`, `8` credential-gated
   skips.
 
@@ -130,6 +130,6 @@ Repository governance: [architecture](docs/architecture.md),
   preserved `4/8` public-prefix chunks across tenants while producing zero
   protected-suffix hits in the bounded adversarial workload.
 - Reduced the safety/utility loss versus a whole-request salt by four reusable
-  chunks at a measured `0.77` us/chunk boundary-path cost on the recorded CPU.
+  chunks at a measured `0.90` us/chunk boundary-path cost on the recorded CPU.
 - Validated deterministic key identity across four process hash seeds and 1,024
   concurrent constructions, plus the current LMCache token-database test suite.

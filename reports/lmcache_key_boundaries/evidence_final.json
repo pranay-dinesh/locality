@@ -12,17 +12,17 @@
   "environment": {
     "command": "scripts/run_lmcache_key_boundaries_experiment.py --out reports/lmcache_key_boundaries/evidence_final.json --iterations 3000 --repeats 7",
     "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
-    "generated_at_unix": 1784162621.8461723,
+    "generated_at_unix": 1784162723.4817948,
     "git_branch": "codex/lmcache-correctness-reuse",
-    "git_commit": "3bf3bbbfbf140f25e956267e1d1636b8eb7623c5",
-    "git_status": "M .gitignore\n M CONTRIBUTING.md\n M README.md\n M SECURITY.md\n M pyproject.toml\n?? docs/research/lmcache_key_boundaries_claim_matrix.md\n?? docs/research/lmcache_key_boundaries_preregistration.md\n?? patches/\n?? reports/lmcache_key_boundaries/\n?? scripts/run_lmcache_key_boundaries_experiment.py\n?? src/locality/lmcache_key_boundaries.py\n?? tests/test_lmcache_key_boundaries.py",
+    "git_commit": "511e772f69ed2dda183c7a9d5ed6b2839128ad7e",
+    "git_status": "",
     "platform": "Windows-11-10.0.26200-SP0",
     "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
     "python_executable": "C:\\Python314\\python.exe",
     "source_sha256": {
       "docs/research/lmcache_key_boundaries_preregistration.md": "1409b2d4a42cd2bc8fcbd94165a283ccadd00bbf1e923261317855871576bc8e",
       "scripts/run_lmcache_key_boundaries_experiment.py": "3a6d4cb7e1f811c098f506b4f1a69e1445053e59dec154b958a48b0f64b851a3",
-      "src/locality/lmcache_key_boundaries.py": "bdaed7aaf6bf95311c79e075ca7f04b4e78367e892d5d8c1f627d45b8ef3806c"
+      "src/locality/lmcache_key_boundaries.py": "85b97c29f6ee0062c9a17420aa0099623e96c1f078f2cde8708623714ed8d2f2"
     },
     "upstream_commits": {
       "lmcache": "668a1fd6ae4988a60fd7ea1a7cbd9f06db054b52",
@@ -44,40 +44,40 @@
     "matched": 4,
     "total": 4
   },
-  "runtime_seconds": 1.219592571258545,
+  "runtime_seconds": 1.0862095355987549,
   "schema": "lmcache-key-boundaries-evidence-v1",
   "timing": {
     "chunk_count": 8,
-    "delta_us_per_chunk": 0.7662625000000001,
-    "delta_us_per_request": 6.1301000000000005,
+    "delta_us_per_chunk": 0.9021583333333332,
+    "delta_us_per_request": 7.217266666666665,
     "iterations_per_repeat": 3000,
     "manual_us_per_request": {
-      "median": 9.740933333333333,
-      "p95": 10.813333333333334,
+      "median": 8.389966666666668,
+      "p95": 9.3952,
       "samples": [
-        9.722666666666665,
-        10.813333333333334,
-        9.528566666666668,
-        9.740933333333333,
-        8.885966666666667,
-        10.212866666666667,
-        9.849866666666667
+        9.170333333333334,
+        8.323133333333333,
+        9.378,
+        9.3952,
+        8.304833333333335,
+        8.389966666666668,
+        8.092
       ]
     },
     "progressive_us_per_request": {
-      "median": 15.871033333333333,
-      "p95": 19.73616666666667,
+      "median": 15.607233333333333,
+      "p95": 18.2686,
       "samples": [
-        16.2,
-        15.661166666666666,
-        15.871033333333333,
-        15.661700000000002,
-        19.73616666666667,
-        16.894099999999998,
-        15.796566666666667
+        15.494399999999999,
+        15.759633333333333,
+        15.8018,
+        14.576566666666668,
+        14.2292,
+        15.607233333333333,
+        18.2686
       ]
     },
-    "relative_delta_percent": 62.93134128146517,
+    "relative_delta_percent": 86.02259047513098,
     "repeats": 7,
     "scope": "schedule validation plus eight request-config resolutions"
   },
