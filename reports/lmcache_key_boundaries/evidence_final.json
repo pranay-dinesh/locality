@@ -1,0 +1,116 @@
+{
+  "adversarial": {
+    "fail_closed": true,
+    "passed": 12,
+    "total": 12
+  },
+  "concurrency": {
+    "matched": 1024,
+    "total": 1024,
+    "workers": 32
+  },
+  "environment": {
+    "command": "scripts/run_lmcache_key_boundaries_experiment.py --out reports/lmcache_key_boundaries/evidence_final.json --iterations 3000 --repeats 7",
+    "cpu": "Intel64 Family 6 Model 183 Stepping 1, GenuineIntel",
+    "generated_at_unix": 1784162621.8461723,
+    "git_branch": "codex/lmcache-correctness-reuse",
+    "git_commit": "3bf3bbbfbf140f25e956267e1d1636b8eb7623c5",
+    "git_status": "M .gitignore\n M CONTRIBUTING.md\n M README.md\n M SECURITY.md\n M pyproject.toml\n?? docs/research/lmcache_key_boundaries_claim_matrix.md\n?? docs/research/lmcache_key_boundaries_preregistration.md\n?? patches/\n?? reports/lmcache_key_boundaries/\n?? scripts/run_lmcache_key_boundaries_experiment.py\n?? src/locality/lmcache_key_boundaries.py\n?? tests/test_lmcache_key_boundaries.py",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.14.5 (tags/v3.14.5:5607950, May 10 2026, 10:43:50) [MSC v.1944 64 bit (AMD64)]",
+    "python_executable": "C:\\Python314\\python.exe",
+    "source_sha256": {
+      "docs/research/lmcache_key_boundaries_preregistration.md": "1409b2d4a42cd2bc8fcbd94165a283ccadd00bbf1e923261317855871576bc8e",
+      "scripts/run_lmcache_key_boundaries_experiment.py": "3a6d4cb7e1f811c098f506b4f1a69e1445053e59dec154b958a48b0f64b851a3",
+      "src/locality/lmcache_key_boundaries.py": "bdaed7aaf6bf95311c79e075ca7f04b4e78367e892d5d8c1f627d45b8ef3806c"
+    },
+    "upstream_commits": {
+      "lmcache": "668a1fd6ae4988a60fd7ea1a7cbd9f06db054b52",
+      "sglang": "b0b2dfbda1173e15f4707d63c9f4a7263971f41c",
+      "tensorrt_llm": "47ded3ff4f59262d3d62851db731d49888a3889b",
+      "vllm": "0becb7486b3e368bb9c0e56b1ca3ccf8ee53911a"
+    }
+  },
+  "kill_reasons": [],
+  "limitations": [
+    "CPU key-path and cache-utility simulation, not production GPU throughput.",
+    "Trusted frontend must choose high-entropy isolation salts correctly.",
+    "Boundaries are LMCache-chunk aligned; token-level privacy is not claimed.",
+    "Multi-barrier salting has prior art; novelty is not claimed."
+  ],
+  "preregistered": true,
+  "restart": {
+    "digest": "53773fb3cab8ef007054c8a75539741c93fced8ec2f6f73c9c99384b57d1bc5e",
+    "matched": 4,
+    "total": 4
+  },
+  "runtime_seconds": 1.219592571258545,
+  "schema": "lmcache-key-boundaries-evidence-v1",
+  "timing": {
+    "chunk_count": 8,
+    "delta_us_per_chunk": 0.7662625000000001,
+    "delta_us_per_request": 6.1301000000000005,
+    "iterations_per_repeat": 3000,
+    "manual_us_per_request": {
+      "median": 9.740933333333333,
+      "p95": 10.813333333333334,
+      "samples": [
+        9.722666666666665,
+        10.813333333333334,
+        9.528566666666668,
+        9.740933333333333,
+        8.885966666666667,
+        10.212866666666667,
+        9.849866666666667
+      ]
+    },
+    "progressive_us_per_request": {
+      "median": 15.871033333333333,
+      "p95": 19.73616666666667,
+      "samples": [
+        16.2,
+        15.661166666666666,
+        15.871033333333333,
+        15.661700000000002,
+        19.73616666666667,
+        16.894099999999998,
+        15.796566666666667
+      ]
+    },
+    "relative_delta_percent": 62.93134128146517,
+    "repeats": 7,
+    "scope": "schedule validation plus eight request-config resolutions"
+  },
+  "utility": {
+    "public_prefix_reuse_gain_chunks_vs_whole_request": 4,
+    "same_domain_hit_rate": 1.0,
+    "scenarios": {
+      "progressive_other_org": {
+        "allowed_chunks": 4,
+        "hit_chunks": 4,
+        "protected_cross_hits": 0
+      },
+      "progressive_same_domain": {
+        "allowed_chunks": 8,
+        "hit_chunks": 8,
+        "protected_cross_hits": 0
+      },
+      "progressive_same_org_other_user": {
+        "allowed_chunks": 6,
+        "hit_chunks": 6,
+        "protected_cross_hits": 0
+      },
+      "unsalted_negative_control": {
+        "allowed_chunks": 4,
+        "hit_chunks": 8,
+        "protected_cross_hits": 4
+      },
+      "whole_request_other_domain": {
+        "allowed_chunks": 0,
+        "hit_chunks": 0,
+        "protected_cross_hits": 0
+      }
+    }
+  },
+  "verdict": "useful_upstream_contribution"
+}

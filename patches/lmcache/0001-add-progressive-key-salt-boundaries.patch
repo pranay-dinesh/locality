@@ -1,0 +1,261 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Locality contributors <codex@locality.local>
+Date: Wed, 15 Jul 2026 20:00:00 -0600
+Subject: [PATCH] Add progressive key-salt boundaries
+
+Allow a request to keep chunks before a policy boundary globally reusable
+while cumulatively isolating chunks at and after each boundary. This is the
+LMCache-side primitive for public-prefix/private-suffix reuse without either
+unsafe global sharing or a whole-request salt.
+
+Schedules are validated before iteration, offsets must align to the configured
+chunk size, and the derived tag cannot be supplied directly. Other token
+database implementations fail closed because they cannot honor this contract.
+---
+diff --git a/lmcache/v1/token_database.py b/lmcache/v1/token_database.py
+index ff9e5a2..c8281ae 100644
+--- a/lmcache/v1/token_database.py
++++ b/lmcache/v1/token_database.py
+@@ -12,8 +12,10 @@ TODO(baoloongmao): Move this to vllm_v1_adapter to decouple from vLLM
+ """
+ 
+ # Standard
++from collections.abc import Mapping
+ from typing import Any, Iterable, List, Optional, Tuple, Union
+ import abc
++import hashlib
+ import os
+ 
+ # Third Party
+@@ -30,6 +32,86 @@ logger = init_logger(__name__)
+ 
+ NONE_HASH = 0
+ 
++_KEY_SALT_BOUNDARIES_CONFIG = "lmcache.key_salt_boundaries"
++_KEY_SALT_BOUNDARY_TAG = "lmcache.tag.key_salt_boundary"
++_KEY_SALT_BOUNDARY_SCHEMA = b"lmcache-key-salt-boundaries-v1\x00"
++_MAX_KEY_SALT_BYTES = 4096
++
++
++def _build_key_salt_boundary_schedule(
++    request_configs: Optional[dict], chunk_size: int
++) -> tuple[tuple[int, str], ...]:
++    """Validate and precompute cumulative tags before yielding any keys."""
++    if not request_configs or _KEY_SALT_BOUNDARIES_CONFIG not in request_configs:
++        return ()
++    if _KEY_SALT_BOUNDARY_TAG in request_configs:
++        raise ValueError(f"{_KEY_SALT_BOUNDARY_TAG} is reserved")
++
++    raw = request_configs[_KEY_SALT_BOUNDARIES_CONFIG]
++    if not isinstance(raw, list):
++        raise ValueError(f"{_KEY_SALT_BOUNDARIES_CONFIG} must be a list")
++
++    schedule: list[tuple[int, str]] = []
++    previous_offset = -1
++    digest = bytes(32)
++    for index, item in enumerate(raw):
++        if not isinstance(item, Mapping):
++            raise ValueError(f"key-salt boundary {index} must be an object")
++        if set(item) != {"offset", "salt"}:
++            raise ValueError(
++                f"key-salt boundary {index} must contain offset and salt"
++            )
++        offset = item["offset"]
++        salt = item["salt"]
++        if isinstance(offset, bool) or not isinstance(offset, int):
++            raise ValueError(f"key-salt boundary {index} offset must be an integer")
++        if offset < 0 or offset % chunk_size:
++            raise ValueError(
++                f"key-salt boundary {index} offset must be non-negative and "
++                f"aligned to chunk_size={chunk_size}"
++            )
++        if offset <= previous_offset:
++            raise ValueError("key-salt boundary offsets must be strictly increasing")
++        if not isinstance(salt, str) or not salt:
++            raise ValueError(f"key-salt boundary {index} salt must be non-empty")
++        salt_bytes = salt.encode("utf-8")
++        if len(salt_bytes) > _MAX_KEY_SALT_BYTES:
++            raise ValueError(
++                f"key-salt boundary {index} salt exceeds {_MAX_KEY_SALT_BYTES} bytes"
++            )
++
++        payload = (
++            _KEY_SALT_BOUNDARY_SCHEMA
++            + digest
++            + offset.to_bytes(8, "big", signed=False)
++            + len(salt_bytes).to_bytes(4, "big", signed=False)
++            + salt_bytes
++        )
++        digest = hashlib.sha256(payload).digest()
++        schedule.append((offset, digest.hex()))
++        previous_offset = offset
++    return tuple(schedule)
++
++
++def _request_configs_for_chunk(
++    request_configs: Optional[dict],
++    schedule: tuple[tuple[int, str], ...],
++    start_offset: int,
++) -> Optional[dict]:
++    if not request_configs:
++        return None
++    resolved = dict(request_configs)
++    resolved.pop(_KEY_SALT_BOUNDARIES_CONFIG, None)
++    active_tag = None
++    for offset, digest in schedule:
++        if offset > start_offset:
++            break
++        active_tag = digest
++    if active_tag is not None:
++        resolved[_KEY_SALT_BOUNDARY_TAG] = active_tag
++    return resolved or None
++
++
+ 
+ def _normalize_hash_to_int(hash_value: Union[int, bytes]) -> int:
+     """Normalize hash outputs to LMCache's int chunk-hash representation.
+@@ -234,6 +316,11 @@ class TokenDatabase(metaclass=abc.ABCMeta):
+     def _make_key_by_hash(
+         self, chunk_hash: int, request_configs: Optional[dict] = None
+     ):
++        if request_configs and _KEY_SALT_BOUNDARIES_CONFIG in request_configs:
++            raise ValueError(
++                f"{_KEY_SALT_BOUNDARIES_CONFIG} requires ChunkedTokenDatabase; "
++                "this token database cannot honor aligned boundaries"
++            )
+         assert self.metadata is not None
+         # When save_only_first_rank is enabled (for MLA), we deliberately
+         # collapse the CacheEngineKey.world_size to 1 so that cache keys
+@@ -401,6 +488,10 @@ class ChunkedTokenDatabase(TokenDatabase):
+         :raises: ValueError if the number of Falses in the mask is not a
+             multiple of the chunk size.
+         """
++        boundary_schedule = _build_key_salt_boundary_schedule(
++            request_configs, self.chunk_size
++        )
++
+         if mask is not None:
+             num_falses = mask.numel() - mask.long().sum().item()
+         else:
+@@ -425,7 +516,12 @@ class ChunkedTokenDatabase(TokenDatabase):
+                         yield (
+                             start_idx,
+                             end_idx,
+-                            self._make_key_by_hash(hash_val, request_configs),
++                            self._make_key_by_hash(
++                                hash_val,
++                                _request_configs_for_chunk(
++                                    request_configs, boundary_schedule, start_idx
++                                ),
++                            ),
+                         )
+                     else:
+                         yield start_idx, end_idx, hash_val
+@@ -440,7 +536,12 @@ class ChunkedTokenDatabase(TokenDatabase):
+                     yield (
+                         start_idx,
+                         end_idx,
+-                        self._make_key_by_hash(hash_val, request_configs),
++                        self._make_key_by_hash(
++                            hash_val,
++                            _request_configs_for_chunk(
++                                request_configs, boundary_schedule, start_idx
++                            ),
++                        ),
+                     )
+                 else:
+                     yield start_idx, end_idx, hash_val
+diff --git a/tests/v1/test_token_database.py b/tests/v1/test_token_database.py
+index 33abfb3..3642a87 100644
+--- a/tests/v1/test_token_database.py
++++ b/tests/v1/test_token_database.py
+@@ -155,3 +155,89 @@ def test_process_tokens_returns_int_keys_for_bytes_hash_func() -> None:
+         assert isinstance(hash_val, int), f"Expected int, got {type(hash_val)}"
+         # Must fit in uint64 (msgpack range: 0 to 2**64 - 1)
+         assert 0 <= hash_val <= 2**64 - 1
++
++
++def _boundary_configs(org: str, user: str):
++    return {
++        "lmcache.key_salt_boundaries": [
++            {"offset": 8, "salt": org},
++            {"offset": 12, "salt": user},
++        ]
++    }
++
++
++def _boundary_tags(db, request_configs):
++    tokens = list(range(16))
++    keys = [key for _, _, key in db.process_tokens(tokens=tokens, request_configs=request_configs)]
++    return [dict(key.tags or ()) for key in keys]
++
++
++def test_key_salt_boundaries_preserve_public_prefix_and_isolate_suffix():
++    config = LMCacheEngineConfig.from_legacy(chunk_size=4, backend="cpu")
++    db = ChunkedTokenDatabase(config, dumb_metadata())
++
++    first = _boundary_tags(db, _boundary_configs("org-a", "user-a"))
++    same_org = _boundary_tags(db, _boundary_configs("org-a", "user-b"))
++    other_org = _boundary_tags(db, _boundary_configs("org-b", "user-b"))
++
++    assert first[0:2] == same_org[0:2] == other_org[0:2] == [{}, {}]
++    assert first[2] == same_org[2]
++    assert first[2] != other_org[2]
++    assert first[3] != same_org[3]
++    assert first[3] != other_org[3]
++
++
++@pytest.mark.parametrize(
++    "boundaries",
++    [
++        "not-a-list",
++        ["not-an-object"],
++        [{"offset": 0, "salt": "x", "extra": True}],
++        [{"offset": True, "salt": "x"}],
++        [{"offset": -4, "salt": "x"}],
++        [{"offset": 1, "salt": "x"}],
++        [{"offset": 0, "salt": ""}],
++        [{"offset": 0, "salt": 3}],
++        [{"offset": 0, "salt": "x"}, {"offset": 0, "salt": "y"}],
++        [{"offset": 4, "salt": "x"}, {"offset": 0, "salt": "y"}],
++    ],
++)
++def test_key_salt_boundaries_fail_closed(boundaries):
++    config = LMCacheEngineConfig.from_legacy(chunk_size=4, backend="cpu")
++    db = ChunkedTokenDatabase(config, dumb_metadata())
++    with pytest.raises(ValueError):
++        list(
++            db.process_tokens(
++                tokens=list(range(16)),
++                request_configs={"lmcache.key_salt_boundaries": boundaries},
++            )
++        )
++
++
++def test_key_salt_boundary_tag_cannot_be_overridden():
++    config = LMCacheEngineConfig.from_legacy(chunk_size=4, backend="cpu")
++    db = ChunkedTokenDatabase(config, dumb_metadata())
++    with pytest.raises(ValueError, match="reserved"):
++        list(
++            db.process_tokens(
++                tokens=list(range(16)),
++                request_configs={
++                    "lmcache.key_salt_boundaries": [{"offset": 8, "salt": "x"}],
++                    "lmcache.tag.key_salt_boundary": "attacker-controlled",
++                },
++            )
++        )
++
++
++def test_segment_database_rejects_key_salt_boundaries():
++    db = SegmentTokenDatabase.__new__(SegmentTokenDatabase)
++    with pytest.raises(ValueError, match="ChunkedTokenDatabase"):
++        list(
++            db.process_tokens(
++                hashes=[1],
++                offsets=[4],
++                request_configs={
++                    "lmcache.key_salt_boundaries": [{"offset": 8, "salt": "x"}]
++                },
++            )
++        )
