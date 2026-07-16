@@ -1,8 +1,12 @@
-# Progressive isolation boundaries for LMCache
+# Locality: progressive isolation boundaries for LMCache
 
-This branch contains a narrow, upstream-shaped experiment for policy-aware KV
-reuse: keep a genuinely public prompt prefix reusable, then cumulatively
-isolate every LMCache chunk at and after an organization or user boundary.
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
+
+Locality is an open-source, upstream-shaped experiment in policy-aware KV
+reuse for LMCache. It keeps genuinely public prompt prefixes reusable, then
+cumulatively isolates every LMCache chunk at and after an organization or user
+boundary.
 
 The verdict is **useful upstream contribution, not a breakthrough**. Cache-key
 salting, provenance/version tags, and multi-barrier privacy are known. The
@@ -46,10 +50,10 @@ oversized, or directly overridden schedules fail closed.
 - [`reports/lmcache_key_boundaries/REPORT.md`](reports/lmcache_key_boundaries/REPORT.md): concise result and limitations.
 - `reports/lmcache_key_boundaries/*.json`: machine-readable evidence, including the retained killed first attempt.
 
-The rest of Locality remains in Git history and in legacy modules, but it is
-not part of this LMCache contribution. The previous generic hook dossier and
-bundled Modal archives were removed from the current surface; history is
-unchanged.
+The repository retains earlier Locality experiments in Git history and legacy
+modules, but they are not part of this LMCache contribution. The previous
+generic hook dossier and bundled Modal archives were removed from the current
+surface; history is unchanged.
 
 ## Quickstart
 
@@ -69,9 +73,9 @@ base (or test it against a newer dev head):
 
 ```powershell
 git -C C:\path\to\LMCache apply --check `
-  C:\path\to\GPUalpha\patches\lmcache\0001-add-progressive-key-salt-boundaries.patch
+  C:\path\to\locality\patches\lmcache\0001-add-progressive-key-salt-boundaries.patch
 git -C C:\path\to\LMCache apply `
-  C:\path\to\GPUalpha\patches\lmcache\0001-add-progressive-key-salt-boundaries.patch
+  C:\path\to\locality\patches\lmcache\0001-add-progressive-key-salt-boundaries.patch
 python -m pytest C:\path\to\LMCache\tests\v1\test_token_database.py -q
 ```
 
@@ -123,6 +127,11 @@ explicit maintainer approval.
 
 Repository governance: [architecture](docs/architecture.md),
 [contributing](CONTRIBUTING.md), [security](SECURITY.md), and [license](LICENSE).
+
+## Maintainer
+
+Developed and maintained by [Pranay Dinesh](https://github.com/pranay-dinesh).
+Contributions and technically grounded counterexamples are welcome.
 
 ## Evidence-backed impact statements
 
