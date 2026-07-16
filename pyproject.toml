@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "locality"
 version = "0.1.0"
-description = "Agent-aware local-first inference routing lab for agentic LLM GPU fleets"
+description = "Context profiler and research reference for progressive LMCache KV-key isolation"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
@@ -14,12 +14,11 @@ authors = [
 ]
 keywords = [
   "llm",
-  "gpu",
   "inference",
-  "agent",
+  "kv-cache",
+  "cache-isolation",
   "vllm",
-  "sglang",
-  "observability",
+  "lmcache",
 ]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -61,12 +60,17 @@ cloud = [
 
 [project.scripts]
 locality = "locality.cli:app"
+locality-packet-probe = "locality.agent_packet_probe:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-locality = ["py.typed"]
+locality = [
+  "py.typed",
+  "examples/**/*.json",
+  "examples/**/*.jsonl",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

@@ -1,0 +1,4 @@
+{"event_type":"source_version","source_id":"repo-file-auth-config","source_kind":"repo_file","version":"sha-old"}
+{"event_type":"kv_write","kv_block_id":"kv-repo-file-auth-config-old","tokens":980,"source_refs":[{"source_id":"repo-file-auth-config","source_kind":"repo_file","version":"sha-old"}]}
+{"event_type":"source_mutation","source_id":"repo-file-auth-config","source_kind":"repo_file","version":"sha-new"}
+{"event_type":"llm_answer","request_id":"req-stale-repo-file","used_kv_blocks":["kv-repo-file-auth-config-old"],"expected_source_refs":[{"source_id":"repo-file-auth-config","source_kind":"repo_file","version":"sha-new"}],"answer_source_refs":[{"source_id":"repo-file-auth-config","source_kind":"repo_file","version":"sha-old"}],"full_recompute_tokens":980,"ttft_ms":84.0,"prefill_ms":73.0}

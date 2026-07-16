@@ -21,12 +21,12 @@ from run_agent_packet_probe import (
     build_agent_trace_row,
     build_chat_payload,
     build_engine_request_row,
+    next_step_commands,
     prompt_token_estimate,
     run_timestamp,
     stable_hash,
     stream_chat_completion,
     utc_now_iso,
-    validation_command,
     write_engine_dump,
     write_jsonl,
 )
@@ -453,8 +453,10 @@ def run_probe(args: argparse.Namespace) -> Path:
     if cache_event_rows:
         print(f"Wrote response cache events: {out_dir / 'cache_events.jsonl'}")
     print(f"Wrote summary: {out_dir / 'response_cache_summary.json'}")
-    print("Validate with:")
-    print(validation_command(out_dir))
+    print("Validate and package this packet with:")
+    for label, command in next_step_commands(out_dir):
+        print(f"{label}:")
+        print(command)
     return out_dir
 
 

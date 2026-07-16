@@ -196,6 +196,13 @@ Run all three policies in one Modal job:
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
 ```
 
+The pause/resume candidate is opt-in so the default job stays at three policy
+legs:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --policies round-robin,session-affinity,agent-locality-lease,resume-aware-locality-lease --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 300 --lease-hot-burst-turns 3
+```
+
 The runner starts two vLLM OpenAI-compatible servers in one remote L4 container,
 runs one policy, validates the packet, shuts both workers down, then starts fresh
 workers for the next policy. Restarting between policies keeps worker-local
@@ -209,6 +216,8 @@ two-turn renewed burst. The expected routing shape is:
 - `session-affinity`: keeps every session on one worker for all turns.
 - `agent-locality-lease`: keeps each session on one worker during the hot burst,
   releases after expiry, then creates a new lease on the next selected worker.
+- `resume-aware-locality-lease`: after expiry, can route the same session/prefix
+  back to a previously seen worker to test post-pause warm-prefix recovery.
 
 The downloaded zip contains per-policy `agent_locality_lease_summary.json`
 files, `agent_locality_lease_comparison_summary.json`, worker logs,
@@ -245,6 +254,76 @@ lease expiry, while p50/p95 TTFT stayed roughly comparable. Output token counts
 differed (`759`, `686`, and `613`), so token throughput and total duration are
 directional; route sequence, lease reuse/expiry counts, and TTFT are the cleaner
 signals.
+
+## Connector Sidecar Harness
+
+Use this harness when the thing you want to validate is the external connector
+loop rather than a particular routing policy comparison:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_connect_sidecar_harness.py --calls 12 --static-context-repetitions 48
+```
+
+The runner starts one vLLM OpenAI-compatible server on Modal L4, starts
+`locality connect` as the advisory proxy, sends a sanitized packet probe through
+the proxy, then runs:
+
+```text
+locality connect-check
+locality connect-poll
+locality connect-poll-check
+locality connect-sidecar --dry-run
+locality connect-sidecar-check
+locality connect-sidecar-run-check
+locality connect-sidecar-run-archive
+locality connect-sidecar-run-archive-check
+```
+
+The downloaded zip contains:
+
+```text
+runs/modal_vllm_connect_sidecar_<timestamp>/
+  connect/
+  packet_probe/
+  locality_connect.log
+  vllm_server.log
+  modal_connector_sidecar_harness_manifest.json
+  modal_connector_sidecar_harness_manifest.md
+reports/modal_vllm_connect_sidecar_<timestamp>_connect_check/
+reports/modal_vllm_connect_sidecar_<timestamp>_poll/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_plan/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_run_check/
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_run.zip
+reports/modal_vllm_connect_sidecar_<timestamp>_sidecar_run_archive_check/
+```
+
+This is evidence automation only. The sidecar remains dry-run, dedupes by
+`decision_fingerprint`, and records planned or skipped Locality evidence steps.
+It does not mutate provider runtime state, KV cache state, production routing,
+GPU allocation, or external deployment policy.
+
+Before sharing the downloaded zip, validate the packet:
+
+```powershell
+.venv\Scripts\locality.exe connect-sidecar-harness-check --evidence runs\<downloaded_zip>.zip --out reports\modal_connector_sidecar_harness_check --strict
+```
+
+The check verifies the harness manifest, manifest artifact labels against the
+exact run/report paths implied by the run label, including the real
+connect/probe directories and vLLM/connect logs, manifest/plan provider
+context, manifest workload/polling shape metadata, required connect/poll/sidecar
+artifacts, the provider-neutral sidecar run plan, sidecar run artifacts, the
+nested sidecar run archive and archive-check report, dry-run command boundary
+with the exact expected step set and no duplicate, unknown, shell-chained, or
+credential-like commands, manifest privacy flags, validation statuses, declared
+poll/sidecar loop counts against summaries, and raw-text/secret absence in the
+JSON summaries. It revalidates the embedded
+sidecar plan, replays sidecar run validation, and checks the sidecar run archive
+directly, so stale manifest labels, plan-check reports, run-check reports, or
+archive-check reports cannot hide a tampered nested packet. It bounds the outer
+packet to text evidence plus the single nested sidecar zip, and scans text, CSV,
+and log packet members for local paths and secret-like strings.
 
 ## Tool-Wait Prefix Prewarm Experiment
 

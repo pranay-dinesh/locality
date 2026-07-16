@@ -142,6 +142,7 @@ a production scheduler.
   agent_trace_check.json
   agent_trace_check.md
   policy.yaml
+  manifest.json
   replay_results.csv
   report.md
   policy_pack_check.json
@@ -150,6 +151,40 @@ a production scheduler.
 
 The pack is not a production config. It is an evidence-backed starting point
 for what to try first on a self-hosted OpenAI-compatible backend.
+`manifest.json` records SHA-256 hashes for generated pack artifacts, and
+`locality policy-pack-check` verifies those hashes before the pack is shared or
+used as validation input. The check also surfaces
+`source_context_phase_evidence` from the bundled trace preflight, so reviewers
+can see whether the source trace actually contains phase shifts, cache-hot
+prefix follow-ups, prefill/decode proxy rows, response-cache duplicate tokens,
+or compaction opportunity tokens before trusting the recommended policy.
+
+Use `--strict` when a CI job or partner handoff should fail on warnings as well
+as hard failures. A single-worker smoke packet can still be useful evidence, but
+strict mode correctly rejects it as routing-proof evidence until the trace has
+stronger worker context.
+
+For a one-file handoff, run:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\my_policy_pack --out reports\my_policy_pack.zip --strict
+```
+
+The archive command reruns policy-pack validation and includes only
+`manifest.json` plus manifest-covered evidence artifacts. If someone edits an
+evidence file after generation, the manifest hash check fails and no archive is
+written.
+
+Recipients can verify the archive without manually extracting it:
+
+```powershell
+.venv\Scripts\locality.exe policy-pack-check --pack reports\my_policy_pack.zip --strict
+```
+
+For zip inputs, the check command writes a sidecar check directory named
+`<zip-stem>_policy_pack_check` unless `--out` is provided. The directory includes
+the check JSON/Markdown plus a safely extracted copy of the archive under a
+content-hash folder, so the verifier can inspect exactly what was checked.
 
 ## What To Build Next
 

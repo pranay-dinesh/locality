@@ -9,28 +9,31 @@ Companion docs: `docs/project_brief.md`,
 
 ## Short Positioning
 
-Locality is an agent-aware, local-first, OpenAI-compatible inference routing
-lab for agentic LLM fleets.
+Locality is a context profiler for self-hosted coding agents using
+OpenAI-compatible inference endpoints.
 
-The current wedge is specific: prove when to keep agent context local, when to
-release it, and what that costs before anyone changes production traffic.
+The current wedge is specific: find repeated, stale, duplicate, and
+cache-hostile context before it burns GPU.
 
 The technical edge is a falsifiable evidence loop:
 
-- sanitized agent traces in,
-- offline replay/sweep/autotune across round-robin, static affinity,
-  prefix-aware load fallback, and leases,
-- live vLLM validation packet,
-- an explanation of locality, balance, latency, and tradeoffs.
+- sanitized coding-agent traces in,
+- a context-waste profile,
+- recommendations to cache, compact, clear, keep sticky, prewarm, or
+  investigate,
+- optional replay/autotune/live validation when the evidence earns it.
 
 ## Honest Claim Boundary
 
 Safe to say:
 
-- Locality is an early local-first routing lab for agentic LLM inference.
+- Locality is an early context profiler for self-hosted coding agents.
+- It can report repeated context traffic, stale context, duplicate requests,
+  cacheable prefixes, cache-hostile prompt layout, probable missed reuse, and
+  tool-gap prewarm opportunities from sanitized traces.
 - It can replay sanitized agent traces to compare `round-robin`,
   `session-affinity`, `prefix-aware-load-fallback`, and
-  `agent-locality-lease`.
+  `agent-locality-lease` when routing validation is justified.
 - It can autotune phase-locality lease parameters such as `lease_ms` and
   `min_prefix_tokens`.
 - It has a checked-in skewed Modal/vLLM proof artifact showing the tradeoff:
@@ -127,12 +130,13 @@ Locality tests the middle: bounded locality leases.
 
 The loop is:
 
-- sanitized agent traces in
-- offline replay/sweep/autotune
-- live vLLM validation packet
-- explain the routing recommendation and tradeoff before production changes
+- sanitized coding-agent traces in
+- context-waste profile
+- recommendations to cache, compact, clear, keep sticky, or prewarm
+- optional replay/sweep/autotune only when the evidence justifies validation
 
-The current checked-in proof uses a skewed agent workload on Modal/vLLM:
+The current checked-in proof keeps a skewed Modal/vLLM workload as supporting
+evidence:
 
 - round-robin: balanced workers, but 16 session worker switches
 - static affinity: 0 switches, but a 15/6 worker split and worse p95 latency
@@ -140,20 +144,19 @@ The current checked-in proof uses a skewed agent workload on Modal/vLLM:
   affinity
 
 It is not a production autopilot, not a new inference engine, and not a claim
-that it beats vLLM or SGLang. It is a local-first way to test whether an agent
-workload has enough safe locality signal to justify a bounded routing policy.
+that it beats vLLM or SGLang. It is a local-first way to see whether a coding
+agent is wasting context before routing or serving changes are considered.
 
 I am looking for engineers running agentic workloads who can sanity-check the
 trace shape and the proof loop.
 
 ## Follow-Up Post Ideas
 
-1. Agents need workflow-level GPU metrics, not just request-level metrics.
-2. KV-cache locality is a placement problem, not only an engine feature.
-3. Tool waits are hidden scheduling slack in agent workloads.
-4. Thermal optimization is not a product by itself, but throttle-risk prediction
-   can make fleet recommendations smarter.
-5. Read-only advisors are the right first step before GPU autopilot.
+1. Coding agents need context freshness checks, not just request-level metrics.
+2. Repeated repo and tool context can be profiled without storing prompt text.
+3. Tool waits are hidden prewarm slack in agent workloads.
+4. KV-cache locality matters, but first show where repeated context exists.
+5. Read-only context reports are the right first step before optimization claims.
 
 ## Design-Partner Ask
 
@@ -162,20 +165,20 @@ software:
 
 ```text
 If you run agentic workloads on vLLM, SGLang, or a similar serving stack, I am
-looking for sanitized traces to test Locality's locality-lease proof loop.
+looking for sanitized traces to test Locality's context-waste profiler.
 
 I do not need prompts, completions, customer text, or secrets. The useful shape
 is workflow/session IDs, span kind, model/engine/worker labels, timestamps,
-token counts, prefix/cache hashes, routing labels, TTFT/TPOT, cache hit/miss
-counts, and optional GPU telemetry.
+token counts, prefix/cache hashes, freshness flags, duplicate flags, TTFT/TPOT,
+cache hit/miss counts, and optional GPU telemetry.
 
-The output is an evidence packet, not an autopilot: replay/autotune results,
-live validation metrics when available, and a recommendation with the tradeoff
-spelled out.
+The output is an evidence packet, not an autopilot: a context-waste report,
+plain recommendations, and optional replay/autotune results only when the trace
+earns deeper validation.
 
 The local check is:
 
-locality policy-autotune --trace <sanitized_trace_dir_or_file> --out reports/partner_policy_autotune
+locality scan --trace <sanitized_trace_dir_or_file> --out reports/partner_context_waste
 ```
 
 ## One-Liner Replies
@@ -183,9 +186,9 @@ locality policy-autotune --trace <sanitized_trace_dir_or_file> --out reports/par
 If someone asks "is this a scheduler?":
 
 ```text
-Not yet. The MVP is read-only: trace/metric ingestion, suitability matrices, and
-human-inspectable recommendations. Control comes later only if the advisor earns
-trust.
+No. The MVP is read-only: sanitized trace profiling, context-waste reports, and
+human-inspectable recommendations. Control comes later only if the evidence
+earns trust.
 ```
 
 If someone asks "why not just use vLLM/SGLang metrics?":

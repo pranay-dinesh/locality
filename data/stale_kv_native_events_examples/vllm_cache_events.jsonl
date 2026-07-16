@@ -1,0 +1,2 @@
+{"event_type":"kv_store","request_id":"warm-doc-account-status","kv_block_id":"kv-doc-account-status-v1","tokens":1200,"runtime":"vllm","source_refs":[{"source_id":"doc-account-status","source_kind":"document","version":"v1"}]}
+{"event_type":"kv_hit","request_id":"req-stale-doc","kv_block_id":"kv-doc-account-status-v1","matched_tokens":1200,"runtime":"vllm"}

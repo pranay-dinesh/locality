@@ -290,11 +290,10 @@ def _packet_markdown(
         "## Safe Caption",
         "",
         (
-            "Locality is an early local-first routing lab for agentic LLM fleets. "
+            "Locality is a context profiler for self-hosted coding agents. "
             "This packet shows trace import coverage, readiness checks, and "
-            "workflow-family signals that can feed offline replay, autotune, and "
-            "locality-lease validation against round-robin, static affinity, and "
-            "prefix-aware load fallback baselines."
+            "workflow-family signals that help find wasted context before it "
+            "burns GPU on OpenAI-compatible endpoints."
         ),
         "",
         "## Do Not Claim",
@@ -334,28 +333,25 @@ def _linkedin_draft(
     status_text = "passed" if readiness_ok else "surfaced missing evidence in"
     candidate_count = advisor.get("candidate_count", "n/a")
     return (
-        "I have been turning Locality into a narrow systems lab for agentic "
-        "inference routing.\n\n"
-        "The core idea: agent sessions have phases. Static affinity is often too "
-        "sticky, round-robin is often too forgetful, and prefix-aware load fallback "
-        "is the known baseline a lease has to beat. Locality leases are the "
-        "measurable middle only when the trace earns it.\n\n"
+        "I have been turning Locality into a context profiler for self-hosted "
+        "coding agents.\n\n"
+        "The core idea: coding agents repeatedly ship repo summaries, tool schemas, "
+        "old tool outputs, and stale workspace state back through OpenAI-compatible "
+        "endpoints. Locality finds that wasted context before it burns GPU.\n\n"
         "The current demo imports a sanitized trace packet, joins it with serving "
-        "context and GPU telemetry when available, and produces an evidence packet with "
+        "context and cache metadata when available, and produces an evidence packet with "
         f"{candidate_count} candidate rows. "
         f"{family_sentence}"
         "The import-readiness checks "
         f"{status_text} the sample, and the report shows exactly which trace fields "
         "were recognized, inferred, or missing.\n\n"
         "This is not an autopilot and not a new inference engine. It is a read-only "
-        "evidence loop: replay traces, autotune a candidate policy, validate with "
-        "vLLM when possible, and spell out the routing tradeoff before production "
-        "traffic changes.\n\n"
-        "The current checked-in proof focuses on locality leases for skewed agent "
-        "workloads, with round-robin, static affinity, and prefix-aware load "
-        "fallback kept as baselines. I am looking for sanitized traces from real "
-        "agent systems to see whether the same safe counters are enough to "
-        "recommend, confirm, or reject a bounded locality policy.\n"
+        "evidence loop that tells users when to cache, compact, clear, keep sticky, "
+        "or prewarm before changing production traffic.\n\n"
+        "The current checked-in proof keeps locality leases as one validation path, "
+        "but the public wedge is simpler: point Locality at sanitized coding-agent "
+        "traffic from vLLM, SGLang, Ollama, or rented OpenAI-compatible endpoints "
+        "and get a context-waste report.\n"
     )
 
 

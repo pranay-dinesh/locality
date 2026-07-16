@@ -11,6 +11,9 @@ The policy sits between two simpler baselines:
 - `session-affinity`: the first upstream picked for a session is reused forever.
 - `agent-locality-lease`: a session reuses an upstream while its lease is valid,
   then falls back to round-robin and may create a new lease.
+- `resume-aware-locality-lease`: an experimental validation candidate that
+  behaves like a bounded lease, but after expiry can route the same
+  session/prefix back to a previously seen upstream for post-pause testing.
 
 ## Locality Score
 
@@ -55,6 +58,8 @@ worker labels, and fixed reason strings:
 - `agent_locality_lease_expires_at_ms`
 - `agent_locality_lease_score`
 - `agent_locality_lease_reason`
+- `agent_locality_resume_aware_route`
+- `agent_locality_resume_aware_reason`
 - `agent_locality_min_prefix_tokens`
 - `agent_locality_tool_wait_expected_ms`
 - `agent_locality_routing_time_ms`
@@ -111,6 +116,13 @@ worker-local prefix caches for each policy:
 .venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 250 --lease-hot-burst-turns 3 --min-prefix-tokens 1600
 ```
 
+To include the experimental pause/resume candidate, pass an explicit policy
+list:
+
+```powershell
+.venv\Scripts\modal.exe run scripts\modal_vllm_agent_locality_lease_probe.py --policies round-robin,session-affinity,agent-locality-lease,resume-aware-locality-lease --sessions 5 --turns 5 --static-context-repetitions 48 --max-tokens 96 --gpu-memory-utilization 0.40 --lease-ms 250 --lease-hot-burst-turns 3 --min-prefix-tokens 1600
+```
+
 The Modal runner starts two vLLM worker processes in one remote container,
 restarts them between policies, validates every packet with strict readiness,
 and downloads a zip containing:
@@ -149,6 +161,42 @@ To turn the checked-in skewed Modal evidence summary into a shareable proof arti
 ```powershell
 locality agent-locality-proof --evidence data\agent_trace_examples\agent_locality_skewed_proof\agent_locality_lease_comparison_summary.json --out reports\agent_locality_skewed_proof
 ```
+
+When you run multiple Modal packets, summarize the repeats before making a
+performance claim:
+
+```powershell
+locality agent-locality-repeat-summary --evidence runs\<first_zip>.zip --evidence runs\<second_zip>.zip --out reports\agent_locality_repeat_summary
+```
+
+The repeat summary writes `agent_locality_repeat_summary.json`,
+`agent_locality_repeat_summary.md`, and `agent_locality_repeat_results.tsv`.
+Use it to distinguish stable routing/cache mechanics from latency variance;
+winners are policy candidates that still need provider-specific validation.
+
+Run a no-locality holdout with the negative-control expectation before turning
+repeat results into a claim:
+
+```powershell
+locality agent-locality-repeat-summary --expect-negative-control --evidence data\agent_trace_examples\agent_locality_negative_control\run_1\agent_locality_lease_comparison_summary.json --evidence data\agent_trace_examples\agent_locality_negative_control\run_2\agent_locality_lease_comparison_summary.json --out reports\agent_locality_negative_control
+```
+
+This should pass only when observed reusable prefix/cache signal is weak or
+absent and the lease policy is not promoted.
+
+To check whether long agent pauses make an ordinary short lease look too good in
+offline replay, run the pause/resume lab:
+
+```powershell
+locality pause-resume-lab --trace data\agent_trace_examples\pause_resume_lab --out reports\pause_resume_lab_demo
+```
+
+This writes `pause_resume_lab.json`, `pause_resume_lab.md`, and
+`pause_resume_results.tsv`. It compares the real trace timeline against a
+compressed-pause counterfactual, then tests a resume-aware locality candidate
+that can return a post-pause request to a worker with the same session/prefix
+already warm. Treat the result as a hypothesis for live validation, not a
+production routing claim.
 
 The current proof report is
 `reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`. It records

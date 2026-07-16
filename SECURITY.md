@@ -1,29 +1,37 @@
-# Security Policy
+# Security policy
 
-Locality is an early research/prototype project. Please treat all trace and
-benchmark artifacts as potentially sensitive.
+This branch is a research prototype for KV-cache isolation. Do not treat it as
+an authentication or authorization layer.
 
-## Supported Versions
+## Reporting
 
-Security fixes target the `main` branch until the project starts publishing
-versioned releases.
+Use GitHub private vulnerability reporting if enabled. Otherwise contact the
+maintainer through the GitHub profile. Do not open a public issue containing
+prompts, completions, salts, raw cache keys, KV tensors, customer identifiers,
+credentials, or infrastructure details.
 
-## Reporting A Vulnerability
+## Threat boundary
 
-Please do not open a public issue for a vulnerability that exposes secrets,
-private trace data, prompt/completion contents, customer information, or an
-unsafe file-handling path.
+Progressive key boundaries assume a trusted serving layer has already:
 
-Use GitHub private vulnerability reporting if it is enabled for the repository.
-If that is not available, contact the maintainer through the GitHub profile and
-share only the minimum information needed to reproduce the issue.
+- authenticated the caller;
+- decided which prefix is safe to share globally;
+- derived high-entropy organization/user salts;
+- supplied token offsets aligned to LMCache's configured chunk size.
 
-## Data Handling Expectations
+The patch rejects malformed schedules and direct override of its derived tag,
+but it cannot tell whether a caller-provided salt or public/private policy is
+truthful. Exposing raw low-entropy tenant IDs to untrusted clients can preserve
+the timing side channel the mechanism is intended to limit.
 
-Locality should not require raw prompts, completions, customer text, secrets,
-raw tool outputs, raw logs, raw code, or raw KV tensors. Reports and examples
-should use sanitized IDs, hashes, counters, timestamps, latency fields, and
-telemetry summaries.
+## Data handling
 
-If you find a place where the gateway, advisor, or a probe writes raw sensitive
-payload data into packet metadata, treat it as a security bug.
+The included evidence is synthetic and contains counts, timings, hashes, and
+environment metadata only. Reproductions should not record raw prompts,
+completions, KV tensors, customer text, authentication tokens, or salts. Treat
+cache keys and fine-grained hit timing as potentially sensitive metadata.
+
+## Supported versions
+
+No production version is supported. Security fixes target the active research
+branch until an upstream LMCache review establishes a maintained API.

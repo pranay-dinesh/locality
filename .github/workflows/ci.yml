@@ -1,10 +1,19 @@
 name: CI
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches:
       - main
+      - "codex/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -32,6 +41,7 @@ jobs:
           python --version
           python -m pip check
           python -m pip freeze
+          python -m locality.cli doctor --skip-endpoints --json
 
       - name: Ruff
         run: python -m ruff check .
@@ -41,6 +51,33 @@ jobs:
 
       - name: Tests
         run: python -m pytest -q --basetemp "${{ runner.temp }}/pytest"
+
+      - name: Public demo smoke
+        run: |
+          python -m locality.cli demo --out "${{ runner.temp }}/locality-demo"
+          python scripts/create_public_demo_packet.py \
+            --telemetry-db "${{ runner.temp }}/joined-context.sqlite" \
+            --bundle-out-dir "${{ runner.temp }}/design-partner-import" \
+            --packet-out-dir "${{ runner.temp }}/public-demo-packet"
+          python scripts/check_public_readiness.py \
+            --packet-dir "${{ runner.temp }}/public-demo-packet" \
+            --out "${{ runner.temp }}/public-demo-packet"
+
+      - name: Policy pack archive smoke
+        run: |
+          python -m locality.cli policy-pack \
+            --trace data/agent_trace_examples/policy_replay_lab \
+            --out "${{ runner.temp }}/policy-pack" \
+            --lease-ms 250 \
+            --min-prefix-tokens 1600
+          python -m locality.cli policy-pack-archive \
+            --pack "${{ runner.temp }}/policy-pack" \
+            --out "${{ runner.temp }}/policy-pack.zip" \
+            --strict
+          python -m locality.cli policy-pack-check \
+            --pack "${{ runner.temp }}/policy-pack.zip" \
+            --out "${{ runner.temp }}/policy-pack-archive-check" \
+            --strict
 
       - name: Build wheel
         run: |
@@ -56,4 +93,15 @@ jobs:
               names = set(wheel.namelist())
           if "locality/py.typed" not in names:
               raise SystemExit("wheel is missing locality/py.typed")
+          required = {
+              "locality/examples/agent_trace_examples/policy_replay_lab/agent_trace.jsonl",
+              "locality/examples/agent_trace_examples/agent_locality_skewed_proof/agent_locality_lease_comparison_summary.json",
+          }
+          missing = sorted(required.difference(names))
+          if missing:
+              raise SystemExit(f"wheel is missing demo fixtures: {missing}")
           PY
+          python -m pip install --force-reinstall --no-deps "${{ runner.temp }}/wheelhouse"/*.whl
+          cd "${{ runner.temp }}"
+          python -m locality.cli demo --out wheel-demo
+          locality-packet-probe --help

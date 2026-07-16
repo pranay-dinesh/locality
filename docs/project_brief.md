@@ -2,35 +2,34 @@
 
 ## What It Is
 
-Locality is an agent-aware, local-first, OpenAI-compatible inference routing lab
-for agentic LLM GPU fleets.
+Locality is a context profiler for self-hosted coding agents.
+It finds repeated and stale context before it burns GPU on OpenAI-compatible
+inference endpoints.
 
 The current wedge is deliberately narrow:
 
 ```text
 sanitized traces
--> offline replay / sweep / autotune
--> live vLLM validation packet
--> explain when to keep agent context local, when to release it, and what it costs
+-> context-waste profile
+-> recommendations to cache, compact, clear, keep sticky, or prewarm
+-> optional replay / autotune / live validation when the evidence earns it
 ```
 
 Locality is not trying to become a GPU cloud, Kubernetes scheduler, serving
 engine, benchmark zoo, kernel project, or production autopilot. The first useful
-product is a falsifiable evidence loop for agent locality decisions.
+product is a falsifiable evidence loop for context waste and freshness.
 
 ## The Claim
 
-Agent sessions have phases.
+Coding agents repeatedly send repo summaries, tool schemas, old tool outputs,
+and stale workspace state back through self-hosted or rented endpoints.
 
-Static session affinity is too sticky: it preserves cache locality but can pin a
-long-running agent to one worker and create imbalance.
+The public wedge is to show users where that context is repeated, stale,
+duplicate, cache-hostile, or missing obvious locality before they spend time
+changing serving infrastructure.
 
-Round-robin is too forgetful: it balances requests but repeatedly throws away
-worker-local prefix value.
-
-Locality leases are the measurable middle: keep an agent phase near useful
-worker-local context while a safe locality signal is hot, then release the route
-when that phase cools.
+Locality leases remain a validation mechanism when the trace shows hot repeated
+prefixes, but they are not the public headline.
 
 ## What Works Today
 
@@ -39,10 +38,20 @@ The current repo can:
 - accept OpenAI-compatible chat-completion traffic through a local gateway;
 - emit sanitized packet files with hashes, counters, routing labels, worker
   labels, token counts, and fixed reason strings;
+- profile sanitized traces with `locality scan` and `locality report --last 1h`
+  for repeated context, stale context, duplicate requests, cacheable prefixes,
+  cache-hostile layout, probable missed cache reuse, tool-gap prewarm windows,
+  and estimated prefill/TTFT waste;
 - replay sanitized agent traces offline across `round-robin`,
   `session-affinity`, and `agent-locality-lease`;
 - sweep lease durations and autotune phase-locality parameters such as
-  `lease_ms` and `min_prefix_tokens`;
+  `lease_ms` and `min_prefix_tokens`, with ranked `results.tsv`,
+  `progress.json`, and `best_policy.json` artifacts;
+- run an AutoLocality suite across scenario traces to capture winners,
+  negative controls, and failure modes;
+- run `locality connect` as a live advisory proxy that writes rolling
+  `live_window_report.json`, `current_recommendation.json`, and AutoLocality
+  artifacts without applying production changes by default;
 - validate an offline recommendation against local or Modal vLLM worker
   evidence;
 - package skewed-agent validation evidence into a concise proof artifact;
@@ -136,13 +145,27 @@ They should not store:
 
 Safe to claim:
 
-- Locality is an early local-first routing lab for agentic LLM inference.
+- Locality is a context profiler for self-hosted coding agents using
+  OpenAI-compatible endpoints.
+- It can report repeated context traffic, stale context, duplicate requests,
+  cacheable repo/static prefix tokens, cache-hostile prompt layout, probable
+  missed cache reuse, tool-gap prewarm opportunities, and timing waste when the
+  trace contains enough evidence.
+- It can suggest report-only actions: cache, compact, clear, keep sticky,
+  prewarm, or investigate.
 - It can compare round-robin, static session affinity, prefix-aware load
-  fallback, and bounded locality leases on sanitized traces.
+  fallback, and bounded locality leases on sanitized traces when the context
+  profile justifies routing/locality validation.
 - It can autotune a phase-locality lease from safe counters and validate that
-  recommendation against local or Modal vLLM evidence.
-- It can produce an evidence packet that explains locality, balance, latency,
-  and tradeoffs before production routing changes.
+  recommendation against local or Modal vLLM evidence as supporting proof.
+- It can emit an offline AutoLocality evidence trail showing which candidate
+  beat the best baseline and by how much.
+- It can aggregate multiple scenario traces into a suite-level failure-mode
+  report before live validation.
+- It can run a dry-run live advisory connector for OpenAI-compatible endpoints
+  and produce current-window policy hypotheses from sanitized proxy evidence.
+- It can produce an evidence packet that explains context waste, locality,
+  latency, and tradeoffs before production routing changes.
 
 Not safe to claim yet:
 
@@ -151,17 +174,21 @@ Not safe to claim yet:
 - superiority over vLLM, SGLang, Dynamo, or any serving engine,
 - physical multi-GPU placement wins from the one-container Modal proof,
 - automatic routing, scheduling, or power-cap actuation,
+- exact per-request KV-cache attribution from an external proxy alone,
 - a new inference engine.
 
 ## Next Engineering Bar
 
 Do not add horizontal platform sprawl. The next bar is external validation:
 
-1. design partners run the no-GPU proof and inspect the claim boundary;
+1. design partners run `locality scan` or `locality report --last 1h` and
+   inspect the claim boundary;
 2. design partners export sanitized agent traces or OpenInference-style spans;
-3. Locality verifies whether safe prefix/session/cache counters are enough to
-   recommend a lease policy;
-4. live vLLM validation packets confirm, partially confirm, or reject that
+3. Locality verifies whether safe prefix/session/cache/freshness counters are
+   enough to identify wasted context;
+4. `locality connect` tests whether the same evidence loop remains useful while
+   traffic is flowing;
+5. live vLLM validation packets confirm, partially confirm, or reject that
    offline recommendation.
 
 Only after that loop works on partner traces should Locality consider broader

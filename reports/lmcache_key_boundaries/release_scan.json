@@ -1,0 +1,42 @@
+{
+  "schema": "lmcache-key-boundaries-release-scan-v1",
+  "generated_at_utc": "2026-07-16T00:39:23Z",
+  "secret_scan": {
+    "command": "python -m detect_secrets scan --all-files --exclude-files '(^|[\\\\/])\\.git([\\\\/]|$)'",
+    "scanner": "detect-secrets 1.5.0",
+    "status": "pass_with_reviewed_false_positives",
+    "verified_secrets": 0,
+    "reviewed_categories": [
+      "Git commit IDs, SHA-256 source hashes, and deterministic evidence digests",
+      "Synthetic sk-123... and user:secret@example.invalid privacy-test fixtures",
+      "Ignored pytest/ruff CACHEDIR tags"
+    ],
+    "high_confidence_regex_scan": {
+      "patterns": [
+        "AWS access key",
+        "GitHub token",
+        "OpenAI-style key",
+        "private-key header"
+      ],
+      "actual_secrets": 0,
+      "reviewed_hits": [
+        "tests/test_modal_connect_sidecar_harness.py contains a synthetic sk-test... leak-detection fixture"
+      ]
+    }
+  },
+  "large_artifact_scan": {
+    "threshold_bytes": 1048576,
+    "worktree_files_over_threshold": 0,
+    "tracked_files_over_threshold": 0,
+    "status": "pass"
+  },
+  "removed_from_current_surface": {
+    "archived_modal_zip_bundles": 7,
+    "generic_hook_and_proof_framework_lines_approximately": 12000,
+    "history_rewritten": false
+  },
+  "limitations": [
+    "The secret scan covers the current worktree, not every historical commit.",
+    "Entropy scanners cannot prove that an unrecognized credential is absent."
+  ]
+}

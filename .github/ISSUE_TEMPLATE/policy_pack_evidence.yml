@@ -1,0 +1,67 @@
+name: Policy-pack evidence
+description: Share a sanitized Locality policy pack or validation result.
+title: "[Evidence]: "
+labels: ["evidence"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this when you have a sanitized trace check, policy pack, policy-pack archive, or live validation packet. Do not attach prompts, completions, tool outputs, raw logs, secrets, private IDs, raw KV tensors, or customer data.
+  - type: input
+    id: version
+    attributes:
+      label: Locality version
+      description: Run `locality --version` or `python -m locality.cli --version`.
+      placeholder: "locality 0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: artifact
+    attributes:
+      label: Artifact type
+      options:
+        - trace-check report
+        - policy-pack directory
+        - policy-pack zip archive
+        - live validation packet
+        - comparison/proof report
+        - other sanitized evidence
+    validations:
+      required: true
+  - type: textarea
+    id: workload
+    attributes:
+      label: Workload shape
+      description: "Describe the workload using safe aggregate terms only: model, engine, worker count, session count, turn count, cache/prefix counters, and routing labels."
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Result summary
+      description: Paste the recommendation, warnings, and key metrics. Prefer policy-pack-check or proof-report summaries.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification commands
+      description: Paste the commands you ran, such as `policy-pack-check --pack ...` and zip verification.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: What should Locality learn from this?
+      description: What recommendation, limitation, failure case, or new policy idea does this evidence suggest?
+    validations:
+      required: false
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: This evidence is sanitized and does not include prompts, completions, tool outputs, raw logs, secrets, private IDs, raw KV tensors, or customer data.
+          required: true

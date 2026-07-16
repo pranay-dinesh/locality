@@ -1,0 +1,172 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from typer.testing import CliRunner
+
+from locality.cli import app
+from locality.stale_kv_lmcache_dossier import run_stale_kv_lmcache_proof_dossier
+
+DEFAULT_CONTRACT = Path("configs") / "stale_kv" / "freshness_contract.yaml"
+DEFAULT_REQUESTS = (
+    Path("data") / "stale_kv_lmcache_examples" / "fresh_then_stale_requests.jsonl"
+)
+
+
+def test_lmcache_proof_dossier_bundles_nested_evidence(tmp_path: Path) -> None:
+    report = run_stale_kv_lmcache_proof_dossier(
+        request_path=DEFAULT_REQUESTS,
+        contract_path=DEFAULT_CONTRACT,
+        out_dir=tmp_path / "dossier-out",
+    )
+    packet = json.loads(
+        (tmp_path / "dossier-out" / "stale_kv_lmcache_proof_dossier.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    claim = json.loads((tmp_path / "dossier-out" / "claim.json").read_text(encoding="utf-8"))
+    manifest = json.loads((tmp_path / "dossier-out" / "manifest.json").read_text(encoding="utf-8"))
+
+    assert report.status == "pass"
+    assert packet["schema"] == "locality-stale-kv-lmcache-proof-dossier-v1"
+    assert packet["component_status"] == {
+        "patch_kit": "pass",
+        "lmcache_shim": "pass",
+        "lmcache_shim_acceptance": "pass",
+        "lmcache_persistence": "pass",
+        "lmcache_persistence_acceptance": "pass",
+    }
+    assert claim["schema"] == "locality-stale-kv-lmcache-proof-claim-v1"
+    assert claim["scope"]["upstream_lmcache_patch"] is False
+    assert claim["summary"]["stale_denied_after_restart_count"] == 1
+    assert claim["summary"]["unsafe_restored_read_count"] == 0
+    assert (tmp_path / "dossier-out" / "patch_kit" / "runtime_hook_interface.py").exists()
+    assert (tmp_path / "dossier-out" / "lmcache_shim" / "acceptance" / "native_bridge").exists()
+    assert (tmp_path / "dossier-out" / "lmcache_persistence" / "lmcache_persistent_store_snapshot.json").exists()
+    for name, metadata in manifest["artifacts"].items():
+        payload = (tmp_path / "dossier-out" / name).read_bytes()
+        assert metadata["sha256"] == hashlib.sha256(payload).hexdigest()
+        assert metadata["size_bytes"] == len(payload)
+
+
+def test_lmcache_proof_dossier_cli_writes_packet(tmp_path: Path) -> None:
+    out = tmp_path / "cli-out"
+
+    result = CliRunner().invoke(
+        app,
+        [
+            "stale-kv-lmcache-proof-dossier",
+            "--out",
+            str(out),
+            "--strict",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "LMCache Proof Dossier" in result.output
+    assert "Persistence Acceptance" in result.output
+    assert (out / "stale_kv_lmcache_proof_dossier.json").exists()
+    assert (out / "claim.json").exists()
+    assert (out / "manifest.json").exists()
+
+
+def test_lmcache_proof_dossier_artifacts_do_not_leak_private_fields(
+    tmp_path: Path,
+) -> None:
+    request = tmp_path / "private.jsonl"
+    private_source = r"C:\Users\Alice\private-repo\secret.py"
+    rows = [
+        _request("req-fresh", source_id=private_source, stored_version="v1", expected_version="v1"),
+        _request("req-stale", source_id=private_source, stored_version="v1", expected_version="v2"),
+    ]
+    rows[0]["prompt_text"] = "raw prompt should stay private"
+    rows[1]["tool_output"] = "delete everything"
+    rows[1]["authorization"] = "Bearer sk-1234567890abcdef"
+    _write_jsonl(request, rows)
+
+    report = run_stale_kv_lmcache_proof_dossier(
+        request_path=request,
+        contract_path=DEFAULT_CONTRACT,
+        out_dir=tmp_path / "privacy-out",
+    )
+    serialized = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in _all_outputs(report)
+        if path.is_file()
+    )
+
+    for text in (
+        "C:\\Users\\Alice",
+        "private-repo",
+        "secret.py",
+        "raw prompt should stay private",
+        "delete everything",
+        "sk-1234567890abcdef",
+        "prompt_text",
+        "tool_output",
+        "messages",
+    ):
+        assert text not in serialized
+
+
+def _request(
+    request_id: str,
+    *,
+    source_id: str = "doc-live",
+    stored_version: str,
+    expected_version: str,
+) -> dict[str, Any]:
+    return {
+        "request_id": request_id,
+        "kv_block_id": "kv-doc",
+        "tokens": 256,
+        "stored_namespace": _namespace(source_id=source_id, version=stored_version),
+        "expected_namespace": _namespace(source_id=source_id, version=expected_version),
+        "stored_source_refs": [
+            {"source_id": source_id, "source_kind": "repo_file", "version": stored_version}
+        ],
+        "expected_source_refs": [
+            {"source_id": source_id, "source_kind": "repo_file", "version": expected_version}
+        ],
+    }
+
+
+def _namespace(*, source_id: str, version: str) -> dict[str, str]:
+    return {
+        "model_id": "qwen-coder",
+        "engine_version": "lmcache-dossier",
+        "tokenizer_id": "qwen-tokenizer",
+        "chat_template_id": "chatml",
+        "adapter_id": "none",
+        "tenant_scope": "local",
+        "cache_generation": version,
+        "source_id": source_id,
+        "source_version": version,
+        "prompt_role": "user",
+        "token_position": "prefix",
+        "attention_mask": "causal",
+        "kv_layout": "paged",
+    }
+
+
+def _write_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.write_text(
+        "\n".join(json.dumps(row, sort_keys=True) for row in rows) + "\n",
+        encoding="utf-8",
+    )
+
+
+def _all_outputs(report: Any) -> tuple[Path, ...]:
+    return (
+        *report.outputs.values(),
+        *report.patch_kit_report.outputs.values(),
+        *report.shim_report.outputs.values(),
+        *report.shim_report.acceptance_report.outputs.values(),
+        *report.shim_report.acceptance_report.native_bridge_report.outputs.values(),
+        *report.persistence_report.outputs.values(),
+        *report.persistence_report.acceptance_report.outputs.values(),
+        *report.persistence_report.acceptance_report.native_bridge_report.outputs.values(),
+    )

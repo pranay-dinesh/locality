@@ -132,10 +132,11 @@ def test_generate_public_demo_packet_writes_shareable_tables(tmp_path: Path) -> 
     assert "Screenshot 1: Import Readiness" in packet_text
     assert "Screenshot 2: Agent Trace Import Diagnostics" in packet_text
     assert "Screenshot 3: Workflow Signals" in packet_text
-    assert "prefix-aware load fallback baselines" in packet_text
+    assert "context profiler" in packet_text
+    assert "wasted context" in packet_text
     assert "Production autopilot" in packet_text
     assert "coding-agent" in draft_text
-    assert "prefix-aware load fallback is the known baseline" in draft_text
+    assert "cache, compact, clear, keep sticky, or prewarm" in draft_text
     assert manifest["readiness_status_counts"] == {"pass": 6}
     assert manifest["outputs"]["visual_assets_md"].endswith("visual_assets.md")
     assert manifest["outputs"]["01_import_readiness"].endswith("01_import_readiness.png")
@@ -149,6 +150,7 @@ def test_generate_public_demo_packet_writes_shareable_tables(tmp_path: Path) -> 
     assert readiness_checks["linkedin_draft_claim_safe"] == "pass"
     assert readiness_checks["visual_assets_postable"] == "pass"
     assert readiness_checks["open_source_hygiene_present"] == "pass"
+    assert readiness_checks["public_cli_surface_focused"] == "pass"
     assets = [Path(path) for path in asset_result["assets"]]
     assert {asset.name for asset in assets} == {
         "01_import_readiness.png",

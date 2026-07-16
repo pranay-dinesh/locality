@@ -1,0 +1,8 @@
+{"event_type":"source_version","source_id":"doc-account-status","source_kind":"document","version":"v1"}
+{"event_type":"kv_write","kv_block_id":"kv-doc-account-status-v1","tokens":1200,"source_refs":[{"source_id":"doc-account-status","source_kind":"document","version":"v1"}]}
+{"event_type":"source_mutation","source_id":"doc-account-status","source_kind":"document","version":"v2"}
+{"event_type":"llm_answer","request_id":"req-stale-doc","used_kv_blocks":["kv-doc-account-status-v1"],"expected_source_refs":[{"source_id":"doc-account-status","source_kind":"document","version":"v2"}],"answer_source_refs":[{"source_id":"doc-account-status","source_kind":"document","version":"v1"}],"full_recompute_tokens":1200,"ttft_ms":96.0,"prefill_ms":88.0}
+{"event_type":"source_version","source_id":"tool-price-quote","source_kind":"tool","version":"quote-v1"}
+{"event_type":"kv_write","kv_block_id":"kv-tool-price-quote-v1","tokens":340,"source_refs":[{"source_id":"tool-price-quote","source_kind":"tool","version":"quote-v1"}]}
+{"event_type":"source_mutation","source_id":"tool-price-quote","source_kind":"tool","version":"quote-v2"}
+{"event_type":"llm_answer","request_id":"req-fail-closed-tool","used_kv_blocks":["kv-tool-price-quote-v1"],"expected_source_refs":[{"source_id":"tool-price-quote","source_kind":"tool","version":"quote-v2"}],"answer_source_refs":[{"source_id":"tool-price-quote","source_kind":"tool","version":"quote-v2"}],"runtime_outcome":"recomputed","recompute_tokens":120,"full_recompute_tokens":340,"ttft_ms":42.0,"prefill_ms":31.0}

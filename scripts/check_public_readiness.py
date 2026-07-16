@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
+import sys
 import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
@@ -32,8 +35,9 @@ REQUIRED_PACKET_OUTPUTS = (
 )
 
 REQUIRED_DRAFT_PHRASES = (
-    "locality leases",
-    "prefix-aware load fallback",
+    "context profiler",
+    "wasted context",
+    "cache, compact, clear, keep sticky, or prewarm",
     "not an autopilot",
     "not a new inference engine",
 )
@@ -52,7 +56,88 @@ REQUIRED_OPEN_SOURCE_FILES = (
     "SECURITY.md",
     "CODE_OF_CONDUCT.md",
     ".github/workflows/ci.yml",
+    ".github/ISSUE_TEMPLATE/bug_report.yml",
+    ".github/ISSUE_TEMPLATE/policy_pack_evidence.yml",
     "docs/architecture.md",
+    "docs/repository_settings.md",
+)
+
+REQUIRED_PUBLIC_CLI_COMMANDS = (
+    "demo",
+    "scan",
+    "report",
+    "stale-kv-bench",
+    "stale-kv-suite",
+    "stale-kv-evidence",
+    "stale-kv-contract",
+    "stale-kv-workflow",
+    "stale-kv-probe",
+    "stale-kv-native-merge",
+    "stale-kv-guard-sim",
+    "stale-kv-namespace-audit",
+    "stale-kv-capability-check",
+    "stale-kv-capability-cache-check",
+    "stale-kv-capability-revocation-check",
+    "stale-kv-capability-contract",
+    "stale-kv-capability-runtime-check",
+    "stale-kv-capability-proof",
+    "stale-kv-capability-adversary-suite",
+    "stale-kv-capability-native-bridge",
+    "stale-kv-capability-patch-kit",
+    "stale-kv-capability-patch-acceptance",
+    "stale-kv-lmcache-shim-check",
+    "stale-kv-lmcache-persistence-check",
+    "stale-kv-lmcache-proof-dossier",
+    "stale-kv-oracle",
+    "stale-kv-adapter-replay",
+    "stale-kv-adapter-client-check",
+    "stale-kv-runtime-hook-check",
+    "stale-kv-runtime-trace-check",
+    "stale-kv-runtime-adjustment-check",
+    "stale-kv-runtime-proof",
+    "stale-kv-runtime-bridge-check",
+    "stale-kv-runtime-executor-check",
+    "stale-kv-adapter-server",
+    "stale-kv-adapter-conformance",
+    "stale-kv-adapter-contract",
+    "stale-kv-oracle-replay",
+    "stale-kv-oracle-enforce",
+    "stale-kv-oracle-stress",
+    "stale-kv-oracle-faults",
+    "stale-kv-oracle-server",
+    "trace-check",
+    "policy-pack",
+    "policy-pack-check",
+    "policy-pack-archive",
+    "doctor",
+    "gateway",
+    "agent-gateway",
+    "connect",
+    "connect-check",
+    "connect-validate",
+    "connect-archive",
+    "connect-archive-check",
+    "policy-replay-lab",
+    "pause-resume-lab",
+    "policy-sweep",
+    "policy-discovery-suite",
+    "policy-validation-ledger",
+    "policy-autotune",
+    "agent-locality-proof",
+    "agent-locality-repeat-summary",
+    "agent-locality-compare",
+)
+
+ARCHIVED_CLI_COMMANDS = (
+    "advisor",
+    "workload",
+    "experiment",
+    "collect",
+    "analyze",
+    "calibrate-mpc",
+    "replay-control",
+    "compare-runs",
+    "summarize-comparisons",
 )
 
 
@@ -115,6 +200,7 @@ def check_public_readiness(
         _check_visual_assets(packet_dir, outputs),
         _check_project_metadata(repo_root),
         _check_open_source_hygiene(repo_root),
+        _check_public_cli_surface(repo_root),
     ]
     status = "pass" if all(check["status"] == "pass" for check in checks) else "fail"
     report: dict[str, Any] = {
@@ -283,8 +369,9 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
     classifier_text = " ".join(str(item) for item in classifiers)
     if (
         name != "locality"
-        or "inference routing lab" not in description.lower()
+        or "context profiler" not in description.lower()
         or "locality" not in scripts
+        or "locality-packet-probe" not in scripts
         or "MIT" not in license_text
         or "MIT License" not in classifier_text
     ):
@@ -292,13 +379,13 @@ def _check_project_metadata(repo_root: Path) -> dict[str, str]:
             "project_metadata_pivoted",
             "fail",
             f"name={name}, description={description}, license={license_text}",
-            "Keep package metadata aligned with the Locality routing-lab pivot and license.",
+            "Keep package metadata aligned with the Locality context-profiler pivot and license.",
         )
     return _check(
         "project_metadata_pivoted",
         "pass",
         "locality / MIT",
-        "Project metadata matches the routing-lab product framing and license.",
+        "Project metadata matches the context-profiler product framing and license.",
     )
 
 
@@ -334,6 +421,60 @@ def _check_open_source_hygiene(repo_root: Path) -> dict[str, str]:
         "pass",
         str(len(REQUIRED_OPEN_SOURCE_FILES)),
         "License, governance, CI, and architecture files are present.",
+    )
+
+
+def _check_public_cli_surface(repo_root: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    src_path = str((repo_root / "src").resolve())
+    existing_pythonpath = env.get("PYTHONPATH")
+    env["PYTHONPATH"] = (
+        src_path if not existing_pythonpath else os.pathsep.join((src_path, existing_pythonpath))
+    )
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "locality.cli", "--help"],
+            cwd=repo_root,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return _check(
+            "public_cli_surface_focused",
+            "fail",
+            str(exc),
+            "Make `python -m locality.cli --help` runnable from the repository root.",
+        )
+    help_text = f"{result.stdout}\n{result.stderr}".lower()
+    if result.returncode != 0:
+        return _check(
+            "public_cli_surface_focused",
+            "fail",
+            f"exit={result.returncode}",
+            "Fix the CLI before publishing the public demo packet.",
+        )
+    missing = [command for command in REQUIRED_PUBLIC_CLI_COMMANDS if command not in help_text]
+    exposed = [command for command in ARCHIVED_CLI_COMMANDS if command in help_text]
+    if missing or exposed:
+        evidence: list[str] = []
+        if missing:
+            evidence.append("missing: " + ", ".join(missing))
+        if exposed:
+            evidence.append("archived exposed: " + ", ".join(exposed))
+        return _check(
+            "public_cli_surface_focused",
+            "fail",
+            "; ".join(evidence),
+            "Keep default `locality --help` focused on scan/report, gateway, trace checks, and policy packs.",
+        )
+    return _check(
+        "public_cli_surface_focused",
+        "pass",
+        f"{len(REQUIRED_PUBLIC_CLI_COMMANDS)} public commands",
+        "Default CLI help stays focused on scan/report, gateway, trace checks, and policy packs.",
     )
 
 

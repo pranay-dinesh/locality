@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from locality.policy_replay import _shareable_path_label
+
 PROOF_SCHEMA = "locality-agent-locality-skewed-proof-v1"
 COMPARISON_SUMMARY_NAME = "agent_locality_lease_comparison_summary.json"
 POLICY_ORDER = ("round-robin", "session-affinity", "agent-locality-lease")
@@ -151,8 +153,11 @@ def agent_locality_skewed_proof_to_dict(
 ) -> dict[str, Any]:
     return {
         "schema": PROOF_SCHEMA,
-        "evidence_path": str(proof.evidence_path),
-        "evidence_member": proof.evidence_member,
+        "evidence_path": _shareable_path_label(
+            proof.evidence_path,
+            placeholder="<redacted-evidence-source>",
+        ),
+        "evidence_member": _shareable_evidence_member_label(proof.evidence_member),
         "run_url": proof.run_url,
         "model": proof.model,
         "workload_shape": proof.workload_shape,
@@ -182,6 +187,11 @@ def render_agent_locality_skewed_proof_markdown(proof: AgentLocalitySkewedProof)
     affinity_deltas = proof.key_deltas["lease_vs_session_affinity"]
     round_robin_deltas = proof.key_deltas["lease_vs_round_robin"]
     run_url = f"\nRun URL: {proof.run_url}\n" if proof.run_url else ""
+    evidence_label = _shareable_path_label(
+        proof.evidence_path,
+        placeholder="<redacted-evidence-source>",
+    )
+    out_label = _shareable_path_label(proof.out_dir, placeholder="<proof-out-dir>")
     lines = [
         "# Agent Locality Lease Skewed Workload Proof",
         "",
@@ -192,8 +202,8 @@ def render_agent_locality_skewed_proof_markdown(proof: AgentLocalitySkewedProof)
         "",
         "## Evidence",
         "",
-        f"Source: `{proof.evidence_path}`",
-        f"Summary member: `{proof.evidence_member}`",
+        f"Source: `{evidence_label}`",
+        f"Summary member: `{_shareable_evidence_member_label(proof.evidence_member)}`",
         run_url.rstrip(),
         f"Model: `{proof.model}`",
         (
@@ -298,7 +308,7 @@ def render_agent_locality_skewed_proof_markdown(proof: AgentLocalitySkewedProof)
             "```powershell",
             (
                 "locality agent-locality-proof "
-                f"--evidence {proof.evidence_path} --out {proof.out_dir}"
+                f"--evidence {evidence_label} --out {out_label}"
                 + (f" --run-url {proof.run_url}" if proof.run_url else "")
             ),
             "```",
@@ -336,6 +346,13 @@ def _load_comparison_summary(evidence_path: Path) -> tuple[dict[str, Any], str]:
             raise ValueError(f"{member} must contain a JSON object")
         return payload, member
     return _load_json(evidence_path), str(evidence_path)
+
+
+def _shareable_evidence_member_label(member: str) -> str:
+    path = Path(member)
+    if path.is_absolute() or ".." in path.parts:
+        return "<redacted-evidence-member>"
+    return path.as_posix()
 
 
 def _load_json(path: Path) -> dict[str, Any]:

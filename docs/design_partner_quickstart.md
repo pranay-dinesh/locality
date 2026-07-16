@@ -1,21 +1,21 @@
 # Locality Design-Partner Quickstart
 
 Status: external trial path
-Audience: GPU infra, LLM serving, and agent platform engineers
+Audience: coding-agent, LLM serving, and GPU infra engineers
 
-Locality is an agent-aware, local-first, OpenAI-compatible inference routing lab.
+Locality is a context profiler for self-hosted coding agents.
 The current wedge is narrow:
 
 ```text
 sanitized traces
--> offline replay / sweep / autotune
--> live vLLM validation packet
--> explain when to keep agent context local, when to release it, and what it costs
+-> context-waste profile
+-> recommendations to cache, compact, clear, keep sticky, or prewarm
+-> optional replay / autotune / live validation when the evidence earns it
 ```
 
 It is not a production autopilot, Kubernetes scheduler, GPU cloud, inference
-engine, or replacement for vLLM/SGLang. Treat it as a way to test a routing
-hypothesis before production traffic changes.
+engine, or replacement for vLLM/SGLang. Treat it as a way to find repeated and
+stale context before changing production traffic.
 
 ## Five-Minute No-GPU Proof
 
@@ -24,9 +24,35 @@ From a fresh clone:
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e ".[dev]"
+.venv\Scripts\locality.exe doctor --skip-endpoints
+.venv\Scripts\locality.exe doctor --skip-endpoints --json
 ```
 
-Run the bundled offline demo:
+The JSON form redacts the local hostname by default for safer sharing.
+
+Run the bundled context-waste scan:
+
+```powershell
+.venv\Scripts\locality.exe scan --trace data\agent_trace_examples\policy_replay_lab
+```
+
+It writes `context_waste_report.json` and `context_waste_report.md` under
+`reports\context_waste_scan\`.
+
+To profile live traffic, put Locality in front of an OpenAI-compatible endpoint:
+
+```powershell
+.venv\Scripts\locality.exe gateway --target-url http://localhost:8000/v1 --watch
+```
+
+Point your coding agent at `http://127.0.0.1:8088/v1`, then summarize the newest
+recent trace:
+
+```powershell
+.venv\Scripts\locality.exe report --last 1h
+```
+
+Run the bundled offline policy demo when you want the deeper validation path:
 
 ```powershell
 .venv\Scripts\locality.exe demo
@@ -39,6 +65,7 @@ It writes a report-only policy pack under `.locality\demo\`:
 .locality\demo\agent_trace_check.json
 .locality\demo\agent_trace_check.md
 .locality\demo\policy.yaml
+.locality\demo\manifest.json
 .locality\demo\replay_results.csv
 .locality\demo\report.md
 .locality\demo\policy_pack_check.json
@@ -160,11 +187,19 @@ Preflight it first:
 .venv\Scripts\locality.exe trace-check --trace <sanitized_trace_dir_or_file>
 ```
 
+Look for `context_phase_evidence` in the check output. A strong trace has
+sanitized prefix/cache, phase-shift, prefill/decode, response-cache, or
+compaction counters that make AutoLocality policy discovery worth running. A
+warning means the trace may still be private and replayable, but it is probably
+too thin to justify routing or KV-cache conclusions.
+
 Then generate and validate a report-only policy pack:
 
 ```powershell
 .venv\Scripts\locality.exe policy-pack --trace <sanitized_trace_dir_or_file> --out reports\partner_policy_pack
 .venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\partner_policy_pack --out reports\partner_policy_pack.zip --strict
+.venv\Scripts\locality.exe policy-pack-check --pack reports\partner_policy_pack.zip --strict
 ```
 
 For a fuller advisor packet with serving and telemetry context, follow

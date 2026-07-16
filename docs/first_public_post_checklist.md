@@ -21,6 +21,7 @@ Open:
 
 - `reports/agent_locality_skewed_proof/agent_locality_skewed_proof.md`
 - `reports/public_demo_packet/public_readiness_check.md`
+- `docs/repository_settings.md`
 - `reports/public_demo_packet/linkedin_post_draft.md`
 - `reports/public_demo_packet/assets/01_import_readiness.png`
 - `reports/public_demo_packet/assets/02_trace_import_diagnostics.png`

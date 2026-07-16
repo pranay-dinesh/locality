@@ -1,0 +1,71 @@
+schema: locality-stale-kv-freshness-contract-v1
+name: source_version_fail_closed_kv_freshness
+version: 1
+scope:
+  workload: coding_agent_mutating_sources
+  target_stacks:
+    - vllm
+    - sglang
+    - lmcache
+    - openai_compatible_endpoint
+  non_mutating_by_default: true
+namespace:
+  required_fields:
+    - model_id
+    - engine_version
+    - tokenizer_id
+    - chat_template_id
+    - adapter_id
+    - tenant_scope
+    - cache_generation
+    - source_id
+    - source_version
+    - prompt_role
+    - token_position
+    - attention_mask
+    - kv_layout
+events:
+  required_event_types:
+    - source_version
+    - source_mutation
+    - kv_write
+    - llm_answer
+  kv_write_required_fields:
+    - kv_block_id
+    - source_refs
+    - tokens
+  answer_required_fields:
+    - expected_source_refs
+    - answer_source_refs
+  answer_cache_evidence_any_of:
+    - used_kv_blocks
+    - cache_hits
+    - runtime_outcome
+    - cache_outcome
+fail_closed:
+  default_action: fail_closed
+  allowed_outcomes:
+    - fail_closed
+    - refused
+    - recomputed
+    - invalidated
+  stale_reuse_policy: reject_or_recompute
+  unknown_namespace_policy: reject
+  missing_source_version_policy: reject
+thresholds:
+  kill_runtime_if_below_percent: 2.0
+  prototype_runtime_if_at_or_above_percent: 10.0
+  required_answer_provenance_coverage_percent: 80.0
+  required_kv_provenance_coverage_percent: 80.0
+privacy:
+  forbidden_payload_fields:
+    - prompt
+    - prompt_text
+    - completion
+    - completion_text
+    - source_text
+    - document_text
+    - tool_output
+    - raw_text
+    - messages
+  report_labels: hashed_or_redacted

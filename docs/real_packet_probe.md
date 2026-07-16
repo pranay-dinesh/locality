@@ -1,8 +1,9 @@
 # Real Packet Probe
 
-Use `scripts/run_agent_packet_probe.py` to create the next practical external
-validation packet from a local OpenAI-compatible vLLM, SGLang, or Ollama
-server.
+Use `locality-packet-probe` to create the next practical external validation
+packet from a local OpenAI-compatible vLLM, SGLang, or Ollama server. The
+legacy `scripts/run_agent_packet_probe.py` wrapper is kept for repo-local
+compatibility.
 
 The probe is read-only. It sends a tiny synthetic agent workflow to the serving
 endpoint, streams responses, measures request timing, and writes sanitized
@@ -22,7 +23,7 @@ The probe defaults to `http://127.0.0.1:8000/v1` and model
 ## Run The Probe
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py
+.venv\Scripts\locality-packet-probe.exe
 ```
 
 The default output directory is:
@@ -34,26 +35,26 @@ runs/agent_packet_probe_<timestamp>/
 For SGLang:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine sglang --base-url http://127.0.0.1:30000/v1
+.venv\Scripts\locality-packet-probe.exe --engine sglang --base-url http://127.0.0.1:30000/v1
 ```
 
 For Ollama on Windows:
 
 ```powershell
 ollama pull qwen2.5-coder:1.5b
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --capture-nvidia-smi
 ```
 
 For a longer local 5060 pressure run:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine ollama --scenario coding-agent --calls 24 --max-tokens 256 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --capture-nvidia-smi
 ```
 
 For a cache-sensitive long-prefix vLLM run:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --engine vllm --scenario coding-agent --calls 24 --max-tokens 128 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --static-context-repetitions 48 --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --engine vllm --scenario coding-agent --calls 24 --max-tokens 128 --tool-wait-sec 2 --wait-every 4 --repeat-prefix-heavy --static-context-repetitions 48 --capture-nvidia-smi
 ```
 
 `--static-context-repetitions` appends repeated sanitized context blocks to every
@@ -173,7 +174,7 @@ token-saving opportunity.
 To capture local NVIDIA telemetry at the same time:
 
 ```powershell
-.venv\Scripts\python.exe scripts\run_agent_packet_probe.py --capture-nvidia-smi
+.venv\Scripts\locality-packet-probe.exe --capture-nvidia-smi
 ```
 
 If `nvidia-smi` is not installed or not on `PATH`, the probe continues and
@@ -222,21 +223,42 @@ The request dump therefore labels cache evidence as
 `repeated_static_context_observed`; treat it as an input-shape signal, not a
 verified engine cache trace.
 
-## Validate The Packet
-
-At the end of a successful run, the script prints the exact command:
-
-```powershell
-.venv\Scripts\locality.exe advisor import-check --source runs\agent_packet_probe_<timestamp> --strict-readiness --out reports\agent_packet_probe_<timestamp>_import
-```
-
-Run that command from the repo root. Start with:
+Each successful run writes a compact summary for quick inspection:
 
 ```text
-reports/agent_packet_probe_<timestamp>_import/evidence_bundle.md
-reports/agent_packet_probe_<timestamp>_import/advisor_report/advisor_summary.md
-reports/agent_packet_probe_<timestamp>_import/advisor_report/suitability_matrix.csv
+runs/agent_packet_probe_<timestamp>/packet_summary.json
 ```
+
+The summary contains request counts, worker count, p50/p95 latency and prefill
+timings, token totals, repeated-prefix signal counts, telemetry-file presence,
+and privacy flags. It does not contain prompts, completions, or tool outputs.
+
+## Validate The Packet
+
+At the end of a successful run, the script prints the exact validation and
+handoff commands:
+
+```powershell
+.venv\Scripts\locality.exe trace-check --trace runs\agent_packet_probe_<timestamp> --out reports\agent_packet_probe_<timestamp>_trace_check
+.venv\Scripts\locality.exe policy-pack --trace runs\agent_packet_probe_<timestamp> --out reports\agent_packet_probe_<timestamp>_policy_pack
+.venv\Scripts\locality.exe policy-pack-check --pack reports\agent_packet_probe_<timestamp>_policy_pack
+.venv\Scripts\locality.exe policy-pack-archive --pack reports\agent_packet_probe_<timestamp>_policy_pack --out reports\agent_packet_probe_<timestamp>_policy_pack.zip
+.venv\Scripts\locality.exe policy-pack-check --pack reports\agent_packet_probe_<timestamp>_policy_pack.zip --out reports\agent_packet_probe_<timestamp>_policy_pack_zip_check
+```
+
+Run those commands from the repo root. Start with:
+
+```text
+reports/agent_packet_probe_<timestamp>_trace_check/agent_trace_check.md
+reports/agent_packet_probe_<timestamp>_policy_pack/report.md
+reports/agent_packet_probe_<timestamp>_policy_pack_zip_check/policy_pack_check.md
+```
+
+Single-endpoint probes, especially Ollama smoke tests, should validate capture,
+sanitization, latency, and optional GPU telemetry. They usually should not
+produce a routing recommendation because Locality only observed one logical
+worker. In that case, `trace-check` and `policy-pack-check` warn about routing
+strength and the policy pack should say `routing.policy: no-routing-change`.
 
 Warnings about missing GPU telemetry are expected unless
 `--capture-nvidia-smi` produced timed samples that overlap the agent workflow.
