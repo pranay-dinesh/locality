@@ -52,11 +52,21 @@ oversized, or directly overridden schedules fail closed.
 - [`reports/lmcache_key_boundaries/REPORT.md`](reports/lmcache_key_boundaries/REPORT.md): concise result and limitations.
 - `reports/lmcache_key_boundaries/*.json`: machine-readable evidence, including the retained killed first attempt.
 - [`docs/assets/social/`](docs/assets/social/): solid-color launch animation, compressed alternate, and static previews.
+- [`docs/legacy_session_affinity_replay.md`](docs/legacy_session_affinity_replay.md): bounded historical scheduler evidence and its non-claims.
 
 The repository retains earlier Locality experiments in Git history and legacy
 modules, but they are not part of this LMCache contribution. The previous
 generic hook dossier and bundled Modal archives were removed from the current
 surface; history is unchanged.
+
+## Prior session-affinity scheduler experiment
+
+Locality also retains a small historical session-aware routing replay. It used
+21 synthetic requests across five sessions on two vLLM worker processes sharing
+one NVIDIA L4; session switches fell from 16 to 1 and estimated cold-prefix
+recomputation fell 40% versus round-robin. This was not a multi-GPU or
+production study. The [full method, code path, and non-claims](docs/legacy_session_affinity_replay.md)
+are surfaced here so the statement is easy to audit.
 
 ## Quickstart
 
