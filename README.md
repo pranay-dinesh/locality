@@ -3,6 +3,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 
+![Locality progressively isolates shared, organization, and user KV-cache chunks](docs/assets/social/locality-lmcache-x-solid.gif)
+
 Locality is an open-source, upstream-shaped experiment in policy-aware KV
 reuse for LMCache. It keeps genuinely public prompt prefixes reusable, then
 cumulatively isolates every LMCache chunk at and after an organization or user
@@ -49,6 +51,7 @@ oversized, or directly overridden schedules fail closed.
 - [`docs/research/lmcache_key_boundaries_preregistration.md`](docs/research/lmcache_key_boundaries_preregistration.md): metrics and frozen kill thresholds.
 - [`reports/lmcache_key_boundaries/REPORT.md`](reports/lmcache_key_boundaries/REPORT.md): concise result and limitations.
 - `reports/lmcache_key_boundaries/*.json`: machine-readable evidence, including the retained killed first attempt.
+- [`docs/assets/social/`](docs/assets/social/): solid-color launch animation, compressed alternate, and static previews.
 
 The repository retains earlier Locality experiments in Git history and legacy
 modules, but they are not part of this LMCache contribution. The previous
